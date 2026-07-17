@@ -78,33 +78,18 @@ private:
     // "don't entomb yourself", no inventory/ownership check. Shared by the
     // Hammer's direct-from-materials build path and the ghost preview.
     bool canPlaceTerrain(core::ItemId item, int32_t tx, int32_t ty) const;
-    // Elevation rule: stepping between tiles of different elevAt heights
-    // is blocked except down/up a stair ramp (a raised rim tile whose
-    // south neighbor is the low tile, with rampAt true). Shared by the
-    // player and wandering animals.
-    bool cliffBlocked(int32_t fromX, int32_t fromY, int32_t toX, int32_t toY) const;
 
     // --- Building interiors ---------------------------------------------------
-    // Rooms are ordinary stamped tiles (Floor + Wall ring + a Door) in a
-    // reserved band kInteriorBandY tiles south of the overworld, one room
-    // per building, positions derived from the building's tile. A on a
-    // building warps in; stepping on the Door warps back out.
-    static constexpr int32_t kInteriorBandY = 1000000;
-    // Everything south of this is interior space (rooms sit at
-    // kInteriorBandY + by*48, and |by| stays far below this margin).
-    static constexpr int32_t kInteriorViewY = 500000;
+    // Room geometry, stamping, and the band layout live in
+    // core/interior.h + core/chunk.h; the scene keeps the warp, sfx, and
+    // produce hand-off. A on a building warps in; stepping on the Door
+    // warps back out.
+    static constexpr int32_t kInteriorBandY = core::kInteriorBandY;
+    static constexpr int32_t kInteriorViewY = core::kInteriorViewY;
     bool inInterior() const;
-    // The room's anchor column / origin row for a building at (bx, by).
-    static void interiorAnchor(int32_t bx, int32_t by, int32_t* ax, int32_t* ay);
-    // Initial room size for a building kind (walls included); h==0 means
-    // the building has no interior.
-    static void interiorSizeFor(core::Placed kind, uint8_t* wl, uint8_t* wr, uint8_t* h);
-    // (Re)stamps a room's tiles: Floor everywhere, Wall ring, Door at the
-    // anchor column of the south wall. Preserves furniture on interior
-    // tiles (only clears tiles that become walls or are newly annexed).
-    void stampInterior(const core::InteriorData& room);
     void enterBuilding(int32_t bx, int32_t by, core::Placed kind);
-    // The registry entry whose room rect contains an interior-band tile.
+    // The registry entry whose room rect contains an interior-band tile
+    // (convenience over core::roomContaining on state_->interiors).
     core::InteriorData* roomContaining(int32_t tx, int32_t ty) const;
 
     // --- The Clone Mirror -----------------------------------------------------

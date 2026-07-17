@@ -65,4 +65,20 @@ int mazeAt(uint32_t worldSeed, int32_t worldX, int32_t worldY);
 bool elevAt(uint32_t worldSeed, int32_t worldX, int32_t worldY);
 bool rampAt(uint32_t worldSeed, int32_t worldX, int32_t worldY);
 
+// World-coordinate layout of the building-interior band: rooms are
+// stamped kInteriorBandY tiles south of the overworld (one room per
+// building - see core/interior.h); everything past kInteriorViewY reads
+// as interior space, where the procedural terrain (elevation included)
+// is void.
+inline constexpr int32_t kInteriorBandY = 1000000;
+inline constexpr int32_t kInteriorViewY = 500000;
+
+// Elevation rule for stepping from one tile to an adjacent one: crossing
+// a plateau rim is blocked except down/up a stair ramp - the high tile
+// must be a STRAIGHT south-facing edge (raised on its N/E/W sides,
+// matching the drawn stairs, which replace that rim piece) with rampAt
+// set, and the low tile its south neighbor. Shared by the player, the
+// wandering animals, and the clone.
+bool cliffBlocked(uint32_t worldSeed, int32_t fromX, int32_t fromY, int32_t toX, int32_t toY);
+
 } // namespace core

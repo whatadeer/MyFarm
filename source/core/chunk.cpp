@@ -426,4 +426,22 @@ Chunk generateChunk(uint32_t worldSeed, ChunkCoord coord) {
     return chunk;
 }
 
+bool cliffBlocked(uint32_t worldSeed, int32_t fromX, int32_t fromY, int32_t toX, int32_t toY) {
+    // No terrain elevation indoors (the band's phantom hills are void).
+    if (fromY > kInteriorViewY) return false;
+    bool fromE = elevAt(worldSeed, fromX, fromY);
+    bool toE = elevAt(worldSeed, toX, toY);
+    if (fromE == toE) return false;
+    int32_t hx = fromE ? fromX : toX;
+    int32_t hy = fromE ? fromY : toY;
+    int32_t lx = fromE ? toX : fromX;
+    int32_t ly = fromE ? toY : fromY;
+    // Only a stair ramp lets you cross the rim: the high tile must be a
+    // STRAIGHT south-facing edge (raised on its N/E/W sides - matching
+    // the drawn stairs, which replace that rim piece) with rampAt set.
+    return !(lx == hx && ly == hy + 1 && rampAt(worldSeed, hx, hy) &&
+             elevAt(worldSeed, hx, hy - 1) && elevAt(worldSeed, hx + 1, hy) &&
+             elevAt(worldSeed, hx - 1, hy));
+}
+
 } // namespace core

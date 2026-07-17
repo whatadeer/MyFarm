@@ -26,12 +26,14 @@ SRCS_test_chip_synth := test_chip_synth.cpp $(CORE)/chip_synth.cpp
 # tools/wall_lab/gen_cpp_cases.js - regenerate it there, don't hand-edit.
 SRCS_test_wall_autotile := test_wall_autotile.cpp $(CORE)/wall_autotile.cpp
 SRCS_test_mine_gen  := test_mine_gen.cpp $(CORE)/mine_gen.cpp $(CORE)/item_db.cpp
+SRCS_test_interior  := test_interior.cpp $(CORE)/interior.cpp $(CORE)/world.cpp \
+                       $(CORE)/chunk.cpp $(CORE)/tile.cpp
 SRCS_test_save      := test_save.cpp $(CORE)/save.cpp $(CORE)/game_state.cpp \
                        $(CORE)/world.cpp $(CORE)/chunk.cpp $(CORE)/crop.cpp \
                        $(CORE)/inventory.cpp $(CORE)/item_db.cpp $(CORE)/tile.cpp \
                        $(CORE)/skills.cpp
 
-TESTS := test_tile test_crop test_chunk test_world test_inventory test_skills test_daylight test_save test_wall_autotile test_music test_chip_synth test_mine_gen
+TESTS := test_tile test_crop test_chunk test_world test_inventory test_skills test_daylight test_save test_wall_autotile test_music test_chip_synth test_mine_gen test_interior
 BUILD := build
 BINS  := $(addprefix $(BUILD)/,$(TESTS))
 
@@ -123,6 +125,8 @@ $(COV_BUILD)/test_music:      $(call obj_for,test_music)      | $(COV_BUILD)
 $(COV_BUILD)/test_chip_synth: $(call obj_for,test_chip_synth) | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^
 $(COV_BUILD)/test_mine_gen:  $(call obj_for,test_mine_gen)  | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_interior:  $(call obj_for,test_interior)  | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^
 
 COV_BINS := $(addprefix $(COV_BUILD)/,$(TESTS))

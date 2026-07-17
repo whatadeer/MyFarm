@@ -12,6 +12,7 @@
 #include "core/crop.h"
 #include "core/daylight.h"
 #include "core/growth_timer.h"
+#include "core/interior.h"
 #include "core/mine_gen.h"
 #include "core/wall_autotile.h"
 #include "platform/audio.h"
@@ -855,7 +856,7 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
         bool sameTile = tx2 == fx && ty2 == fy;
         if ((sameTile ||
              !core::blocksMovement(state_->world.tileAt(tx2, ty2), true, moveNow)) &&
-            !cliffBlocked(fx, fy, tx2, ty2)) {
+            !core::cliffBlocked(state_->worldSeed, fx, fy, tx2, ty2)) {
             state_->playerPos = np;
             return true;
         }
@@ -1491,82 +1492,15 @@ void WorldScene::collectHoney(int32_t tx, int32_t ty, int64_t now) {
     }
 }
 
-bool WorldScene::cliffBlocked(int32_t fromX, int32_t fromY, int32_t toX, int32_t toY) const {
-    // No terrain elevation indoors (the band's phantom hills are void).
-    if (fromY > kInteriorViewY) return false;
-    bool fromE = core::elevAt(state_->worldSeed, fromX, fromY);
-    bool toE = core::elevAt(state_->worldSeed, toX, toY);
-    if (fromE == toE) return false;
-    int32_t hx = fromE ? fromX : toX;
-    int32_t hy = fromE ? fromY : toY;
-    int32_t lx = fromE ? toX : fromX;
-    int32_t ly = fromE ? toY : fromY;
-    // Only a stair ramp lets you cross the rim: the high tile must be a
-    // STRAIGHT south-facing edge (raised on its N/E/W sides - matching
-    // the drawn stairs, which replace that rim piece) with rampAt set.
-    uint32_t seed = state_->worldSeed;
-    return !(lx == hx && ly == hy + 1 && core::rampAt(seed, hx, hy) &&
-             core::elevAt(seed, hx, hy - 1) && core::elevAt(seed, hx + 1, hy) &&
-             core::elevAt(seed, hx - 1, hy));
-}
-
 // --- Building interiors ------------------------------------------------------
 
 bool WorldScene::inInterior() const {
     return state_ && state_->playerPos.y > static_cast<float>(kInteriorViewY);
 }
 
-void WorldScene::interiorAnchor(int32_t bx, int32_t by, int32_t* ax, int32_t* ay) {
-    // 48-tile spacing per building coordinate keeps even adjacent
-    // buildings' rooms (max width ~31 tiles) from ever overlapping.
-    *ax = bx * 48;
-    *ay = kInteriorBandY + by * 48;
-}
-
-void WorldScene::interiorSizeFor(core::Placed kind, uint8_t* wl, uint8_t* wr, uint8_t* h) {
-    switch (kind) {
-        case core::Placed::Camp: *wl = *wr = 2; *h = 4; break;    // cozy tent
-        case core::Placed::Coop: *wl = *wr = 2; *h = 5; break;    // 5x5
-        case core::Placed::Barn: *wl = *wr = 3; *h = 5; break;    // 7x5
-        case core::Placed::Hut: *wl = *wr = 3; *h = 5; break;
-        case core::Placed::Cottage: *wl = *wr = 4; *h = 6; break; // 9x6
-        case core::Placed::Manor: *wl = *wr = 5; *h = 7; break;   // 11x7
-        default: *wl = *wr = 0; *h = 0; break;
-    }
-}
-
-void WorldScene::stampInterior(const core::InteriorData& room) {
-    int32_t ax, ay;
-    interiorAnchor(room.bx, room.by, &ax, &ay);
-    int32_t x0 = ax - room.wl, x1 = ax + room.wr;
-    int32_t y0 = ay, y1 = ay + room.h - 1;
-    for (int32_t ty = y0; ty <= y1; ty++) {
-        for (int32_t tx = x0; tx <= x1; tx++) {
-            core::Tile& t = state_->world.tileAt(tx, ty);
-            t.terrain = core::Terrain::Floor;
-            t.tilled = false;
-            t.hasCrop = false;
-            t.watered = false;
-            t.decoration = core::Decoration::None;
-            t.depleted = false;
-            bool ring = tx == x0 || tx == x1 || ty == y0 || ty == y1;
-            if (ring) {
-                // Door in the south wall at the anchor column.
-                t.placed = (tx == ax && ty == y1) ? core::Placed::Door : core::Placed::Wall;
-                t.decoTier = 0;
-            } else if (t.placed == core::Placed::Wall || t.placed == core::Placed::Door) {
-                // Annexed a former wall line (room expansion) - clear it;
-                // real furniture on interior tiles is left alone.
-                t.placed = core::Placed::None;
-            }
-            state_->world.markDirty(tx, ty);
-        }
-    }
-}
-
 void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
     uint8_t wl, wr, h;
-    interiorSizeFor(kind, &wl, &wr, &h);
+    core::interiorSizeFor(kind, &wl, &wr, &h);
     if (h == 0) return;
     core::InteriorData* room = state_->interiorAt(bx, by);
     if (!room) {
@@ -1579,17 +1513,17 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
         in.h = h;
         state_->interiors.push_back(in);
         room = &state_->interiors.back();
-        stampInterior(*room);
+        core::stampInterior(state_->world, *room);
     } else if (room->kind != static_cast<uint8_t>(kind)) {
         // The tile was rebuilt as a different building: fresh room.
         room->kind = static_cast<uint8_t>(kind);
         room->wl = wl;
         room->wr = wr;
         room->h = h;
-        stampInterior(*room);
+        core::stampInterior(state_->world, *room);
     }
     int32_t ax, ay;
-    interiorAnchor(bx, by, &ax, &ay);
+    core::interiorAnchor(bx, by, &ax, &ay);
     state_->playerPos = {static_cast<float>(ax) + 0.5f,
                          static_cast<float>(ay + room->h - 2) + 0.5f};
     state_->facing = core::Facing::Up;
@@ -1619,14 +1553,7 @@ int WorldScene::wildStageAt(const core::Tile& tile, int32_t tx, int32_t ty, int6
 }
 
 core::InteriorData* WorldScene::roomContaining(int32_t tx, int32_t ty) const {
-    for (const core::InteriorData& in : state_->interiors) {
-        int32_t ax, ay;
-        interiorAnchor(in.bx, in.by, &ax, &ay);
-        if (tx >= ax - in.wl && tx <= ax + in.wr && ty >= ay && ty <= ay + in.h - 1) {
-            return const_cast<core::InteriorData*>(&in);
-        }
-    }
-    return nullptr;
+    return core::roomContaining(state_->interiors, tx, ty);
 }
 
 bool WorldScene::canPlaceTerrain(core::ItemId item, int32_t tx, int32_t ty) const {
@@ -1896,7 +1823,7 @@ void WorldScene::doContextualAction() {
         if (room && (rk == core::Placed::Cottage || rk == core::Placed::Hut ||
                      rk == core::Placed::Manor)) {
             int32_t ax, ay;
-            interiorAnchor(room->bx, room->by, &ax, &ay);
+            core::interiorAnchor(room->bx, room->by, &ax, &ay);
             bool westEnd = tx == ax - room->wl;
             bool eastEnd = tx == ax + room->wr;
             if (westEnd || eastEnd) {
@@ -1915,7 +1842,7 @@ void WorldScene::doContextualAction() {
                 state_->inventory.remove(core::kItemStone, core::kCostExpand.stone);
                 if (westEnd) room->wl++;
                 else room->wr++;
-                stampInterior(*room);
+                core::stampInterior(state_->world, *room);
                 awardXp(core::Skill::Building,
                         core::kXpBuildPerMaterial *
                             (core::kCostExpand.wood + core::kCostExpand.stone));
@@ -2457,7 +2384,7 @@ void WorldScene::doDigAction() {
         (tile.placed == core::Placed::Wall || tile.placed == core::Placed::Door)) {
         if (core::InteriorData* room = roomContaining(tx, ty)) {
             int32_t ax, ay;
-            interiorAnchor(room->bx, room->by, &ax, &ay);
+            core::interiorAnchor(room->bx, room->by, &ax, &ay);
             if (tx == ax - room->wl || tx == ax + room->wr || ty == ay ||
                 ty == ay + room->h - 1) {
                 setStatus("That wall holds the building up!");
@@ -2636,7 +2563,7 @@ void WorldScene::updateWildAnimals(float dt) {
                                  stepTile.placed == core::Placed::None)
                               : (!core::blocksMovement(stepTile, frozenStep,
                                                        core::nowSeconds()) &&
-                                 !cliffBlocked(static_cast<int32_t>(std::floor(w.x)),
+                                 !core::cliffBlocked(state_->worldSeed, static_cast<int32_t>(std::floor(w.x)),
                                                static_cast<int32_t>(std::floor(w.y)), nx, ny));
             if (stepOk) {
                 w.tx = static_cast<float>(nx) + 0.5f;
@@ -2763,7 +2690,7 @@ void WorldScene::updateClone(float dt) {
             core::blocksMovement(state_->world.tileAt(txi, tyi), frozen, now)) {
             return false;
         }
-        if (cliffBlocked(ccx, ccy, txi, tyi)) return false;
+        if (core::cliffBlocked(state_->worldSeed, ccx, ccy, txi, tyi)) return false;
         cl.pos.x = nx;
         cl.pos.y = ny;
         return true;
@@ -5188,7 +5115,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             core::InteriorData* room = state_->interiorAt(a.homeX, a.homeY);
             if (!room) continue;
             int32_t ax, ay;
-            interiorAnchor(a.homeX, a.homeY, &ax, &ay);
+            core::interiorAnchor(a.homeX, a.homeY, &ax, &ay);
             wx = static_cast<float>(ax) + 0.5f + off[0];
             wy = static_cast<float>(ay + room->h / 2) + off[1];
         }
@@ -5679,7 +5606,7 @@ void WorldScene::contextPrompts(char* aOut, size_t aN, char* bOut, size_t bN) co
             (tile.placed == core::Placed::Wall || tile.placed == core::Placed::Door)) {
             if (core::InteriorData* room = roomContaining(tx, ty)) {
                 int32_t ax, ay;
-                interiorAnchor(room->bx, room->by, &ax, &ay);
+                core::interiorAnchor(room->bx, room->by, &ax, &ay);
                 loadBearing = tx == ax - room->wl || tx == ax + room->wr || ty == ay ||
                               ty == ay + room->h - 1;
             }
@@ -5724,7 +5651,7 @@ void WorldScene::contextPrompts(char* aOut, size_t aN, char* bOut, size_t bN) co
                 if (core::InteriorData* room = roomContaining(tx, ty)) {
                     core::Placed rk = static_cast<core::Placed>(room->kind);
                     int32_t ax, ay;
-                    interiorAnchor(room->bx, room->by, &ax, &ay);
+                    core::interiorAnchor(room->bx, room->by, &ax, &ay);
                     if ((rk == core::Placed::Cottage || rk == core::Placed::Hut ||
                          rk == core::Placed::Manor) &&
                         (tx == ax - room->wl || tx == ax + room->wr)) {
