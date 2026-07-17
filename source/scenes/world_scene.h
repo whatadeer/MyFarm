@@ -5,6 +5,7 @@
 #include "core/balance.h"
 #include "core/clock.h"
 #include "core/game_state.h"
+#include "core/mine_gen.h"
 #include "scenes/scene.h"
 
 namespace scenes {
@@ -263,10 +264,9 @@ private:
     // on every descent, never saved - only what you carry out persists.
     // mineFloor_ == 0 means overworld. The overworld player position stays
     // parked at the shaft while minePos_ tracks movement below.
-    static constexpr int kMineW = 26;
-    static constexpr int kMineH = 16;
-    // Cell kinds: 0 floor, 1 wall, 2 hole-down, 3 exit-up, 4 rail,
-    // 5 cart, 10+n = ore node of type n (0..7).
+    // Grid size and cell kinds live in core/mine_gen.h with the generator.
+    static constexpr int kMineW = core::kMineW;
+    static constexpr int kMineH = core::kMineH;
     struct MineEnemy {
         uint8_t kind; // 0 = slime, 1 = bat
         float x, y;

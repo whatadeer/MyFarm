@@ -12,6 +12,7 @@
 #include "core/crop.h"
 #include "core/daylight.h"
 #include "core/growth_timer.h"
+#include "core/mine_gen.h"
 #include "core/wall_autotile.h"
 #include "platform/audio.h"
 #include "platform/log.h"
@@ -2945,33 +2946,6 @@ int WorldScene::cloneTakeSeed() {
 
 // --- The Mine (Milestone 3) --------------------------------------------------
 
-namespace {
-
-// Ore node types, in depth order. Index = mine_ cell kind minus 10.
-// levelReq layers a Mining-skill gate over the floor-depth gate, so the
-// deep ores are double-locked: get down there AND be good enough.
-struct NodeInfo {
-    int minFloor;
-    int weight;
-    core::ItemId drop;
-    int dropCount;
-    core::ItemId bonus; // kItemNone = no bonus drop
-    int xp;
-    int levelReq; // Mining level to crack it
-};
-constexpr NodeInfo kNodes[8] = {
-    /* stone    */ {1, 30, core::kItemStone, 2, core::kItemNone, 10, 1},
-    /* coal     */ {1, 25, core::kItemCoal, 2, core::kItemStone, 12, 8},
-    /* copper   */ {3, 18, core::kItemOre, 1, core::kItemStone, 16, 18},
-    /* gold     */ {5, 10, core::kItemOre, 2, core::kItemNone, 20, 35},
-    /* ruby     */ {5, 8, core::kItemRuby, 1, core::kItemNone, 25, 45},
-    /* diamond  */ {7, 6, core::kItemDiamond, 1, core::kItemNone, 30, 60},
-    /* emerald  */ {7, 6, core::kItemEmerald, 1, core::kItemNone, 30, 60},
-    /* amethyst */ {9, 4, core::kItemAmethyst, 1, core::kItemNone, 35, 75},
-};
-
-} // namespace
-
 void WorldScene::enterMine() {
     // The overworld position stays parked beside the shaft, so saving or
     // exiting from any depth is always safe.
@@ -2995,212 +2969,25 @@ void WorldScene::exitMine(const char* msg) {
 }
 
 void WorldScene::generateMineFloor() {
-    // Solid rock, then drunken miners carve it out: snaking tunnels,
-    // blasted-out chambers, branches and dead ends - a different cave
-    // shape every floor, and connected by construction since every cut
-    // starts from carved ground. Deeper floors are tighter and twistier.
-    for (int y = 0; y < kMineH; y++) {
-        for (int x = 0; x < kMineW; x++) mine_[y][x] = 1;
-    }
-    int pct = 52 - mineFloor_ * 2;
-    if (pct < 34) pct = 34;
-    int target = (kMineW - 2) * (kMineH - 2) * pct / 100;
-    // The miner works through shuffled waypoints spanning the whole map,
-    // half-biased toward the current one - so tunnels reach every region
-    // and no floor ends up as one blob hugging an edge.
-    int wpx[4] = {kMineW - 4, kMineW - 4, 4, kMineW / 2};
-    int wpy[4] = {kMineH - 4, 3, kMineH - 4, kMineH / 2};
-    if (nextRand() % 2) {
-        std::swap(wpx[0], wpx[1]);
-        std::swap(wpy[0], wpy[1]);
-    }
-    if (nextRand() % 2) {
-        std::swap(wpx[2], wpx[3]);
-        std::swap(wpy[2], wpy[3]);
-    }
-    int wp = 0;
-    int cx = 3, cy = 3, open = 0, guard = 0;
-    while (open < target && guard++ < 20000) {
-        if (mine_[cy][cx] == 1) {
-            mine_[cy][cx] = 0;
-            open++;
-        }
-        // The odd blast opens a small chamber around the miner.
-        if (nextRand() % 41 == 0) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    int nx = cx + dx, ny = cy + dy;
-                    if (nx >= 1 && ny >= 1 && nx <= kMineW - 2 && ny <= kMineH - 2 &&
-                        mine_[ny][nx] == 1) {
-                        mine_[ny][nx] = 0;
-                        open++;
-                    }
-                }
-            }
-        }
-        // Occasionally restart from somewhere already carved - branches.
-        if (nextRand() % 67 == 0) {
-            for (int t = 0; t < 40; t++) {
-                int rx = 1 + static_cast<int>(nextRand() % (kMineW - 2));
-                int ry = 1 + static_cast<int>(nextRand() % (kMineH - 2));
-                if (mine_[ry][rx] == 0) {
-                    cx = rx;
-                    cy = ry;
-                    break;
-                }
-            }
-        }
-        int tx2 = wpx[wp], ty2 = wpy[wp];
-        if (cx == tx2 && cy == ty2 && wp < 3) wp++;
-        if (nextRand() % 2 == 0) {
-            // Biased step toward the current waypoint.
-            if (tx2 != cx && (ty2 == cy || nextRand() % 2)) {
-                cx += tx2 > cx ? 1 : -1;
-            } else if (ty2 != cy) {
-                cy += ty2 > cy ? 1 : -1;
-            }
-        } else {
-            int d = static_cast<int>(nextRand() % 4);
-            cx += (d == 0) - (d == 1);
-            cy += (d == 2) - (d == 3);
-        }
-        if (cx < 1) cx = 1;
-        if (cx > kMineW - 2) cx = kMineW - 2;
-        if (cy < 1) cy = 1;
-        if (cy > kMineH - 2) cy = kMineH - 2;
-    }
-    // Spawn corner: exit portal at (2,2), player just beside it.
-    for (int y = 1; y <= 4; y++) {
-        for (int x = 1; x <= 4; x++) mine_[y][x] = 0;
-    }
-    mine_[2][2] = 3;
-    minePos_ = {3.5f, 3.5f};
+    // The carve is pure core logic (core/mine_gen, host-tested); this
+    // wrapper copies the plan into the live grid and respawns the combat
+    // actors from its foe specs. rngState_ rides along by reference, so
+    // mine floors stay on the same gameplay RNG stream as before.
+    core::MineFloorPlan plan;
+    core::generateMineFloor(mineFloor_, rngState_, plan);
+    memcpy(mine_, plan.cells, sizeof(mine_));
+    minePos_ = {plan.spawnX, plan.spawnY};
     pKnockX_ = pKnockY_ = 0.0f;
-
-    // Hole down in the far half; if the carve never reached out there,
-    // cut a corridor west from it until it meets open ground.
-    bool holeDown = false;
-    for (int tries = 0; tries < 200 && !holeDown; tries++) {
-        int x = kMineW / 2 + static_cast<int>(nextRand() % (kMineW / 2 - 2));
-        int y = 2 + static_cast<int>(nextRand() % (kMineH - 4));
-        if (mine_[y][x] == 0) {
-            mine_[y][x] = 2;
-            holeDown = true;
-        }
-    }
-    if (!holeDown) {
-        int y = kMineH / 2, x = kMineW - 3;
-        mine_[y][x] = 2;
-        for (int cxw = x - 1; cxw >= 1 && mine_[y][cxw] == 1; cxw--) mine_[y][cxw] = 0;
-    }
-    // Some floors hold a built BRICK ROOM (the old delvings): rectangular
-    // grey-stone walls with a walkable arch doorway in the south face,
-    // interior carved open - ores and foes may move in, making them
-    // little treasure vaults.
-    if (nextRand() % 100 < 55) {
-        int rw = 6 + static_cast<int>(nextRand() % 4);
-        // North AND south walls are TWO rows thick - wall-top band over
-        // the brick face outside, the top band visible from inside -
-        // exactly how the pack's promo assembles its rooms.
-        int rh = 6 + static_cast<int>(nextRand() % 3);
-        int rx = 6 + static_cast<int>(nextRand() % (kMineW - rw - 8));
-        int ry = 1 + static_cast<int>(nextRand() % (kMineH - rh - 3));
-        bool okRoom = true;
-        for (int y = ry; y < ry + rh && okRoom; y++) {
-            for (int x = rx; x < rx + rw && okRoom; x++) {
-                if ((x < 6 && y < 6) || mine_[y][x] == 2 || mine_[y][x] == 3) okRoom = false;
-            }
-        }
-        if (okRoom) {
-            for (int y = ry; y < ry + rh; y++) {
-                for (int x = rx; x < rx + rw; x++) {
-                    bool ring = x == rx || x == rx + rw - 1 || y <= ry + 1 ||
-                                y >= ry + rh - 2;
-                    mine_[y][x] = ring ? 6 : 0;
-                }
-            }
-            // The doorway pierces both south rows: a dark passage inside,
-            // the lantern arch on the outer face.
-            int doorX = rx + rw / 2;
-            mine_[ry + rh - 2][doorX] = 7;
-            mine_[ry + rh - 1][doorX] = 7;
-            // Cut a path from the door south until it meets open cave.
-            for (int y = ry + rh; y < kMineH - 1; y++) {
-                if (mine_[y][doorX] != 1) break;
-                mine_[y][doorX] = 0;
-            }
-        }
-    }
-    // A rail run with a cart, every other floor (flavor). The run bends
-    // every few tiles so the corner track pieces actually see use - the
-    // draw side picks straight/corner sprites from the connection mask.
-    if (mineFloor_ % 2 == 0) {
-        int x = 4 + static_cast<int>(nextRand() % (kMineW - 8));
-        int y = 5 + static_cast<int>(nextRand() % (kMineH - 10));
-        bool horiz = nextRand() % 2 == 0;
-        int total = 9 + static_cast<int>(nextRand() % 4);
-        int leg = 3 + static_cast<int>(nextRand() % 3);
-        int cartX = -1, cartY = -1, laid = 0;
-        for (int i = 0; i < total; i++) {
-            if (x < 2 || y < 2 || x >= kMineW - 2 || y >= kMineH - 2) break;
-            if (mine_[y][x] == 0) {
-                mine_[y][x] = 4;
-                laid++;
-                if (laid == total / 2) {
-                    cartX = x;
-                    cartY = y;
-                }
-            }
-            if (--leg == 0) {
-                horiz = !horiz;
-                leg = 3 + static_cast<int>(nextRand() % 3);
-            }
-            if (horiz) x++; else y++;
-        }
-        if (cartX >= 0 && mine_[cartY][cartX] == 4) mine_[cartY][cartX] = 5;
-    }
-    // Ore nodes, weighted by depth.
-    int totalW = 0;
-    for (const NodeInfo& n : kNodes) {
-        if (mineFloor_ >= n.minFloor) totalW += n.weight;
-    }
-    int nodeCount = 8 + (mineFloor_ < 8 ? mineFloor_ : 8);
-    for (int placed = 0, tries = 0; placed < nodeCount && tries < 400; tries++) {
-        int x = 1 + static_cast<int>(nextRand() % (kMineW - 2));
-        int y = 1 + static_cast<int>(nextRand() % (kMineH - 2));
-        if (mine_[y][x] != 0 || (x < 6 && y < 6)) continue;
-        int roll = static_cast<int>(nextRand() % static_cast<uint32_t>(totalW));
-        int kind = 0;
-        for (int i = 0; i < 8; i++) {
-            if (mineFloor_ < kNodes[i].minFloor) continue;
-            roll -= kNodes[i].weight;
-            if (roll < 0) {
-                kind = i;
-                break;
-            }
-        }
-        mine_[y][x] = static_cast<uint8_t>(10 + kind);
-        placed++;
-    }
-    // Enemies: slimes everywhere, bats from floor 2. Deeper = more and tougher.
     foes_.clear();
-    int foeCount = 2 + mineFloor_ * 2 / 3;
-    if (foeCount > 8) foeCount = 8;
-    int hpBonus = mineFloor_ / 4;
-    for (int placed = 0, tries = 0; placed < foeCount && tries < 300; tries++) {
-        int x = 1 + static_cast<int>(nextRand() % (kMineW - 2));
-        int y = 1 + static_cast<int>(nextRand() % (kMineH - 2));
-        if (mine_[y][x] != 0 || (x < 9 && y < 9)) continue;
+    for (int i = 0; i < plan.foeCount; i++) {
+        const core::MineFoeSpawn& s = plan.foes[i];
         MineEnemy e = {};
-        e.kind = (mineFloor_ >= 2 && nextRand() % 10 < 4) ? 1 : 0;
-        // Deep down, half the bats are the small, fast kind.
-        if (e.kind == 1 && mineFloor_ >= 6 && nextRand() % 2 == 0) e.kind = 2;
-        e.x = static_cast<float>(x) + 0.5f;
-        e.y = static_cast<float>(y) + 0.5f;
-        e.hp = (e.kind == 0 ? 3 : (e.kind == 1 ? 2 : 1)) + hpBonus;
-        e.aiT = 0.5f + static_cast<float>(nextRand() % 20) / 10.0f;
+        e.kind = s.kind;
+        e.x = s.x;
+        e.y = s.y;
+        e.hp = s.hp;
+        e.aiT = s.aiT;
         foes_.push_back(e);
-        placed++;
     }
 }
 
@@ -3208,9 +2995,10 @@ bool WorldScene::mineBlocked(float x, float y) const {
     int tx = static_cast<int>(std::floor(x));
     int ty = static_cast<int>(std::floor(y));
     if (tx < 0 || ty < 0 || tx >= kMineW || ty >= kMineH) return true;
-    uint8_t k = mine_[ty][tx];
-    // Walls (boulder 1, brick 6), carts, ore nodes. Arch doors (7) pass.
-    return k == 1 || k == 5 || k == 6 || k >= 10;
+    // Walls (boulder/brick), carts, ore nodes block; arch doorways pass -
+    // the classifier lives beside the generator so tests walk what the
+    // player walks.
+    return core::mineCellBlocked(mine_[ty][tx]);
 }
 
 void WorldScene::hurtPlayer(float fromX, float fromY) {
@@ -3349,7 +3137,7 @@ void WorldScene::doMineAction() {
         return;
     }
     if (cell >= 10) { // ore node
-        const NodeInfo& n = kNodes[cell - 10];
+        const core::MineNodeInfo& n = core::kMineNodes[cell - 10];
         if (state_->skillLevel(core::Skill::Mining) < n.levelReq) {
             setStatus("Need Mining Lv %d", n.levelReq);
             platform::playSfx(platform::Sfx::Deny);
