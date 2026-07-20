@@ -2,12 +2,15 @@
 
 #include <cstdint>
 
+#include "core/balance.h"
 #include "core/chunk.h"
+#include "core/game_state.h"
 #include "core/item_db.h"
 
-// Wild-animal ambience: the spawn register and the wander brain, pure
-// and host-tested. The scene owns spawn PLACEMENT (world scans), the
-// despawn radius, and everything audiovisual.
+// Wild-animal ambience: the spawn register, the wander brain, and the
+// taming rulebook, pure and host-tested. The scene owns spawn PLACEMENT
+// (world scans), the despawn radius, the tame's home search, and
+// everything audiovisual.
 
 namespace core {
 
@@ -44,5 +47,29 @@ using StepFn = bool (*)(const void* ctx, const WildAnimal& w, int32_t nx, int32_
 // here.
 void wildAnimalTick(WildAnimal& w, float dt, StepFn stepOk, const void* ctx,
                     uint32_t& rngState);
+
+// --- Taming rulebook --------------------------------------------------------
+// Per-species tame rules: palate table, food count, Herding gate, and
+// which building (with what capacity) the newcomer moves into. Data here
+// so a new species is a row, not scene code; the scene keeps the home
+// search, the food hand-over, and the fanfare.
+struct TameRules {
+    AnimalSpecies species;
+    const AnimalTaste* tastes;
+    int need;
+    int minHerding;
+    Placed home;
+    int capacity;
+    const char* speciesName;
+    const char* homeName;
+};
+
+// The refusal line for kinds that can never be tamed (frogs, foxes...),
+// or nullptr for the barnyard species that can.
+const char* untameableLine(uint8_t kind);
+
+// The rulebook row for a tameable kind. Unknown kinds read as cows,
+// exactly as the scene's old switch defaulted.
+const TameRules& tameRulesFor(uint8_t kind);
 
 } // namespace core

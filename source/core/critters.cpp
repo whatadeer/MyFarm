@@ -86,4 +86,41 @@ void wildAnimalTick(WildAnimal& w, float dt, StepFn stepOk, const void* ctx,
     }
 }
 
+const char* untameableLine(uint8_t kind) {
+    switch (kind) {
+        case 2: return "Ribbit! (frogs are free spirits)";
+        case 3: return "It darts away! (try the Fishing Rod)";
+        case 5: return "The fox is far too sly for taming!";
+        case 6: return "The wolf regards you coolly. Best walk on.";
+        case 9: return "Squish! It jiggles contentedly.";
+        case 10: return "The shroomling toddles off - not the taming kind.";
+        case 11: return "The deer bows its antlers politely, then bounds away.";
+        default: return nullptr;
+    }
+}
+
+const TameRules& tameRulesFor(uint8_t kind) {
+    static const TameRules kChicken = {AnimalSpecies::Chicken, kChickenTastes, kTameFoodChicken,
+                                       1, Placed::Coop, kCoopCapacity, "chickens", "Coop"};
+    static const TameRules kPig = {AnimalSpecies::Pig, kPigTastes, kTameFoodPig,
+                                   kTamePigMinHerding, Placed::Barn, kBarnCapacity, "pigs",
+                                   "Barn"};
+    static const TameRules kAlpaca = {AnimalSpecies::Alpaca, kAlpacaTastes, kTameFoodAlpaca,
+                                      kTameAlpacaMinHerding, Placed::Barn, kBarnCapacity,
+                                      "alpacas", "Barn"};
+    static const TameRules kCat = {AnimalSpecies::Cat, kCatTastes, kTameFoodCat,
+                                   kTameCatMinHerding, Placed::Camp, kCampCatCapacity, "cats",
+                                   "Camp"};
+    static const TameRules kCow = {AnimalSpecies::Cow, kCowTastes, kTameFoodCow,
+                                   kTameCowMinHerding, Placed::Barn, kBarnCapacity, "cows",
+                                   "Barn"};
+    switch (kind) {
+        case 0: return kChicken;
+        case 4: return kPig;
+        case 7: return kAlpaca;
+        case 8: return kCat;
+        default: return kCow;
+    }
+}
+
 } // namespace core

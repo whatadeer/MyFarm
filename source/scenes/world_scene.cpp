@@ -13,6 +13,7 @@
 #include "core/crop.h"
 #include "core/daylight.h"
 #include "core/fishing.h"
+#include "core/gathering.h"
 #include "core/growth_timer.h"
 #include "core/interior.h"
 #include "core/mine_gen.h"
@@ -437,52 +438,29 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
             setStatus("Hopped out");
             return;
         }
-        constexpr float kCartTilesPerSecond = 7.0f;
+        // ONE track follower for the overworld and the mine (core/cart);
+        // this end answers "is that a rail" and owns facing and messages.
+        struct RailCtx {
+            core::GameState* st;
+        } rc{state_};
+        core::RailFn railAt = [](const void* pv, int32_t x, int32_t y) -> bool {
+            return static_cast<const RailCtx*>(pv)->st->world.tileAt(x, y).terrain ==
+                   core::Terrain::Rail;
+        };
         core::Vec2f& p = state_->playerPos;
-        p.x += static_cast<float>(rideDirX_) * kCartTilesPerSecond * dt;
-        p.y += static_cast<float>(rideDirY_) * kCartTilesPerSecond * dt;
-        int32_t cx = static_cast<int32_t>(std::floor(p.x));
-        int32_t cy = static_cast<int32_t>(std::floor(p.y));
-        if (cx != rideDecidedX_ || cy != rideDecidedY_) {
-            float lx = p.x - static_cast<float>(cx), ly = p.y - static_cast<float>(cy);
-            bool crossed = (rideDirX_ > 0 && lx >= 0.5f) || (rideDirX_ < 0 && lx <= 0.5f) ||
-                           (rideDirY_ > 0 && ly >= 0.5f) || (rideDirY_ < 0 && ly <= 0.5f);
-            if (crossed) {
-                rideDecidedX_ = cx;
-                rideDecidedY_ = cy;
-                p.x = static_cast<float>(cx) + 0.5f;
-                p.y = static_cast<float>(cy) + 0.5f;
-                auto railTo = [&](int dx, int dy) {
-                    return state_->world.tileAt(cx + dx, cy + dy).terrain == core::Terrain::Rail;
-                };
-                if (!railTo(rideDirX_, rideDirY_)) {
-                    // Corner or dead end: turn if exactly the track turns,
-                    // never reverse.
-                    static const int kDirs[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
-                    int ndx = 0, ndy = 0;
-                    for (const auto& d : kDirs) {
-                        if (d[0] == -rideDirX_ && d[1] == -rideDirY_) continue;
-                        if (railTo(d[0], d[1])) {
-                            ndx = d[0];
-                            ndy = d[1];
-                            break;
-                        }
-                    }
-                    if (ndx == 0 && ndy == 0) {
-                        riding_ = false;
-                        setStatus("End of the line!");
-                    } else {
-                        rideDirX_ = ndx;
-                        rideDirY_ = ndy;
-                    }
-                }
-                if (riding_) {
-                    state_->facing = rideDirX_ > 0   ? core::Facing::Right
-                                     : rideDirX_ < 0 ? core::Facing::Left
-                                     : rideDirY_ < 0 ? core::Facing::Up
-                                                     : core::Facing::Down;
-                }
-            }
+        switch (core::cartFollow(ride_, &p.x, &p.y, dt, railAt, &rc)) {
+            case core::CartStep::Ended:
+                riding_ = false;
+                setStatus("End of the line!");
+                break;
+            case core::CartStep::Crossed:
+                state_->facing = ride_.dirX > 0   ? core::Facing::Right
+                                 : ride_.dirX < 0 ? core::Facing::Left
+                                 : ride_.dirY < 0 ? core::Facing::Up
+                                                  : core::Facing::Down;
+                break;
+            case core::CartStep::Rolling:
+                break;
         }
         moving_ = true;
         // Tab/build controls still work from the cart seat.
@@ -859,13 +837,20 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
 
     state_->world.markDirty(tx, ty);
     actionTimer_ = 20;
-    int yield = bal.baseYield[tier] + core::yieldBonus(level);
-    if (isTree && tile.decoTier >= 3) yield = core::kTreeAncientYield + core::yieldBonus(level);
+    // The base take (and the rock's ore side-roll / vanish rule) comes
+    // from the same core/gathering table the clone deposits from; the
+    // player's skill bonus and exclusive bonus rolls layer on top here.
+    core::GatherYield take = core::rollGatherYield(kind, tile.decoTier, rngState_);
+    int yield = take.count + core::yieldBonus(level);
+    state_->inventory.add(take.item, yield);
     char extra[32] = {0};
+    if (take.bonus != core::kItemNone) {
+        state_->inventory.add(take.bonus, 1);
+        snprintf(extra, sizeof(extra), " +1 %s", core::kItemTable[take.bonus].name);
+    }
 
     switch (kind) {
         case core::Decoration::Tree:
-            state_->inventory.add(core::kItemWood, yield);
             if (tier == 2 && rollPct(core::kAppleChancePct)) {
                 // Fruit trees shake loose THEIR fruit when chopped - the
                 // same per-tile hash that picked the tree art picks the
@@ -879,26 +864,14 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
                 state_->inventory.add(core::kItemSapling, 1);
                 snprintf(extra, sizeof(extra), " +1 Sapling");
             }
-            setStatus("+%d Wood%s", yield, extra);
             platform::playSfx(platform::Sfx::Chop);
             // The felled tree bursts into leaves (premium fall animation).
             poofs_.push_back({tx, ty, 0.0f});
             break;
         case core::Decoration::Rock:
-            state_->inventory.add(core::kItemStone, yield);
-            if (rollPct(core::kOreChancePct[tier])) {
-                state_->inventory.add(core::kItemOre, 1);
-                snprintf(extra, sizeof(extra), " +1 Ore");
-            }
-            // Rocks don't grow back - mined is gone. Fresh ones turn up
-            // on their own now and then (see the spawn sweep in update).
-            tile.decoration = core::Decoration::None;
-            tile.depleted = false;
-            setStatus("+%d Stone%s", yield, extra);
             platform::playSfx(platform::Sfx::Mine);
             break;
-        case core::Decoration::Bush: {
-            state_->inventory.add(core::kItemBerries, yield);
+        case core::Decoration::Bush:
             if (rollPct(core::kBushSeedChancePct)) {
                 // Higher-tier bushes teach the better crops (see the seed
                 // pools in balance.h - 12 species total).
@@ -909,108 +882,45 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
                 state_->inventory.add(seed, 1);
                 snprintf(extra, sizeof(extra), " +1 %s", core::kItemTable[seed].name);
             }
-            setStatus("+%d Berries%s", yield, extra);
-            platform::playSfx(platform::Sfx::Harvest);
-            break;
-        }
-        case core::Decoration::Mushroom:
-            state_->inventory.add(core::kItemMushroom, yield);
-            setStatus("+%d Mushroom", yield);
             platform::playSfx(platform::Sfx::Harvest);
             break;
         case core::Decoration::WildPumpkin:
-        case core::Decoration::WildSunflower: {
-            // Wild patches yield the crop itself, sometimes with a seed
-            // so a found patch can seed a real field back home.
-            bool pumpkin = kind == core::Decoration::WildPumpkin;
-            core::ItemId cropItem = pumpkin ? core::kItemPumpkin : core::kItemSunflower;
-            state_->inventory.add(cropItem, yield);
+        case core::Decoration::WildSunflower:
+            // Wild patches sometimes hand over a seed too, so a found
+            // patch can seed a real field back home.
             if (rollPct(core::kWildPatchSeedChancePct)) {
-                core::ItemId seed =
-                    pumpkin ? core::kItemPumpkinSeed : core::kItemSunflowerSeed;
+                core::ItemId seed = kind == core::Decoration::WildPumpkin
+                                        ? core::kItemPumpkinSeed
+                                        : core::kItemSunflowerSeed;
                 state_->inventory.add(seed, 1);
                 snprintf(extra, sizeof(extra), " +1 %s", core::kItemTable[seed].name);
             }
-            setStatus("+%d %s%s", yield, core::kItemTable[cropItem].name, extra);
             platform::playSfx(platform::Sfx::Harvest);
             break;
-        }
         default:
+            platform::playSfx(platform::Sfx::Harvest);
             break;
     }
+    if (take.vanishes) {
+        // Rocks don't grow back - mined is gone. Fresh ones turn up on
+        // their own now and then (see the spawn sweep in update).
+        tile.decoration = core::Decoration::None;
+        tile.depleted = false;
+    }
+    setStatus("+%d %s%s", yield, core::kItemTable[take.item].name, extra);
     awardXp(bal.skill, isTree ? core::treeXp(tile.decoTier, biome) : bal.xp[tier]);
 }
 
 bool WorldScene::tryTame(WildAnimal& wild, int64_t now) {
-    if (wild.kind == 2) { // frog
-        setStatus("Ribbit! (frogs are free spirits)");
-        return false;
-    }
-    if (wild.kind == 3) { // ambient fish
-        setStatus("It darts away! (try the Fishing Rod)");
-        return false;
-    }
-    if (wild.kind == 5) { // fox
-        setStatus("The fox is far too sly for taming!");
-        return false;
-    }
-    if (wild.kind == 6) { // wolf
-        setStatus("The wolf regards you coolly. Best walk on.");
-        return false;
-    }
-    if (wild.kind == 9) { // wild slime
-        setStatus("Squish! It jiggles contentedly.");
-        return false;
-    }
-    if (wild.kind == 10) { // shroomling
-        setStatus("The shroomling toddles off - not the taming kind.");
-        return false;
-    }
-    if (wild.kind == 11) { // deer
-        setStatus("The deer bows its antlers politely, then bounds away.");
+    // The rulebook (who tames, for what, into which home) is core data
+    // in core/critters; this end runs the courtship and the fanfare.
+    if (const char* line = core::untameableLine(wild.kind)) {
+        setStatus("%s", line);
         return false;
     }
 
     const core::ItemStack& sel = selectedStack();
-    // Per-species tame rules: palate table, food count, Herding gate, and
-    // which building the newcomer moves into.
-    struct TameRules {
-        core::AnimalSpecies species;
-        const core::AnimalTaste* tastes;
-        int need;
-        int minHerding;
-        core::Placed home;
-        int capacity;
-        const char* speciesName;
-        const char* homeName;
-    };
-    TameRules rules;
-    switch (wild.kind) {
-        case 0:
-            rules = {core::AnimalSpecies::Chicken, core::kChickenTastes, core::kTameFoodChicken,
-                     1, core::Placed::Coop, core::kCoopCapacity, "chickens", "Coop"};
-            break;
-        case 4:
-            rules = {core::AnimalSpecies::Pig, core::kPigTastes, core::kTameFoodPig,
-                     core::kTamePigMinHerding, core::Placed::Barn, core::kBarnCapacity, "pigs",
-                     "Barn"};
-            break;
-        case 7:
-            rules = {core::AnimalSpecies::Alpaca, core::kAlpacaTastes, core::kTameFoodAlpaca,
-                     core::kTameAlpacaMinHerding, core::Placed::Barn, core::kBarnCapacity,
-                     "alpacas", "Barn"};
-            break;
-        case 8:
-            rules = {core::AnimalSpecies::Cat, core::kCatTastes, core::kTameFoodCat,
-                     core::kTameCatMinHerding, core::Placed::Camp, core::kCampCatCapacity, "cats",
-                     "Camp"};
-            break;
-        default:
-            rules = {core::AnimalSpecies::Cow, core::kCowTastes, core::kTameFoodCow,
-                     core::kTameCowMinHerding, core::Placed::Barn, core::kBarnCapacity, "cows",
-                     "Barn"};
-            break;
-    }
+    const core::TameRules& rules = core::tameRulesFor(wild.kind);
     // Every color has its own palate: exactly two foods this individual
     // will tame for. A refusal pops the speech bubble with ONE of them,
     // rolled fresh per ask - the animal never shows its whole hand, so
@@ -2019,10 +1929,10 @@ void WorldScene::doContextualAction() {
             }
             if (dx != 0 || dy != 0) {
                 riding_ = true;
-                rideDirX_ = dx;
-                rideDirY_ = dy;
-                rideDecidedX_ = px;
-                rideDecidedY_ = py;
+                ride_.dirX = dx;
+                ride_.dirY = dy;
+                ride_.decidedX = px;
+                ride_.decidedY = py;
                 state_->playerPos = {static_cast<float>(px) + 0.5f, static_cast<float>(py) + 0.5f};
                 state_->facing = dx > 0 ? core::Facing::Right
                                  : dx < 0 ? core::Facing::Left
@@ -2354,8 +2264,12 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                                      t.decoTier,
                                      static_cast<int>(core::biomeAt(state_->worldSeed, tx, ty))),
                                  now) == core::GatherResult::Ok) {
-                cloneDeposit(core::kItemWood, t.decoTier >= 3 ? core::kTreeAncientYield
-                                                              : core::kTreeBalance.baseYield[tier]);
+                // The base take comes from the same core/gathering table
+                // the player's gatherAt draws from (no skill bonus, no
+                // player-exclusive fruit/sapling/seed rolls).
+                core::GatherYield take =
+                    core::rollGatherYield(core::Decoration::Tree, t.decoTier, rngState_);
+                cloneDeposit(take.item, take.count);
                 poofs_.push_back({tx, ty, 0.0f});
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Chop);
@@ -2372,43 +2286,35 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                                  state_->skillLevel(core::Skill::Mining),
                                  core::kRockBalance.levelReq[tier], now) ==
                 core::GatherResult::Ok) {
-                cloneDeposit(core::kItemStone, core::kRockBalance.baseYield[tier]);
-                if (rollPct(core::kOreChancePct[tier])) cloneDeposit(core::kItemOre, 1);
-                t.decoration = core::Decoration::None;
-                t.depleted = false;
+                core::GatherYield take =
+                    core::rollGatherYield(core::Decoration::Rock, t.decoTier, rngState_);
+                cloneDeposit(take.item, take.count);
+                if (take.bonus != core::kItemNone) cloneDeposit(take.bonus, 1);
+                if (take.vanishes) {
+                    t.decoration = core::Decoration::None;
+                    t.depleted = false;
+                }
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Mine);
             }
             break;
         case 3: { // forager
             core::Decoration kind = t.decoration;
-            core::ItemId got;
+            // The node's own skill: mushrooms check (and train toward)
+            // Mycology, everything else Foraging.
             const core::NodeBalance* bal;
             switch (kind) {
-                case core::Decoration::Bush:
-                    got = core::kItemBerries;
-                    bal = &core::kBushBalance;
-                    break;
-                case core::Decoration::Mushroom:
-                    got = core::kItemMushroom;
-                    bal = &core::kMushroomBalance;
-                    break;
+                case core::Decoration::Bush: bal = &core::kBushBalance; break;
+                case core::Decoration::Mushroom: bal = &core::kMushroomBalance; break;
                 case core::Decoration::WildPumpkin:
-                    got = core::kItemPumpkin;
-                    bal = &core::kWildPatchBalance;
-                    break;
-                case core::Decoration::WildSunflower:
-                    got = core::kItemSunflower;
-                    bal = &core::kWildPatchBalance;
-                    break;
+                case core::Decoration::WildSunflower: bal = &core::kWildPatchBalance; break;
                 default:
                     return;
             }
-            // The node's own skill: mushrooms check (and train toward)
-            // Mycology, everything else Foraging.
             if (core::gatherNode(t, kind, state_->skillLevel(bal->skill),
                                  bal->levelReq[tier], now) == core::GatherResult::Ok) {
-                cloneDeposit(got, bal->baseYield[tier]);
+                core::GatherYield take = core::rollGatherYield(kind, t.decoTier, rngState_);
+                cloneDeposit(take.item, take.count);
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Harvest);
             }
@@ -2675,10 +2581,10 @@ void WorldScene::doMineAction() {
         }
         if (dx != 0 || dy != 0) {
             riding_ = true;
-            rideDirX_ = dx;
-            rideDirY_ = dy;
-            rideDecidedX_ = px;
-            rideDecidedY_ = py;
+            ride_.dirX = dx;
+            ride_.dirY = dy;
+            ride_.decidedX = px;
+            ride_.decidedY = py;
             minePos_ = {static_cast<float>(px) + 0.5f, static_cast<float>(py) + 0.5f};
             state_->facing = dx > 0 ? core::Facing::Right
                              : dx < 0 ? core::Facing::Left
@@ -2708,50 +2614,30 @@ void WorldScene::updateMine(float dt, const platform::InputState& input) {
             riding_ = false;
             setStatus("Hopped out");
         } else {
-            constexpr float kCartTilesPerSecond = 7.0f;
-            minePos_.x += static_cast<float>(rideDirX_) * kCartTilesPerSecond * dt;
-            minePos_.y += static_cast<float>(rideDirY_) * kCartTilesPerSecond * dt;
-            int cx = static_cast<int>(std::floor(minePos_.x));
-            int cy = static_cast<int>(std::floor(minePos_.y));
-            auto railCell = [&](int x, int y) {
-                return x >= 0 && y >= 0 && x < kMineW && y < kMineH &&
-                       (mine_[y][x] == 4 || mine_[y][x] == 5);
+            // Same core/cart follower as the overworld, answering with
+            // the mine grid's rail/cart cells.
+            struct RailCtx {
+                const uint8_t* cells;
+            } rc{&mine_[0][0]};
+            core::RailFn railAt = [](const void* pv, int32_t x, int32_t y) -> bool {
+                const RailCtx* c = static_cast<const RailCtx*>(pv);
+                if (x < 0 || y < 0 || x >= kMineW || y >= kMineH) return false;
+                uint8_t k = c->cells[y * kMineW + x];
+                return k == core::kMineCellRail || k == core::kMineCellCart;
             };
-            if (cx != rideDecidedX_ || cy != rideDecidedY_) {
-                float lx = minePos_.x - static_cast<float>(cx);
-                float ly = minePos_.y - static_cast<float>(cy);
-                bool crossed = (rideDirX_ > 0 && lx >= 0.5f) || (rideDirX_ < 0 && lx <= 0.5f) ||
-                               (rideDirY_ > 0 && ly >= 0.5f) || (rideDirY_ < 0 && ly <= 0.5f);
-                if (crossed) {
-                    rideDecidedX_ = cx;
-                    rideDecidedY_ = cy;
-                    minePos_ = {static_cast<float>(cx) + 0.5f, static_cast<float>(cy) + 0.5f};
-                    if (!railCell(cx + rideDirX_, cy + rideDirY_)) {
-                        static const int kDirs[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
-                        int ndx = 0, ndy = 0;
-                        for (const auto& d : kDirs) {
-                            if (d[0] == -rideDirX_ && d[1] == -rideDirY_) continue;
-                            if (railCell(cx + d[0], cy + d[1])) {
-                                ndx = d[0];
-                                ndy = d[1];
-                                break;
-                            }
-                        }
-                        if (ndx == 0 && ndy == 0) {
-                            riding_ = false;
-                            setStatus("End of the line!");
-                        } else {
-                            rideDirX_ = ndx;
-                            rideDirY_ = ndy;
-                        }
-                    }
-                    if (riding_) {
-                        state_->facing = rideDirX_ > 0   ? core::Facing::Right
-                                         : rideDirX_ < 0 ? core::Facing::Left
-                                         : rideDirY_ < 0 ? core::Facing::Up
-                                                         : core::Facing::Down;
-                    }
-                }
+            switch (core::cartFollow(ride_, &minePos_.x, &minePos_.y, dt, railAt, &rc)) {
+                case core::CartStep::Ended:
+                    riding_ = false;
+                    setStatus("End of the line!");
+                    break;
+                case core::CartStep::Crossed:
+                    state_->facing = ride_.dirX > 0   ? core::Facing::Right
+                                     : ride_.dirX < 0 ? core::Facing::Left
+                                     : ride_.dirY < 0 ? core::Facing::Up
+                                                      : core::Facing::Down;
+                    break;
+                case core::CartStep::Rolling:
+                    break;
             }
             moving_ = true;
         }

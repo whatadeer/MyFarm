@@ -83,11 +83,44 @@ static void test_wander_think_and_glide() {
     if (ddx > 0) CHECK(!w.faceLeft);
 }
 
+static void test_taming_rulebook_covers_every_kind() {
+    // Every kind the spawn register can produce is either tameable (has
+    // a rulebook row) or politely refuses (has a flavor line) - never
+    // silence, never both.
+    static const uint8_t kTameable[] = {0, 1, 4, 7, 8};
+    for (uint8_t kind = 0; kind <= 11; kind++) {
+        bool tameable = false;
+        for (uint8_t t : kTameable) tameable = tameable || t == kind;
+        if (tameable) {
+            CHECK(core::untameableLine(kind) == nullptr);
+            const core::TameRules& r = core::tameRulesFor(kind);
+            CHECK(r.tastes != nullptr);
+            CHECK(r.need > 0);
+            CHECK(r.capacity > 0);
+            CHECK(r.minHerding >= 1);
+            CHECK(r.speciesName != nullptr && r.homeName != nullptr);
+        } else {
+            CHECK(core::untameableLine(kind) != nullptr);
+        }
+    }
+    // The homes are what the README promises.
+    CHECK(core::tameRulesFor(0).home == core::Placed::Coop);   // chickens
+    CHECK(core::tameRulesFor(1).home == core::Placed::Barn);   // cows
+    CHECK(core::tameRulesFor(4).home == core::Placed::Barn);   // pigs
+    CHECK(core::tameRulesFor(7).home == core::Placed::Barn);   // alpacas
+    CHECK(core::tameRulesFor(8).home == core::Placed::Camp);   // the cat moves in at Camp
+    // Chickens are the starter tame: no real Herding gate.
+    CHECK(core::tameRulesFor(0).minHerding == 1);
+    // Unknown kinds read as cows, like the old switch's default.
+    CHECK(core::tameRulesFor(99).species == core::AnimalSpecies::Cow);
+}
+
 int main() {
     printf("test_critters:\n");
     RUN(test_register_respects_place);
     RUN(test_wolves_need_far_pines);
     RUN(test_wander_think_and_glide);
+    RUN(test_taming_rulebook_covers_every_kind);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

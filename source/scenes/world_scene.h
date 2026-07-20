@@ -4,6 +4,7 @@
 
 #include "core/actions.h"
 #include "core/balance.h"
+#include "core/cart.h"
 #include "core/clock.h"
 #include "core/critters.h"
 #include "core/game_state.h"
@@ -213,11 +214,10 @@ private:
     // gliding when you let go. Slippy.
     float velX_ = 0.0f;
     float velY_ = 0.0f;
-    // Minecart riding (overworld rails): the cart follows the track,
-    // turning at corners, until it runs out or the player hops off.
+    // Minecart riding (overworld rails AND the mine's runs): the shared
+    // core/cart follower drives; the scene owns mounting and dismount.
     bool riding_ = false;
-    int rideDirX_ = 0, rideDirY_ = 0;
-    int32_t rideDecidedX_ = 0, rideDecidedY_ = 0; // tile whose turn was already chosen
+    core::CartRide ride_;
 
     char statusMsg_[96] = {0};
     int statusFrames_ = 0;
