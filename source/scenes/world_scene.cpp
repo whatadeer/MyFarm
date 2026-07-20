@@ -157,64 +157,6 @@ void WorldScene::sprintTick(bool active, bool inWater, float dt) {
     if (state_->stamina > maxSt) state_->stamina = maxSt;
 }
 
-void WorldScene::drawChestPeek(const platform::Renderer& renderer, int eye) const {
-    // "What's in here again?" - the open chest's contents, mirrored on
-    // the main screen so you can eye the loot without looking down. The
-    // bottom screen still owns the touch interaction.
-    const core::ChestData* chest = nullptr;
-    for (const core::ChestData& c : state_->chests) {
-        if (c.x == chestX_ && c.y == chestY_) {
-            chest = &c;
-            break;
-        }
-    }
-    if (!chest) return;
-    constexpr float kCell = 22.0f;
-    constexpr int kCols = 8;
-    constexpr int kRows = core::kInventorySlots / kCols;
-    float panelW = kCols * kCell + 12.0f;
-    float panelH = kRows * kCell + 12.0f;
-    float x0 = (kTopScreenW - panelW) / 2.0f;
-    float y0 = 6.0f;
-    // Tan pixel frame around a dark well, echoing the HUD dialog boxes.
-    C2D_DrawRectSolid(x0 - 3.0f, y0 - 3.0f, 0.88f, panelW + 6.0f, panelH + 6.0f,
-                      C2D_Color32(0xE8, 0xD8, 0xA0, 0xFF));
-    C2D_DrawRectSolid(x0, y0, 0.885f, panelW, panelH, C2D_Color32(0x2a, 0x22, 0x14, 0xF0));
-    for (int i = 0; i < core::Inventory::slotCount(); i++) {
-        int colI = i % kCols;
-        int rowI = i / kCols;
-        float x = x0 + 6.0f + colI * kCell;
-        float y = y0 + 6.0f + rowI * kCell;
-        renderer.drawSprite(atlas_ui_slot_idx, x, y, 0.89f, eye, kCell / 28.0f);
-        const core::ItemStack& s = chest->items.slot(i);
-        if (s.item == core::kItemNone) continue;
-        float scale = iconScaleForItem(s.item) * 0.8f;
-        float size = 16.0f * scale;
-        renderer.drawSprite(spriteForItem(s.item), x + (kCell - size) / 2.0f,
-                            y + (kCell - size) / 2.0f, 0.9f, eye, scale);
-        if (s.count > 1) {
-            char buf[8];
-            snprintf(buf, sizeof(buf), "%u", s.count);
-            renderer.drawText(buf, x + kCell - 8.0f, y + kCell - 10.0f, 0.91f, eye, 0.38f,
-                              C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
-        }
-    }
-}
-
-void WorldScene::drawStaminaBar(const platform::Renderer& renderer, int eye, float y) const {
-    (void)renderer;
-    (void)eye; // zero-parallax rects sit on the screen plane, like the HUD
-    float maxSt = maxStamina();
-    if (state_->stamina >= maxSt - 0.5f) return; // full = hidden, clean HUD
-    float frac = state_->stamina / maxSt;
-    if (frac < 0.0f) frac = 0.0f;
-    C2D_DrawRectSolid(7.0f, y - 1.0f, 0.9f, 58.0f, 7.0f, C2D_Color32(0x14, 0x18, 0x10, 0xFF));
-    // Green while usable, angry red while winded.
-    C2D_DrawRectSolid(8.0f, y, 0.91f, 56.0f * frac, 5.0f,
-                      exhausted_ ? C2D_Color32(0xC8, 0x50, 0x38, 0xFF)
-                                 : C2D_Color32(0x88, 0xC8, 0x40, 0xFF));
-}
-
 void WorldScene::selectItem(core::ItemId item) {
     if (core::isToolItem(item)) {
         int idx = core::toolBarIndexFor(item);
@@ -786,46 +728,6 @@ void WorldScene::handleCraftInput(const platform::InputState& input) {
     state_->toolBelt.add(r.item);
     setStatus("Crafted %s!", core::kItemTable[r.item].name);
     platform::playSfx(platform::Sfx::Harvest);
-}
-
-void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
-    renderer.beginBottom(C2D_Color32(0x20, 0x28, 0x18, 0xFF));
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.0f, kBottomW, 24.0f, C2D_Color32(0x14, 0x1a, 0x0e, 0xFF));
-    renderer.drawTextFlat("WORKBENCH", 8.0f, 5.0f, 0.5f, C2D_Color32(0xE8, 0xE8, 0xC0, 0xFF));
-
-    for (int i = 0; i < kRecipeCount; i++) {
-        const Recipe& r = kRecipes[i];
-        float y = 32.0f + static_cast<float>(i) * 34.0f;
-        if (i == craftSel_) {
-            C2D_DrawRectSolid(2.0f, y - 2.0f, 0.0f, kBottomW - 4.0f, 32.0f,
-                              C2D_Color32(0x50, 0x60, 0x30, 0xFF));
-        }
-        renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
-        int owned = state_->toolBelt.countOf(r.item);
-        bool affordable = state_->inventory.countOf(core::kItemWood) >= r.cost.wood &&
-                          state_->inventory.countOf(core::kItemStone) >= r.cost.stone;
-        uint32_t nameCol = owned ? C2D_Color32(0x80, 0x88, 0x70, 0xFF)
-                                 : C2D_Color32(0xFF, 0xF0, 0xB0, 0xFF);
-        renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f, nameCol);
-        char costBuf[32];
-        if (owned) {
-            snprintf(costBuf, sizeof(costBuf), "Owned");
-        } else if (r.cost.stone > 0) {
-            snprintf(costBuf, sizeof(costBuf), "%d Wood  %d Stone", r.cost.wood, r.cost.stone);
-        } else {
-            snprintf(costBuf, sizeof(costBuf), "%d Wood", r.cost.wood);
-        }
-        renderer.drawTextFlat(costBuf, 40.0f, y + 17.0f, 0.36f,
-                              owned ? C2D_Color32(0x80, 0x88, 0x70, 0xFF)
-                              : affordable ? C2D_Color32(0xB8, 0xE0, 0x90, 0xFF)
-                                           : C2D_Color32(0xC8, 0x70, 0x70, 0xFF));
-    }
-
-    if (statusFrames_ > 0) {
-        renderer.drawTextFlat(statusMsg_, 8.0f, 206.0f, 0.4f, C2D_Color32(0xFF, 0xE8, 0x80, 0xFF));
-    }
-    renderer.drawTextFlat("UP/DOWN choose   A craft   B close", 8.0f, 224.0f, 0.38f,
-                          C2D_Color32(0x90, 0x98, 0x80, 0xFF));
 }
 
 void WorldScene::handlePauseInput(const platform::InputState& input) {
