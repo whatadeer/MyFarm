@@ -154,11 +154,15 @@ bool canPlaceBridge(const Tile& tile);
 
 enum class ShovelResult : uint8_t {
     Blocked,  // nothing shovel-able here
-    Untilled, // tilled soil reverted to plain
+    Untilled, // tilled soil reverted to plain (also: path/floor -> dirt)
     Dug,      // Grass/Dirt -> Hole
     Filled,   // Hole -> Dirt
     Removed,  // placed object demolished (caller checks chest-empty first)
 };
+// What useShovel WOULD do here, without doing it - the single source of
+// truth shared by the shovel itself and the B-button decision
+// (core/actions), so the prompt can never promise what the dig won't do.
+ShovelResult shovelPreview(const Tile& tile);
 ShovelResult useShovel(Tile& tile);
 
 bool pourWater(Tile& tile);  // full bucket onto a Hole -> Water

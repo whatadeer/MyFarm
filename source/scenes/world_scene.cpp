@@ -1735,6 +1735,99 @@ bool WorldScene::buildFromMaterials(core::Tile& tile, int32_t tx, int32_t ty, co
     return true;
 }
 
+core::ActionCtxA WorldScene::buildActionCtxA(int32_t tx, int32_t ty, int64_t now,
+                                             ActionAux* aux) const {
+    core::ActionCtxA c;
+    c.tile = state_->world.tileAt(tx, ty);
+    c.now = now;
+    c.selected = selectedStack().item;
+    c.groundItem = state_->groundItemAt(tx, ty) != nullptr;
+    if (state_->clone.exists) {
+        float cdx = state_->clone.pos.x - (static_cast<float>(tx) + 0.5f);
+        float cdy = state_->clone.pos.y - (static_cast<float>(ty) + 0.5f);
+        c.cloneNear = cdx * cdx + cdy * cdy < 1.4f;
+    }
+    // First wild animal near the faced tile; ambient fish never count
+    // (they'd swallow the cast when facing water).
+    for (size_t i = 0; i < wild_.size(); i++) {
+        if (wild_[i].kind == 3) continue;
+        float dx = wild_[i].x - (static_cast<float>(tx) + 0.5f);
+        float dy = wild_[i].y - (static_cast<float>(ty) + 0.5f);
+        if (dx * dx + dy * dy < 1.1f) {
+            c.wildNearKind = wild_[i].kind;
+            if (aux) aux->wildIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    c.interior = inInterior();
+    if (c.interior && c.tile.placed == core::Placed::Wall) {
+        if (core::InteriorData* room = roomContaining(tx, ty)) {
+            core::Placed rk = static_cast<core::Placed>(room->kind);
+            if (rk == core::Placed::Cottage || rk == core::Placed::Hut ||
+                rk == core::Placed::Manor) {
+                int32_t ax, ay;
+                core::interiorAnchor(room->bx, room->by, &ax, &ay);
+                c.roomEndWall = tx == ax - room->wl || tx == ax + room->wr;
+            }
+        }
+    }
+    c.bloomVisible = bloomSpriteAt(c.tile, tx, ty, now) >= 0;
+    if (c.tile.decoration == core::Decoration::WildPumpkin ||
+        c.tile.decoration == core::Decoration::WildSunflower) {
+        c.wildPatchStage = wildStageAt(c.tile, tx, ty, now);
+    }
+    c.fruitPickReady = core::elapsedAtLeast(c.tile.timestamp, now, core::kFruitPickCooldownSec);
+    c.benchPlaceable = canPlaceTerrain(core::kItemWorkbench, tx, ty);
+    c.placeableCanPlace = c.selected != core::kItemNone &&
+                          core::kItemTable[c.selected].category == core::ItemCategory::Placeable &&
+                          canPlaceGhost(c.selected, tx, ty);
+    for (int i = 0; i < core::kCropSpeciesCount; i++) {
+        if (c.selected == core::kCropSpeciesTable[i].seedItem) {
+            c.seedSpecies = i;
+            break;
+        }
+    }
+    int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
+    int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
+    c.standingOnRail = state_->world.tileAt(px, py).terrain == core::Terrain::Rail;
+    return c;
+}
+
+core::ActionCtxB WorldScene::buildActionCtxB(int32_t tx, int32_t ty) const {
+    core::ActionCtxB c;
+    c.tile = state_->world.tileAt(tx, ty);
+    c.interior = inInterior();
+    if (c.interior &&
+        (c.tile.placed == core::Placed::Wall || c.tile.placed == core::Placed::Door)) {
+        if (core::InteriorData* room = roomContaining(tx, ty)) {
+            int32_t ax, ay;
+            core::interiorAnchor(room->bx, room->by, &ax, &ay);
+            c.roomRingWall = tx == ax - room->wl || tx == ax + room->wr || ty == ay ||
+                             ty == ay + room->h - 1;
+        }
+    }
+    if (c.tile.placed == core::Placed::Chest) {
+        c.chestEmpty = true;
+        if (core::ChestData* chest = state_->chestAt(tx, ty)) {
+            for (int i = 0; i < core::Inventory::slotCount(); i++) {
+                if (chest->items.slot(i).item != core::kItemNone) {
+                    c.chestEmpty = false;
+                    break;
+                }
+            }
+        }
+    }
+    if (c.tile.placed == core::Placed::Coop || c.tile.placed == core::Placed::Barn) {
+        for (const core::TamedAnimal& a : state_->animals) {
+            if (a.homeX == tx && a.homeY == ty) {
+                c.hasResidents = true;
+                break;
+            }
+        }
+    }
+    return c;
+}
+
 void WorldScene::doContextualAction() {
     core::Vec2f offset = facingOffset();
     int32_t tx = static_cast<int32_t>(std::floor(state_->playerPos.x + offset.x));
@@ -1744,66 +1837,72 @@ void WorldScene::doContextualAction() {
     int64_t now = core::nowSeconds();
     const core::ItemStack& selected = selectedStack();
 
-    // 0. A dropped item stack sitting on the faced tile: pick it up first,
-    // regardless of anything else there.
-    if (core::GroundItem* ground = state_->groundItemAt(tx, ty)) {
-        int added = state_->inventory.add(ground->item, ground->count);
-        if (added > 0) {
-            setStatus("Picked up %d %s", added, core::kItemTable[ground->item].name);
-            platform::playSfx(platform::Sfx::Ui);
-            ground->count -= static_cast<uint16_t>(added);
-            if (ground->count == 0) {
-                for (size_t i = 0; i < state_->groundItems.size(); i++) {
-                    if (&state_->groundItems[i] == ground) {
-                        state_->groundItems.erase(state_->groundItems.begin() + static_cast<long>(i));
-                        break;
+    // WHICH action A takes is decided in core/actions - the same resolver
+    // the prompt bar reads, so the label shown and the thing that happens
+    // here cannot drift apart. This switch only executes: mutations,
+    // messages, sounds, emotes.
+    ActionAux aux;
+    const core::ActionCtxA ctx = buildActionCtxA(tx, ty, now, &aux);
+    switch (core::resolveActionA(ctx)) {
+        case core::ActionA::None:
+            return;
+
+        // 0. A dropped item stack sitting on the faced tile: pick it up
+        // first, regardless of anything else there.
+        case core::ActionA::PickUpGround: {
+            core::GroundItem* ground = state_->groundItemAt(tx, ty);
+            if (!ground) return;
+            int added = state_->inventory.add(ground->item, ground->count);
+            if (added > 0) {
+                setStatus("Picked up %d %s", added, core::kItemTable[ground->item].name);
+                platform::playSfx(platform::Sfx::Ui);
+                ground->count -= static_cast<uint16_t>(added);
+                if (ground->count == 0) {
+                    for (size_t i = 0; i < state_->groundItems.size(); i++) {
+                        if (&state_->groundItems[i] == ground) {
+                            state_->groundItems.erase(state_->groundItems.begin() +
+                                                      static_cast<long>(i));
+                            break;
+                        }
                     }
                 }
+            } else {
+                setStatus("Inventory full!");
+                platform::playSfx(platform::Sfx::Deny);
             }
-        } else {
-            setStatus("Inventory full!");
-            platform::playSfx(platform::Sfx::Deny);
+            return;
         }
-        return;
-    }
 
-    // 1. Placed-building interactions.
-    if (tile.placed == core::Placed::MineShaft) {
-        enterMine();
-        return;
-    }
-    if (tile.placed == core::Placed::Chest) {
-        chestOpen_ = true;
-        chestX_ = tx;
-        chestY_ = ty;
-        platform::playSfx(platform::Sfx::Ui);
-        return;
-    }
-    // Buildings with interiors: A steps inside (coops/barns auto-collect
-    // their produce as you walk in).
-    if (tile.placed == core::Placed::Coop || tile.placed == core::Placed::Barn ||
-        tile.placed == core::Placed::Camp || tile.placed == core::Placed::Cottage ||
-        tile.placed == core::Placed::Hut || tile.placed == core::Placed::Manor) {
-        enterBuilding(tx, ty, tile.placed);
-        return;
-    }
-    if (tile.placed == core::Placed::Beehive) {
-        collectHoney(tx, ty, now);
-        return;
-    }
-    if (tile.placed == core::Placed::Workbench) {
-        craftOpen_ = true;
-        craftSel_ = 0;
-        platform::playSfx(platform::Sfx::Ui);
-        return;
-    }
-    // Sleeping: A on a Bed at night (20:00-6:00) fast-forwards the world
-    // to 6am - day/night, weather, crops, respawns, and animal timers all
-    // just see a later "now" (the offset persists in the save, and full
-    // hearts too). Daytime beds fall through to the restyle below.
-    if (tile.placed == core::Placed::Bed) {
-        float h = core::dayHour(now);
-        if (h >= 20.0f || h < 6.0f) {
+        // 1. Placed-building interactions.
+        case core::ActionA::Descend:
+            enterMine();
+            return;
+        case core::ActionA::OpenChest:
+            chestOpen_ = true;
+            chestX_ = tx;
+            chestY_ = ty;
+            platform::playSfx(platform::Sfx::Ui);
+            return;
+        // Buildings with interiors: A steps inside (coops/barns
+        // auto-collect their produce as you walk in).
+        case core::ActionA::EnterBuilding:
+            enterBuilding(tx, ty, tile.placed);
+            return;
+        case core::ActionA::CollectHoney:
+            collectHoney(tx, ty, now);
+            return;
+        case core::ActionA::OpenCraft:
+            craftOpen_ = true;
+            craftSel_ = 0;
+            platform::playSfx(platform::Sfx::Ui);
+            return;
+
+        // Sleeping: A on a Bed at night (20:00-6:00) fast-forwards the
+        // world to 6am - day/night, weather, crops, respawns, and animal
+        // timers all just see a later "now" (the offset persists in the
+        // save, and full hearts too).
+        case core::ActionA::Sleep: {
+            float h = core::dayHour(now);
             float hoursLeft = h >= 20.0f ? 30.0f - h : 6.0f - h;
             state_->clockOffset +=
                 static_cast<int64_t>(hoursLeft / 24.0f * static_cast<float>(core::kDayLengthSec)) + 1;
@@ -1813,87 +1912,59 @@ void WorldScene::doContextualAction() {
             platform::playSfx(platform::Sfx::LevelUp);
             return;
         }
-    }
-    // Home renovation: A on an END wall inside a Cottage/Hut/Manor pushes
-    // that whole wall out one column - a serious construction project
-    // (kCostExpand of raw materials per column).
-    if (inInterior() && tile.placed == core::Placed::Wall) {
-        core::InteriorData* room = roomContaining(tx, ty);
-        core::Placed rk = room ? static_cast<core::Placed>(room->kind) : core::Placed::None;
-        if (room && (rk == core::Placed::Cottage || rk == core::Placed::Hut ||
-                     rk == core::Placed::Manor)) {
+
+        // Home renovation: A on an END wall inside a Cottage/Hut/Manor
+        // pushes that whole wall out one column - a serious construction
+        // project (kCostExpand of raw materials per column).
+        case core::ActionA::ExpandWing: {
+            core::InteriorData* room = roomContaining(tx, ty);
+            if (!room) return;
             int32_t ax, ay;
             core::interiorAnchor(room->bx, room->by, &ax, &ay);
             bool westEnd = tx == ax - room->wl;
-            bool eastEnd = tx == ax + room->wr;
-            if (westEnd || eastEnd) {
-                if ((westEnd ? room->wl : room->wr) >= 14) {
-                    setStatus("This wing can't stretch any further.");
-                    platform::playSfx(platform::Sfx::Deny);
-                    return;
-                }
-                if (!canAffordCost(core::kCostExpand)) {
-                    setStatus("Expanding takes %d Wood, %d Stone", core::kCostExpand.wood,
-                              core::kCostExpand.stone);
-                    platform::playSfx(platform::Sfx::Deny);
-                    return;
-                }
-                state_->inventory.remove(core::kItemWood, core::kCostExpand.wood);
-                state_->inventory.remove(core::kItemStone, core::kCostExpand.stone);
-                if (westEnd) room->wl++;
-                else room->wr++;
-                core::stampInterior(state_->world, *room);
-                awardXp(core::Skill::Building,
-                        core::kXpBuildPerMaterial *
-                            (core::kCostExpand.wood + core::kCostExpand.stone));
-                actionTimer_ = 20;
-                platform::playSfx(platform::Sfx::Place);
-                setStatus("The %s wing grows!", westEnd ? "west" : "east");
+            if ((westEnd ? room->wl : room->wr) >= 14) {
+                setStatus("This wing can't stretch any further.");
+                platform::playSfx(platform::Sfx::Deny);
                 return;
             }
+            if (!canAffordCost(core::kCostExpand)) {
+                setStatus("Expanding takes %d Wood, %d Stone", core::kCostExpand.wood,
+                          core::kCostExpand.stone);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemWood, core::kCostExpand.wood);
+            state_->inventory.remove(core::kItemStone, core::kCostExpand.stone);
+            if (westEnd) room->wl++;
+            else room->wr++;
+            core::stampInterior(state_->world, *room);
+            awardXp(core::Skill::Building,
+                    core::kXpBuildPerMaterial * (core::kCostExpand.wood + core::kCostExpand.stone));
+            actionTimer_ = 20;
+            platform::playSfx(platform::Sfx::Place);
+            setStatus("The %s wing grows!", westEnd ? "west" : "east");
+            return;
         }
-        // Load-bearing ring walls can't be knocked out with A; fall
-        // through so nothing else claims the press.
-    }
 
-    // Checking the mail: once a day the box has a little something in it
-    // (a placed tile's timestamp field is otherwise unused).
-    if (tile.placed == core::Placed::Mailbox) {
-        if (core::elapsedAtLeast(tile.timestamp, now, core::kDayLengthSec)) {
-            tile.timestamp = now;
-            core::ItemId gift = (nextRand() % 2)
-                                    ? core::kItemBerries
-                                    : core::kSeedPoolT0[nextRand() % 4];
-            state_->inventory.add(gift, 1);
-            state_->world.markDirty(tx, ty);
-            setStatus("You've got mail! +1 %s", core::kItemTable[gift].name);
-        } else {
-            setStatus("No mail today.");
-        }
-        platform::playSfx(platform::Sfx::Mail);
-        return;
-    }
-    // Furniture restyling: A on a placed piece cycles its variant (stored
-    // in the tile's decoTier) - chair facing, table wood, rug/bed/lamp
-    // color. Chests are excluded (A opens them).
-    if (tile.placed == core::Placed::Chair || tile.placed == core::Placed::Table ||
-        tile.placed == core::Placed::Rug || tile.placed == core::Placed::RugLong ||
-        tile.placed == core::Placed::Bed || tile.placed == core::Placed::Lamp ||
-        tile.placed == core::Placed::Dresser || tile.placed == core::Placed::Stool ||
-        tile.placed == core::Placed::Bench || tile.placed == core::Placed::Trough ||
-        tile.placed == core::Placed::HayBale || tile.placed == core::Placed::Present ||
-        (tile.placed == core::Placed::Wall && !inInterior())) {
-        bool wood = tile.placed == core::Placed::Chair || tile.placed == core::Placed::Table ||
-                    tile.placed == core::Placed::Dresser || tile.placed == core::Placed::Stool ||
-                    tile.placed == core::Placed::Bench;
-        int variants = wood ? 4 : 3;
-        if (tile.placed == core::Placed::HayBale) variants = 2; // small/long bale
-        if (tile.placed == core::Placed::Present) variants = 5; // wrap colors
-        // Overworld walls toggle tall facade <-> low interior trim (the
-        // 9-slice kit) - open-roof houses look great trimmed.
-        if (tile.placed == core::Placed::Wall) variants = 2;
-        if (tile.placed == core::Placed::Trough) {
-            // Filling costs a Hay; emptying hands it back.
+        // Checking the mail: once a day the box has a little something in
+        // it (a placed tile's timestamp field is otherwise unused).
+        case core::ActionA::CheckMail:
+            if (core::elapsedAtLeast(tile.timestamp, now, core::kDayLengthSec)) {
+                tile.timestamp = now;
+                core::ItemId gift = (nextRand() % 2)
+                                        ? core::kItemBerries
+                                        : core::kSeedPoolT0[nextRand() % 4];
+                state_->inventory.add(gift, 1);
+                state_->world.markDirty(tx, ty);
+                setStatus("You've got mail! +1 %s", core::kItemTable[gift].name);
+            } else {
+                setStatus("No mail today.");
+            }
+            platform::playSfx(platform::Sfx::Mail);
+            return;
+
+        // Filling costs a Hay; emptying hands it back.
+        case core::ActionA::ToggleTrough:
             if (tile.decoTier == 0) {
                 if (!state_->inventory.remove(core::kItemHay, 1)) {
                     setStatus("Need 1 Hay");
@@ -1910,19 +1981,29 @@ void WorldScene::doContextualAction() {
             state_->world.markDirty(tx, ty);
             platform::playSfx(platform::Sfx::Chime);
             return;
-        }
-        tile.decoTier = static_cast<uint8_t>((tile.decoTier + 1) % variants);
-        state_->world.markDirty(tx, ty);
-        platform::playSfx(platform::Sfx::Chime);
-        setStatus(tile.placed == core::Placed::Chair ? "Rotated" : "Restyled");
-        return;
-    }
 
-    // 1.9 The clone on/next to the faced tile: cycle its orders.
-    if (state_->clone.exists) {
-        float cdx = state_->clone.pos.x - (static_cast<float>(tx) + 0.5f);
-        float cdy = state_->clone.pos.y - (static_cast<float>(ty) + 0.5f);
-        if (cdx * cdx + cdy * cdy < 1.4f) {
+        // Furniture restyling: A on a placed piece cycles its variant
+        // (stored in the tile's decoTier) - chair facing, table wood,
+        // rug/bed/lamp color. Chests are excluded (A opens them).
+        case core::ActionA::Restyle: {
+            bool wood = tile.placed == core::Placed::Chair || tile.placed == core::Placed::Table ||
+                        tile.placed == core::Placed::Dresser || tile.placed == core::Placed::Stool ||
+                        tile.placed == core::Placed::Bench;
+            int variants = wood ? 4 : 3;
+            if (tile.placed == core::Placed::HayBale) variants = 2; // small/long bale
+            if (tile.placed == core::Placed::Present) variants = 5; // wrap colors
+            // Overworld walls toggle tall facade <-> low interior trim
+            // (the 9-slice kit) - open-roof houses look great trimmed.
+            if (tile.placed == core::Placed::Wall) variants = 2;
+            tile.decoTier = static_cast<uint8_t>((tile.decoTier + 1) % variants);
+            state_->world.markDirty(tx, ty);
+            platform::playSfx(platform::Sfx::Chime);
+            setStatus(tile.placed == core::Placed::Chair ? "Rotated" : "Restyled");
+            return;
+        }
+
+        // 1.9 The clone on/next to the faced tile: cycle its orders.
+        case core::ActionA::InstructClone: {
             state_->clone.task = static_cast<uint8_t>((state_->clone.task + 1) % 5);
             cloneHasTarget_ = false;
             static const char* kTaskNames[5] = {"Resting", "Lumberjack", "Miner", "Forager",
@@ -1931,69 +2012,60 @@ void WorldScene::doContextualAction() {
             platform::playSfx(platform::Sfx::Chime);
             return;
         }
-    }
 
-    // 2. A wild animal on/next to the faced tile: try taming. Ambient
-    // fish don't count - they'd swallow the cast when facing water.
-    for (size_t i = 0; i < wild_.size(); i++) {
-        if (wild_[i].kind == 3) continue;
-        float dx = wild_[i].x - (static_cast<float>(tx) + 0.5f);
-        float dy = wild_[i].y - (static_cast<float>(ty) + 0.5f);
-        if (dx * dx + dy * dy < 1.1f) {
-            if (tryTame(wild_[i], now)) {
-                wild_.erase(wild_.begin() + static_cast<long>(i));
+        // 2. A wild animal on/next to the faced tile: try taming.
+        case core::ActionA::FeedWild:
+            if (aux.wildIdx >= 0 && aux.wildIdx < static_cast<int>(wild_.size())) {
+                if (tryTame(wild_[aux.wildIdx], now)) {
+                    wild_.erase(wild_.begin() + aux.wildIdx);
+                }
             }
             return;
+
+        // 3. Ripe crop: harvest with anything.
+        case core::ActionA::Harvest: {
+            const core::CropSpecies& species = core::kCropSpeciesTable[tile.cropSpeciesId];
+            core::ItemId harvested = core::harvestCrop(tile, now);
+            int amount = 1 + core::yieldBonus(state_->skillLevel(core::Skill::Farming));
+            state_->inventory.add(harvested, amount);
+            awardXp(core::Skill::Farming, species.harvestXp);
+            setStatus("+%d %s", amount, core::kItemTable[harvested].name);
+            state_->world.markDirty(tx, ty);
+            actionTimer_ = 20;
+            platform::playSfx(platform::Sfx::Harvest);
+            return;
         }
-    }
 
-    // 3. Ripe crop: harvest with anything.
-    if (core::canHarvest(tile, now)) {
-        const core::CropSpecies& species = core::kCropSpeciesTable[tile.cropSpeciesId];
-        core::ItemId harvested = core::harvestCrop(tile, now);
-        int amount = 1 + core::yieldBonus(state_->skillLevel(core::Skill::Farming));
-        state_->inventory.add(harvested, amount);
-        awardXp(core::Skill::Farming, species.harvestXp);
-        setStatus("+%d %s", amount, core::kItemTable[harvested].name);
-        state_->world.markDirty(tx, ty);
-        actionTimer_ = 20;
-        platform::playSfx(platform::Sfx::Harvest);
-        return;
-    }
+        // 3.5 Loose pebble: pocket it, no tool needed.
+        case core::ActionA::PocketPebble:
+            state_->inventory.add(core::kItemStone, 1);
+            tile.decoration = core::Decoration::None;
+            state_->world.markDirty(tx, ty);
+            awardXp(core::Skill::Mining, 2);
+            setStatus("+1 Stone");
+            platform::playSfx(platform::Sfx::Dig);
+            actionTimer_ = 20;
+            return;
 
-    // 3.5 Loose pebble: pocket it, no tool needed.
-    if (tile.decoration == core::Decoration::Pebble) {
-        state_->inventory.add(core::kItemStone, 1);
-        tile.decoration = core::Decoration::None;
-        state_->world.markDirty(tx, ty);
-        awardXp(core::Skill::Mining, 2);
-        setStatus("+1 Stone");
-        platform::playSfx(platform::Sfx::Dig);
-        actionTimer_ = 20;
-        return;
-    }
+        // 3.6 Deadfall: haul the log home, no tool needed. The mossy one
+        // (same per-tile hash the draw uses) shares its mushrooms.
+        case core::ActionA::HaulLog: {
+            state_->inventory.add(core::kItemWood, 1);
+            bool shroomy = visHash(tx, ty) % 3 == 2;
+            if (shroomy) state_->inventory.add(core::kItemMushroom, 1);
+            tile.decoration = core::Decoration::None;
+            state_->world.markDirty(tx, ty);
+            awardXp(core::Skill::Logging, 2);
+            setStatus(shroomy ? "+1 Wood, +1 Mushroom" : "+1 Wood");
+            platform::playSfx(platform::Sfx::Chop);
+            actionTimer_ = 20;
+            return;
+        }
 
-    // 3.6 Deadfall: haul the log home, no tool needed. The mossy one
-    // (same per-tile hash the draw uses) shares its mushrooms.
-    if (tile.decoration == core::Decoration::FallenLog) {
-        state_->inventory.add(core::kItemWood, 1);
-        bool shroomy = visHash(tx, ty) % 3 == 2;
-        if (shroomy) state_->inventory.add(core::kItemMushroom, 1);
-        tile.decoration = core::Decoration::None;
-        state_->world.markDirty(tx, ty);
-        awardXp(core::Skill::Logging, 2);
-        setStatus(shroomy ? "+1 Wood, +1 Mushroom" : "+1 Wood");
-        platform::playSfx(platform::Sfx::Chop);
-        actionTimer_ = 20;
-        return;
-    }
-
-    // 4. Forage nodes need no tool. Exception: an Axe on a picked-over
-    // bush (waiting on its regrow clock) clears the stump for good instead
-    // of the usual toolless forage - the opposite tool from what "grows"
-    // it back, same idea as the Pickaxe on a tree stump below.
-    if (tile.decoration == core::Decoration::Bush) {
-        if (selected.item == core::kItemAxe && tile.depleted && !core::nodeReady(tile, now)) {
+        // 4. An Axe on a picked-over bush (waiting on its regrow clock)
+        // clears the stump for good - the opposite tool from what "grows"
+        // it back, same idea as the Pickaxe on a tree stump below.
+        case core::ActionA::ClearBushStump:
             tile.decoration = core::Decoration::None;
             tile.depleted = false;
             state_->world.markDirty(tx, ty);
@@ -2001,28 +2073,23 @@ void WorldScene::doContextualAction() {
             platform::playSfx(platform::Sfx::Demolish);
             actionTimer_ = 20;
             return;
-        }
-        gatherAt(tile, tx, ty, core::Decoration::Bush, core::kBushBalance, now);
-        return;
-    }
-    if (tile.decoration == core::Decoration::Mushroom) {
-        gatherAt(tile, tx, ty, core::Decoration::Mushroom, core::kMushroomBalance, now);
-        return;
-    }
-    if (tile.decoration == core::Decoration::WildPumpkin ||
-        tile.decoration == core::Decoration::WildSunflower) {
-        if (wildStageAt(tile, tx, ty, now) < 3) {
+
+        // Forage nodes need no tool.
+        case core::ActionA::ForageBush:
+            gatherAt(tile, tx, ty, core::Decoration::Bush, core::kBushBalance, now);
+            return;
+        case core::ActionA::ForageMushroom:
+            gatherAt(tile, tx, ty, core::Decoration::Mushroom, core::kMushroomBalance, now);
+            return;
+        case core::ActionA::WildPatchGrowing:
             setStatus("Still growing...");
             return;
-        }
-        gatherAt(tile, tx, ty, tile.decoration, core::kWildPatchBalance, now);
-        return;
-    }
+        case core::ActionA::ForageWildPatch:
+            gatherAt(tile, tx, ty, tile.decoration, core::kWildPatchBalance, now);
+            return;
 
-    // 4.5 Wild blooms: pick flowers for berries (and sometimes a seed).
-    {
-        int bloom = bloomSpriteAt(tile, tx, ty, now);
-        if (bloom >= 0) {
+        // 4.5 Wild blooms: pick flowers for berries (and sometimes a seed).
+        case core::ActionA::PickFlowers: {
             state_->inventory.add(core::kItemBerries, 1);
             char extra[40] = {0};
             if (rollPct(core::kBloomSeedChancePct)) {
@@ -2039,15 +2106,10 @@ void WorldScene::doContextualAction() {
             actionTimer_ = 20;
             return;
         }
-    }
 
-    // 5. Hammer equipped. On a Tree or Rock it does its OWN thing instead
-    // of building - a gentle bonk that never depletes the node (unlike
-    // the real tools) and never competes with Axe/Pickaxe for the actual
-    // resource, just a small chance of a freebie. Anywhere else, it places
-    // the loaded ghost building.
-    if (selected.item == core::kItemHammer) {
-        if (tile.decoration == core::Decoration::Tree && core::nodeReady(tile, now)) {
+        // 5. The Hammer bonks nodes for freebies (never depletes them)
+        // instead of building; anywhere else it places the loaded ghost.
+        case core::ActionA::HammerShake:
             actionTimer_ = 14;
             platform::playSfx(platform::Sfx::Chop);
             if (rollPct(20)) {
@@ -2066,8 +2128,7 @@ void WorldScene::doContextualAction() {
                 setStatus("You shake the tree. Nothing falls.");
             }
             return;
-        }
-        if (tile.decoration == core::Decoration::Rock) {
+        case core::ActionA::HammerBonk:
             actionTimer_ = 14;
             platform::playSfx(platform::Sfx::Bonk);
             if (rollPct(15)) {
@@ -2077,128 +2138,116 @@ void WorldScene::doContextualAction() {
                 setStatus("Solid rock. A Pickaxe would do better.");
             }
             return;
-        }
-        core::ItemId ghost = kBuildables[buildGhostIdx_].item;
-        const core::BuildCost& cost = kBuildables[buildGhostIdx_].cost;
-        if (buildFromMaterials(tile, tx, ty, ghost, cost)) {
-            actionTimer_ = 20;
-        } else if (!canAffordCost(cost)) {
-            if (cost.stone > 0) {
-                setStatus("Need %d Wood, %d Stone", cost.wood, cost.stone);
-            } else {
-                setStatus("Need %d Wood", cost.wood);
-            }
-        } else {
-            setStatus("Can't place there");
-        }
-        return;
-    }
-
-    // 5.5 Toolless fruit picking: a ready fruit tree (tier 2) lets you take
-    // one piece of fruit with anything but an Axe equipped (which commits
-    // to felling it instead) - no tool needed, same spirit as foraging a
-    // bush. Cooldown re-uses the tile's timestamp (meaningless while the
-    // tree isn't depleted) so it can't be spammed every frame.
-    if (tile.decoration == core::Decoration::Tree && clampTier(tile.decoTier) == 2 &&
-        core::nodeReady(tile, now) && selected.item != core::kItemAxe) {
-        if (core::elapsedAtLeast(tile.timestamp, now, core::kFruitPickCooldownSec)) {
-            static const core::ItemId kFruit[4] = {core::kItemApple, core::kItemOrange,
-                                                    core::kItemPear, core::kItemPeach};
-            core::ItemId fruit = kFruit[visHash(tx, ty) % 4];
-            state_->inventory.add(fruit, 1);
-            tile.timestamp = now;
-            state_->world.markDirty(tx, ty);
-            awardXp(core::Skill::Foraging, core::kXpFruitPick);
-            setStatus("Picked a ripe %s!", core::kItemTable[fruit].name);
-            platform::playSfx(platform::Sfx::Harvest);
-            actionTimer_ = 20;
-        } else {
-            setStatus("Already picked recently - give it time.");
-        }
-        return;
-    }
-
-    // 6. The Hoe works the soil (a real tool action, with the real hoe
-    // swing to match). Digging a hole stays toolless on B (doDigAction).
-    if (selected.item == core::kItemHoe && core::canTill(tile)) {
-        bool wasGrass = tile.terrain == core::Terrain::Grass;
-        core::tillTile(tile);
-        state_->world.markDirty(tx, ty);
-        awardXp(core::Skill::Farming, core::kXpTill);
-        actionTimer_ = 20;
-        platform::playSfx(platform::Sfx::Till);
-        if (wasGrass && rollPct(core::kTillHayChancePct)) {
-            state_->inventory.add(core::kItemHay, 1);
-            setStatus("Tilled +1 Hay");
-        }
-        return;
-    }
-
-    // 7. Tool / item on the faced tile.
-    switch (selected.item) {
-        case core::kItemAxe:
-            if (tile.decoration == core::Decoration::Tree) {
-                gatherAt(tile, tx, ty, core::Decoration::Tree, core::kTreeBalance, now);
-            } else if (tile.decoration == core::Decoration::Rock) {
-                setStatus("An Axe won't scratch that - try a Pickaxe.");
-                platform::playSfx(platform::Sfx::Deny);
-            }
-            return;
-
-        case core::kItemPickaxe:
-            if (tile.decoration == core::Decoration::Rock) {
-                gatherAt(tile, tx, ty, core::Decoration::Rock, core::kRockBalance, now);
-            } else if (tile.decoration == core::Decoration::Tree) {
-                // A stump waiting on its regrow clock: the Pickaxe grubs it
-                // out for good (opposite tool from the Axe that felled it).
-                // A still-standing tree ignores the Pickaxe as before.
-                if (tile.depleted && !core::nodeReady(tile, now)) {
-                    tile.decoration = core::Decoration::None;
-                    tile.depleted = false;
-                    state_->world.markDirty(tx, ty);
-                    setStatus("Stump cleared");
-                    platform::playSfx(platform::Sfx::Demolish);
-                    actionTimer_ = 20;
+        case core::ActionA::HammerBuild: {
+            core::ItemId ghost = kBuildables[buildGhostIdx_].item;
+            const core::BuildCost& cost = kBuildables[buildGhostIdx_].cost;
+            if (buildFromMaterials(tile, tx, ty, ghost, cost)) {
+                actionTimer_ = 20;
+            } else if (!canAffordCost(cost)) {
+                if (cost.stone > 0) {
+                    setStatus("Need %d Wood, %d Stone", cost.wood, cost.stone);
                 } else {
-                    setStatus("A Pickaxe won't cut that - try an Axe.");
-                    platform::playSfx(platform::Sfx::Deny);
+                    setStatus("Need %d Wood", cost.wood);
                 }
+            } else {
+                setStatus("Can't place there");
+            }
+            return;
+        }
+
+        // 5.5 Toolless fruit picking off a ready fruit tree. Cooldown
+        // re-uses the tile's timestamp (meaningless while the tree isn't
+        // depleted) so it can't be spammed every frame.
+        case core::ActionA::PickFruit:
+            if (core::elapsedAtLeast(tile.timestamp, now, core::kFruitPickCooldownSec)) {
+                static const core::ItemId kFruit[4] = {core::kItemApple, core::kItemOrange,
+                                                        core::kItemPear, core::kItemPeach};
+                core::ItemId fruit = kFruit[visHash(tx, ty) % 4];
+                state_->inventory.add(fruit, 1);
+                tile.timestamp = now;
+                state_->world.markDirty(tx, ty);
+                awardXp(core::Skill::Foraging, core::kXpFruitPick);
+                setStatus("Picked a ripe %s!", core::kItemTable[fruit].name);
+                platform::playSfx(platform::Sfx::Harvest);
+                actionTimer_ = 20;
+            } else {
+                setStatus("Already picked recently - give it time.");
             }
             return;
 
-        case core::kItemWateringCan:
-            // Fill from open water, or from a placed Well (the point of
-            // building one at home).
-            if (tile.terrain == core::Terrain::Water || tile.placed == core::Placed::Well) {
-                state_->toolBelt.add(core::kItemWateringCanFull);
-                selectItem(core::kItemWateringCanFull);
-                setStatus("Watering can filled");
-                actionTimer_ = 20;
-                platform::playSfx(platform::Sfx::Plant);
+        // 6. The Hoe works the soil (a real tool action, with the real
+        // hoe swing to match). Digging a hole stays toolless on B.
+        case core::ActionA::Till: {
+            bool wasGrass = tile.terrain == core::Terrain::Grass;
+            core::tillTile(tile);
+            state_->world.markDirty(tx, ty);
+            awardXp(core::Skill::Farming, core::kXpTill);
+            actionTimer_ = 20;
+            platform::playSfx(platform::Sfx::Till);
+            if (wasGrass && rollPct(core::kTillHayChancePct)) {
+                state_->inventory.add(core::kItemHay, 1);
+                setStatus("Tilled +1 Hay");
             }
             return;
+        }
 
-        case core::kItemWateringCanFull:
-            // Watering a crop makes it grow 1.5x faster (one watering per
-            // planting); pouring into a hole still makes a pond. A placed
-            // Water Tray fills right up (the animals appreciate it).
-            if (tile.placed == core::Placed::WaterTray && tile.decoTier != 0) {
-                tile.decoTier = 0;
-                state_->world.markDirty(tx, ty);
-                state_->toolBelt.add(core::kItemWateringCan);
-                selectItem(core::kItemWateringCan);
-                setStatus("Tray filled!");
-                actionTimer_ = 20;
-                platform::playSfx(platform::Sfx::Plant);
-            } else if (tile.hasCrop && !tile.watered) {
-                tile.watered = true;
-                state_->world.markDirty(tx, ty);
-                state_->toolBelt.add(core::kItemWateringCan);
-                selectItem(core::kItemWateringCan);
-                setStatus("Watered - it'll grow faster!");
-                actionTimer_ = 20;
-                platform::playSfx(platform::Sfx::Plant);
-            } else if (core::pourWater(tile)) {
+        // 7. Tool / item on the faced tile.
+        case core::ActionA::ChopTree:
+            gatherAt(tile, tx, ty, core::Decoration::Tree, core::kTreeBalance, now);
+            return;
+        case core::ActionA::AxeWrongNode:
+            setStatus("An Axe won't scratch that - try a Pickaxe.");
+            platform::playSfx(platform::Sfx::Deny);
+            return;
+        case core::ActionA::MineRock:
+            gatherAt(tile, tx, ty, core::Decoration::Rock, core::kRockBalance, now);
+            return;
+        // A stump waiting on its regrow clock: the Pickaxe grubs it out
+        // for good (opposite tool from the Axe that felled it).
+        case core::ActionA::GrubStump:
+            tile.decoration = core::Decoration::None;
+            tile.depleted = false;
+            state_->world.markDirty(tx, ty);
+            setStatus("Stump cleared");
+            platform::playSfx(platform::Sfx::Demolish);
+            actionTimer_ = 20;
+            return;
+        case core::ActionA::PickaxeWrongNode:
+            setStatus("A Pickaxe won't cut that - try an Axe.");
+            platform::playSfx(platform::Sfx::Deny);
+            return;
+
+        // Fill from open water, or from a placed Well (the point of
+        // building one at home).
+        case core::ActionA::FillCan:
+            state_->toolBelt.add(core::kItemWateringCanFull);
+            selectItem(core::kItemWateringCanFull);
+            setStatus("Watering can filled");
+            actionTimer_ = 20;
+            platform::playSfx(platform::Sfx::Plant);
+            return;
+        // A placed Water Tray fills right up (the animals appreciate it).
+        case core::ActionA::FillTray:
+            tile.decoTier = 0;
+            state_->world.markDirty(tx, ty);
+            state_->toolBelt.add(core::kItemWateringCan);
+            selectItem(core::kItemWateringCan);
+            setStatus("Tray filled!");
+            actionTimer_ = 20;
+            platform::playSfx(platform::Sfx::Plant);
+            return;
+        // Watering a crop makes it grow 1.5x faster (once per planting).
+        case core::ActionA::WaterCrop:
+            tile.watered = true;
+            state_->world.markDirty(tx, ty);
+            state_->toolBelt.add(core::kItemWateringCan);
+            selectItem(core::kItemWateringCan);
+            setStatus("Watered - it'll grow faster!");
+            actionTimer_ = 20;
+            platform::playSfx(platform::Sfx::Plant);
+            return;
+        case core::ActionA::PourWater:
+            if (core::pourWater(tile)) {
                 state_->world.markDirty(tx, ty);
                 state_->toolBelt.add(core::kItemWateringCan);
                 selectItem(core::kItemWateringCan);
@@ -2212,25 +2261,23 @@ void WorldScene::doContextualAction() {
             }
             return;
 
-        case core::kItemFishingRod:
-            if (tile.terrain == core::Terrain::Water) {
-                fishState_ = 1;
-                fishTimer_ = core::kBiteMinSec +
-                             static_cast<float>(nextRand() % 100) / 100.0f *
-                                 (core::kBiteMaxSec - core::kBiteMinSec);
-                // Fish love rain.
-                if (core::weatherAt(state_->worldSeed, now) == core::Weather::Rain) {
-                    fishTimer_ *= core::kRainBiteMul;
-                }
-                setStatus("Cast... (A when it bites!)");
-                platform::playSfx(platform::Sfx::Plant);
+        case core::ActionA::CastLine:
+            fishState_ = 1;
+            fishTimer_ = core::kBiteMinSec +
+                         static_cast<float>(nextRand() % 100) / 100.0f *
+                             (core::kBiteMaxSec - core::kBiteMinSec);
+            // Fish love rain.
+            if (core::weatherAt(state_->worldSeed, now) == core::Weather::Rain) {
+                fishTimer_ *= core::kRainBiteMul;
             }
+            setStatus("Cast... (A when it bites!)");
+            platform::playSfx(platform::Sfx::Plant);
             return;
 
-        case core::kItemWood:
-            // A pile of wood in hand builds the Workbench directly - the
-            // bootstrap build that needs no Hammer (which is crafted AT
-            // the bench). The ghost preview shows where it lands.
+        // A pile of wood in hand builds the Workbench directly - the
+        // bootstrap build that needs no Hammer (which is crafted AT the
+        // bench). The ghost preview shows where it lands.
+        case core::ActionA::BuildWorkbench:
             if (buildFromMaterials(tile, tx, ty, core::kItemWorkbench, core::kCostWorkbench)) {
                 actionTimer_ = 20;
                 setStatus("Workbench built! Press A on it to craft tools");
@@ -2241,7 +2288,7 @@ void WorldScene::doContextualAction() {
             }
             return;
 
-        case core::kItemSapling:
+        case core::ActionA::PlantSapling:
             if (core::plantSapling(tile, now)) {
                 state_->inventory.remove(core::kItemSapling, 1);
                 state_->world.markDirty(tx, ty);
@@ -2251,13 +2298,9 @@ void WorldScene::doContextualAction() {
             }
             return;
 
-        default:
-            break;
-    }
-
-    // 8. Seeds - each species has its own Farming gate (see crop.cpp).
-    for (int i = 0; i < core::kCropSpeciesCount; i++) {
-        if (selected.item == core::kCropSpeciesTable[i].seedItem && core::canPlant(tile)) {
+        // 8. Seeds - each species has its own Farming gate (see crop.cpp).
+        case core::ActionA::PlantSeed: {
+            const int i = ctx.seedSpecies;
             if (state_->skillLevel(core::Skill::Farming) < core::kCropSpeciesTable[i].farmingReq) {
                 setStatus("Need Farming Lv %d", core::kCropSpeciesTable[i].farmingReq);
                 platform::playSfx(platform::Sfx::Deny);
@@ -2272,53 +2315,55 @@ void WorldScene::doContextualAction() {
             }
             return;
         }
-    }
 
-    // 9. Placeables selected directly (without going through the Hammer).
-    if (core::kItemTable[selected.item].category == core::ItemCategory::Placeable) {
-        if (placeSelected(tile, tx, ty, selected.item)) return;
-    }
+        // 9. Placeables selected directly (without the Hammer).
+        case core::ActionA::PlaceItem:
+            placeSelected(tile, tx, ty, selected.item);
+            return;
 
-    // 10. Nothing else to do and standing on a rail: hop in a minecart.
-    int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
-    int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
-    if (state_->world.tileAt(px, py).terrain == core::Terrain::Rail) {
-        auto railTo = [&](int dx, int dy) {
-            return state_->world.tileAt(px + dx, py + dy).terrain == core::Terrain::Rail;
-        };
-        // Set off the way you're facing if track continues there,
-        // otherwise the first connected direction.
-        core::Vec2f f = facingOffset();
-        int fdx = static_cast<int>(f.x), fdy = static_cast<int>(f.y);
-        int dx = 0, dy = 0;
-        if (railTo(fdx, fdy)) {
-            dx = fdx;
-            dy = fdy;
-        } else {
-            static const int kDirs[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
-            for (const auto& d : kDirs) {
-                if (railTo(d[0], d[1])) {
-                    dx = d[0];
-                    dy = d[1];
-                    break;
+        // 10. Nothing else claimed the press and standing on a rail: hop
+        // in a minecart.
+        case core::ActionA::RideRail: {
+            int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
+            int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
+            auto railTo = [&](int dx, int dy) {
+                return state_->world.tileAt(px + dx, py + dy).terrain == core::Terrain::Rail;
+            };
+            // Set off the way you're facing if track continues there,
+            // otherwise the first connected direction.
+            core::Vec2f f = facingOffset();
+            int fdx = static_cast<int>(f.x), fdy = static_cast<int>(f.y);
+            int dx = 0, dy = 0;
+            if (railTo(fdx, fdy)) {
+                dx = fdx;
+                dy = fdy;
+            } else {
+                static const int kDirs[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+                for (const auto& d : kDirs) {
+                    if (railTo(d[0], d[1])) {
+                        dx = d[0];
+                        dy = d[1];
+                        break;
+                    }
                 }
             }
-        }
-        if (dx != 0 || dy != 0) {
-            riding_ = true;
-            rideDirX_ = dx;
-            rideDirY_ = dy;
-            rideDecidedX_ = px;
-            rideDecidedY_ = py;
-            state_->playerPos = {static_cast<float>(px) + 0.5f, static_cast<float>(py) + 0.5f};
-            state_->facing = dx > 0 ? core::Facing::Right
-                             : dx < 0 ? core::Facing::Left
-                             : dy < 0 ? core::Facing::Up
-                                      : core::Facing::Down;
-            setStatus("Wheee! (A or B to hop out)");
-            platform::playSfx(platform::Sfx::Ui);
-        } else {
-            setStatus("This track goes nowhere...");
+            if (dx != 0 || dy != 0) {
+                riding_ = true;
+                rideDirX_ = dx;
+                rideDirY_ = dy;
+                rideDecidedX_ = px;
+                rideDecidedY_ = py;
+                state_->playerPos = {static_cast<float>(px) + 0.5f, static_cast<float>(py) + 0.5f};
+                state_->facing = dx > 0 ? core::Facing::Right
+                                 : dx < 0 ? core::Facing::Left
+                                 : dy < 0 ? core::Facing::Up
+                                          : core::Facing::Down;
+                setStatus("Wheee! (A or B to hop out)");
+                platform::playSfx(platform::Sfx::Ui);
+            } else {
+                setStatus("This track goes nowhere...");
+            }
+            return;
         }
     }
 }
@@ -2353,45 +2398,26 @@ void WorldScene::doDigAction() {
     int32_t ty = static_cast<int32_t>(std::floor(state_->playerPos.y + offset.y));
     core::Tile& tile = state_->world.tileAt(tx, ty);
 
-    if (tile.placed == core::Placed::Chest) {
-        core::ChestData* chest = state_->chestAt(tx, ty);
-        bool empty = true;
-        if (chest) {
-            for (int i = 0; i < core::Inventory::slotCount(); i++) {
-                if (chest->items.slot(i).item != core::kItemNone) {
-                    empty = false;
-                    break;
-                }
-            }
-        }
-        if (!empty) {
+    // The guards (and the dig/demolish decision itself) live in
+    // core/actions, shared verbatim with the prompt bar's B label.
+    switch (core::resolveActionB(buildActionCtxB(tx, ty))) {
+        case core::ActionB::DemolishChestFull:
             setStatus("Chest isn't empty!");
             return;
-        }
-    }
-    if (tile.placed == core::Placed::Coop || tile.placed == core::Placed::Barn) {
-        for (const core::TamedAnimal& a : state_->animals) {
-            if (a.homeX == tx && a.homeY == ty) {
-                setStatus("Animals live here!");
-                return;
-            }
-        }
-    }
-
-    // Interior ring walls (and the exit door) are load-bearing - the
-    // shovel can't demolish the room itself, only what the player added.
-    if (inInterior() &&
-        (tile.placed == core::Placed::Wall || tile.placed == core::Placed::Door)) {
-        if (core::InteriorData* room = roomContaining(tx, ty)) {
-            int32_t ax, ay;
-            core::interiorAnchor(room->bx, room->by, &ax, &ay);
-            if (tx == ax - room->wl || tx == ax + room->wr || ty == ay ||
-                ty == ay + room->h - 1) {
-                setStatus("That wall holds the building up!");
-                platform::playSfx(platform::Sfx::Deny);
-                return;
-            }
-        }
+        case core::ActionB::DemolishHasResidents:
+            setStatus("Animals live here!");
+            return;
+        // Interior ring walls (and the exit door) are load-bearing - the
+        // shovel can't demolish the room itself, only what the player
+        // added.
+        case core::ActionB::DemolishLoadBearing:
+            setStatus("That wall holds the building up!");
+            platform::playSfx(platform::Sfx::Deny);
+            return;
+        case core::ActionB::None:
+            return;
+        default:
+            break; // a real dig/demolish: hand it to the shovel below
     }
 
     core::Placed wasPlaced = tile.placed;
@@ -5578,6 +5604,8 @@ void WorldScene::drawBuildGhost(const platform::Renderer& renderer, int eye) con
 void WorldScene::contextPrompts(char* aOut, size_t aN, char* bOut, size_t bN) const {
     aOut[0] = 0;
     bOut[0] = 0;
+    // Scene-mode pre-empts (riding / swimming / mid-cast) belong to the
+    // update loop, not the tile chain.
     if (riding_) {
         snprintf(aOut, aN, "Hop out");
         return;
@@ -5592,207 +5620,17 @@ void WorldScene::contextPrompts(char* aOut, size_t aN, char* bOut, size_t bN) co
         return;
     }
 
+    // Everything else is THE resolver's decision (core/actions) - the
+    // exact same call doContextualAction/doDigAction execute, so these
+    // labels cannot promise anything the buttons won't do.
     core::Vec2f off = facingOffset();
     int32_t tx = static_cast<int32_t>(std::floor(state_->playerPos.x + off.x));
     int32_t ty = static_cast<int32_t>(std::floor(state_->playerPos.y + off.y));
-    const core::Tile& tile = state_->world.tileAt(tx, ty);
     int64_t now = core::nowSeconds();
-    const core::ItemStack& sel = selectedStack();
 
-    // B mirrors doDigAction.
-    if (tile.placed != core::Placed::None) {
-        bool loadBearing = false;
-        if (inInterior() &&
-            (tile.placed == core::Placed::Wall || tile.placed == core::Placed::Door)) {
-            if (core::InteriorData* room = roomContaining(tx, ty)) {
-                int32_t ax, ay;
-                core::interiorAnchor(room->bx, room->by, &ax, &ay);
-                loadBearing = tx == ax - room->wl || tx == ax + room->wr || ty == ay ||
-                              ty == ay + room->h - 1;
-            }
-        }
-        if (!loadBearing) snprintf(bOut, bN, "Demolish");
-    } else if (tile.tilled && !tile.hasCrop) {
-        snprintf(bOut, bN, "Un-till");
-    } else if (tile.terrain == core::Terrain::Hole) {
-        snprintf(bOut, bN, "Fill");
-    } else if (core::isPathTerrain(tile.terrain) || tile.terrain == core::Terrain::Floor) {
-        snprintf(bOut, bN, "Dig up");
-    } else if (tile.decoration == core::Decoration::None && !tile.hasCrop &&
-               (tile.terrain == core::Terrain::Grass || tile.terrain == core::Terrain::Dirt)) {
-        snprintf(bOut, bN, "Dig");
-    }
-
-    // A mirrors doContextualAction's priority order.
-    if (state_->groundItemAt(tx, ty)) {
-        snprintf(aOut, aN, "Pick up");
-        return;
-    }
-    if (state_->clone.exists) {
-        float cdx = state_->clone.pos.x - (static_cast<float>(tx) + 0.5f);
-        float cdy = state_->clone.pos.y - (static_cast<float>(ty) + 0.5f);
-        if (cdx * cdx + cdy * cdy < 1.4f) {
-            snprintf(aOut, aN, "Instruct clone");
-            return;
-        }
-    }
-    switch (tile.placed) {
-        case core::Placed::MineShaft: snprintf(aOut, aN, "Descend"); return;
-        case core::Placed::Chest: snprintf(aOut, aN, "Open"); return;
-        case core::Placed::Coop:
-        case core::Placed::Barn:
-        case core::Placed::Camp:
-        case core::Placed::Cottage:
-        case core::Placed::Hut:
-        case core::Placed::Manor: snprintf(aOut, aN, "Enter"); return;
-        case core::Placed::Beehive: snprintf(aOut, aN, "Collect"); return;
-        case core::Placed::Wall:
-            if (inInterior()) {
-                if (core::InteriorData* room = roomContaining(tx, ty)) {
-                    core::Placed rk = static_cast<core::Placed>(room->kind);
-                    int32_t ax, ay;
-                    core::interiorAnchor(room->bx, room->by, &ax, &ay);
-                    if ((rk == core::Placed::Cottage || rk == core::Placed::Hut ||
-                         rk == core::Placed::Manor) &&
-                        (tx == ax - room->wl || tx == ax + room->wr)) {
-                        snprintf(aOut, aN, "Expand (%dW %dS)", core::kCostExpand.wood,
-                                 core::kCostExpand.stone);
-                    }
-                }
-            } else {
-                snprintf(aOut, aN, "Restyle");
-            }
-            return;
-        case core::Placed::Bed: {
-            float h = core::dayHour(now);
-            snprintf(aOut, aN, (h >= 20.0f || h < 6.0f) ? "Sleep" : "Restyle");
-            return;
-        }
-        case core::Placed::Workbench: snprintf(aOut, aN, "Craft"); return;
-        case core::Placed::Chair: snprintf(aOut, aN, "Rotate"); return;
-        case core::Placed::Table:
-        case core::Placed::Dresser:
-        case core::Placed::Stool:
-        case core::Placed::Bench: snprintf(aOut, aN, "Swap wood"); return;
-        case core::Placed::Rug:
-        case core::Placed::RugLong:
-        case core::Placed::Lamp:
-        case core::Placed::Present: snprintf(aOut, aN, "Restyle"); return;
-        case core::Placed::Trough: snprintf(aOut, aN, tile.decoTier ? "Empty hay" : "Add hay"); return;
-        case core::Placed::HayBale: snprintf(aOut, aN, "Stack"); return;
-        case core::Placed::Mailbox: snprintf(aOut, aN, "Check mail"); return;
-        case core::Placed::WaterTray:
-            if (sel.item == core::kItemWateringCanFull && tile.decoTier != 0) {
-                snprintf(aOut, aN, "Fill tray");
-            }
-            return;
-        default: break;
-    }
-    for (const WildAnimal& w : wild_) {
-        if (w.kind == 2 || w.kind == 3) continue; // frogs & fish: free spirits
-        float dx = w.x - (static_cast<float>(tx) + 0.5f);
-        float dy = w.y - (static_cast<float>(ty) + 0.5f);
-        if (dx * dx + dy * dy < 1.1f) {
-            snprintf(aOut, aN, "Feed");
-            return;
-        }
-    }
-    if (sel.item == core::kItemHammer) {
-        if (tile.decoration == core::Decoration::Tree && core::nodeReady(tile, now)) {
-            snprintf(aOut, aN, "Shake");
-        } else if (tile.decoration == core::Decoration::Rock) {
-            snprintf(aOut, aN, "Bonk");
-        } else {
-            snprintf(aOut, aN, "Build");
-        }
-        return;
-    }
-    if (tile.hasCrop && core::canHarvest(tile, now)) {
-        snprintf(aOut, aN, "Harvest");
-        return;
-    }
-    if (tile.decoration == core::Decoration::Tree) {
-        if (sel.item == core::kItemAxe) {
-            snprintf(aOut, aN, core::nodeReady(tile, now) ? "Chop" : "");
-        } else if (clampTier(tile.decoTier) == 2 && core::nodeReady(tile, now) &&
-                   core::elapsedAtLeast(tile.timestamp, now, core::kFruitPickCooldownSec)) {
-            snprintf(aOut, aN, "Pick fruit");
-        }
-        return;
-    }
-    if (tile.decoration == core::Decoration::Rock) {
-        if (sel.item == core::kItemPickaxe && core::nodeReady(tile, now)) {
-            snprintf(aOut, aN, "Mine");
-        }
-        return;
-    }
-    if ((tile.decoration == core::Decoration::Bush ||
-         tile.decoration == core::Decoration::Mushroom) &&
-        core::nodeReady(tile, now)) {
-        snprintf(aOut, aN, "Forage");
-        return;
-    }
-    if (tile.decoration == core::Decoration::Pebble ||
-        tile.decoration == core::Decoration::FallenLog) {
-        snprintf(aOut, aN, "Pick up");
-        return;
-    }
-    if ((tile.decoration == core::Decoration::WildPumpkin ||
-         tile.decoration == core::Decoration::WildSunflower) &&
-        core::nodeReady(tile, now) && wildStageAt(tile, tx, ty, now) == 3) {
-        snprintf(aOut, aN, "Forage");
-        return;
-    }
-    if (tile.decoration == core::Decoration::None && tile.placed == core::Placed::None &&
-        !tile.hasCrop && bloomSpriteAt(tile, tx, ty, now) >= 0) {
-        snprintf(aOut, aN, "Pick flowers");
-        return;
-    }
-    if (sel.item == core::kItemHoe && core::canTill(tile)) {
-        snprintf(aOut, aN, "Till");
-        return;
-    }
-    if (sel.item == core::kItemWateringCan &&
-        (tile.terrain == core::Terrain::Water || tile.placed == core::Placed::Well)) {
-        snprintf(aOut, aN, "Fill can");
-        return;
-    }
-    if (sel.item == core::kItemWateringCanFull) {
-        if (tile.hasCrop && !tile.watered) {
-            snprintf(aOut, aN, "Water");
-        } else if (tile.terrain == core::Terrain::Hole) {
-            snprintf(aOut, aN, "Pour");
-        }
-        return;
-    }
-    if (sel.item == core::kItemFishingRod && tile.terrain == core::Terrain::Water) {
-        snprintf(aOut, aN, "Cast");
-        return;
-    }
-    if (sel.item == core::kItemSapling && tile.terrain == core::Terrain::Hole) {
-        snprintf(aOut, aN, "Plant");
-        return;
-    }
-    if (sel.item == core::kItemWood) {
-        if (canPlaceTerrain(core::kItemWorkbench, tx, ty)) snprintf(aOut, aN, "Build bench");
-        return;
-    }
-    for (int i = 0; i < core::kCropSpeciesCount; i++) {
-        if (sel.item == core::kCropSpeciesTable[i].seedItem) {
-            if (core::canPlant(tile)) snprintf(aOut, aN, "Plant");
-            return;
-        }
-    }
-    if (sel.item != core::kItemNone &&
-        core::kItemTable[sel.item].category == core::ItemCategory::Placeable) {
-        if (canPlaceGhost(sel.item, tx, ty)) snprintf(aOut, aN, "Place");
-        return;
-    }
-    int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
-    int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
-    if (state_->world.tileAt(px, py).terrain == core::Terrain::Rail) {
-        snprintf(aOut, aN, "Ride");
-    }
+    core::actionLabelB(core::resolveActionB(buildActionCtxB(tx, ty)), bOut, bN);
+    const core::ActionCtxA ctx = buildActionCtxA(tx, ty, now);
+    core::actionLabelA(core::resolveActionA(ctx), ctx, aOut, aN);
 }
 
 void WorldScene::drawPromptBar(const platform::Renderer& renderer, int eye, const char* aLbl,

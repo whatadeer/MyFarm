@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "core/actions.h"
 #include "core/balance.h"
 #include "core/clock.h"
 #include "core/game_state.h"
@@ -59,6 +60,16 @@ private:
     void drawCraftUi(const platform::Renderer& renderer) const;
     void doContextualAction();
     void doDigAction(); // B button: dig/fill a hole, un-till, or demolish a placed object
+    // Scene-side extras the executor needs beyond the pure decision.
+    struct ActionAux {
+        int wildIdx = -1; // index into wild_ of the animal FeedWild targets
+    };
+    // Snapshot the faced tile's surroundings into the pure decision ctx
+    // (core/actions.h) - the ONE gathering point both the executor and
+    // the prompt bar build from, so they see the same facts.
+    core::ActionCtxA buildActionCtxA(int32_t tx, int32_t ty, int64_t now,
+                                     ActionAux* aux = nullptr) const;
+    core::ActionCtxB buildActionCtxB(int32_t tx, int32_t ty) const;
     // Floods connected dug Holes with Water starting at (x,y) - called
     // when a hole is dug beside water or water is poured next to holes.
     int floodWaterFrom(int32_t x, int32_t y);

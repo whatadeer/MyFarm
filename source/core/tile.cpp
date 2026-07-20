@@ -63,37 +63,46 @@ bool canPlaceBridge(const Tile& tile) {
     return tile.terrain == Terrain::Water && tile.placed == Placed::None;
 }
 
-ShovelResult useShovel(Tile& tile) {
+ShovelResult shovelPreview(const Tile& tile) {
     // Demolish a placed object first (bridge included - shovel it away to
     // get the water back). The scene layer refuses this for non-empty
     // chests before calling.
-    if (tile.placed != Placed::None) {
-        tile.placed = Placed::None;
-        return ShovelResult::Removed;
-    }
-    if (tile.tilled) {
-        if (tile.hasCrop) return ShovelResult::Blocked;
-        tile.tilled = false;
-        tile.terrain = Terrain::Dirt;
-        return ShovelResult::Untilled;
-    }
-    if (tile.terrain == Terrain::Hole) {
-        tile.terrain = Terrain::Dirt;
-        return ShovelResult::Filled;
-    }
+    if (tile.placed != Placed::None) return ShovelResult::Removed;
+    if (tile.tilled) return tile.hasCrop ? ShovelResult::Blocked : ShovelResult::Untilled;
+    if (tile.terrain == Terrain::Hole) return ShovelResult::Filled;
     if ((tile.terrain == Terrain::Grass || tile.terrain == Terrain::Dirt ||
          isPathTerrain(tile.terrain) || tile.terrain == Terrain::Floor) &&
         tile.decoration == Decoration::None && !tile.hasCrop) {
-        // Shoveling a path/rail/floor just reverts it to dirt; grass/dirt
-        // digs a hole.
+        // Shoveling a path/rail/floor just reverts it to dirt (reported
+        // as Untilled); grass/dirt digs a hole.
         if (isPathTerrain(tile.terrain) || tile.terrain == Terrain::Floor) {
-            tile.terrain = Terrain::Dirt;
             return ShovelResult::Untilled;
         }
-        tile.terrain = Terrain::Hole;
         return ShovelResult::Dug;
     }
     return ShovelResult::Blocked;
+}
+
+ShovelResult useShovel(Tile& tile) {
+    ShovelResult result = shovelPreview(tile);
+    switch (result) {
+        case ShovelResult::Removed:
+            tile.placed = Placed::None;
+            break;
+        case ShovelResult::Untilled:
+            tile.tilled = false;
+            tile.terrain = Terrain::Dirt;
+            break;
+        case ShovelResult::Filled:
+            tile.terrain = Terrain::Dirt;
+            break;
+        case ShovelResult::Dug:
+            tile.terrain = Terrain::Hole;
+            break;
+        case ShovelResult::Blocked:
+            break;
+    }
+    return result;
 }
 
 bool pourWater(Tile& tile) {
