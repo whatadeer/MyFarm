@@ -204,11 +204,13 @@ private:
                              // refills to kExhaustRecoverFrac of max
     float sprintXpAcc_ = 0.0f; // fractional sprint XP awaiting a whole point
     // Emote bubble over the player's head (heart on tame, cheer on level).
-    // On a level-up, emoteExtra_ carries the skill's signature tool/item
+    // On a level-up, `extra` carries the skill's signature tool/item
     // icon, drawn beside the cheer.
-    int emoteSprite_ = -1;
-    int emoteExtra_ = -1;
-    int emoteT_ = 0;
+    struct Emote {
+        int sprite = -1;
+        int extra = -1;
+        int t = 0;
+    } emote_;
     // Velocity (tiles/sec) - equals the input direction on normal ground,
     // but on Snowlands ice it carries momentum: slow to steer, keeps
     // gliding when you let go. Slippy.
@@ -223,8 +225,10 @@ private:
     int statusFrames_ = 0;
 
     // Fishing minigame: 0 = idle, 1 = waiting for a bite, 2 = bite window.
-    int fishState_ = 0;
-    float fishTimer_ = 0.0f;
+    struct FishingRun {
+        int state = 0;
+        float timer = 0.0f;
+    } fishing_;
 
     std::vector<WildAnimal> wild_;
     float spawnTimer_ = 0.0f;
@@ -239,13 +243,15 @@ private:
     std::vector<TreePoof> poofs_;
 
     // Clone work state (transient - rebuilt from scans after load).
-    float cloneCd_ = 0.0f;     // seconds until the next action
-    float cloneScanT_ = 0.0f;  // seconds until the next target scan
-    float cloneStuckT_ = 0.0f; // time spent failing to reach the target
-    bool cloneHasTarget_ = false;
-    int32_t cloneTX_ = 0, cloneTY_ = 0;
-    int cloneDir_ = 0; // Facing index for the walk anim
-    bool cloneMoving_ = false;
+    struct CloneWork {
+        float cd = 0.0f;     // seconds until the next action
+        float scanT = 0.0f;  // seconds until the next target scan
+        float stuckT = 0.0f; // time spent failing to reach the target
+        bool hasTarget = false;
+        int32_t tx = 0, ty = 0;
+        int dir = 0; // Facing index for the walk anim
+        bool moving = false;
+    } cloneWork_;
 
     // --- The Mine (Milestone 3) ---------------------------------------------
     // Underground floors are transient roguelike rooms: regenerated fresh

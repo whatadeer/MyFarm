@@ -77,9 +77,9 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
         // Skills stay hidden (no Skills-tab row at all) until first used.
         setStatus("New skill discovered: %s!", core::kSkillNames[static_cast<int>(skill)]);
         platform::playSfx(platform::Sfx::LevelUp);
-        emoteSprite_ = atlas_emote_cheer_idx;
-        emoteExtra_ = -1;
-        emoteT_ = 110;
+        emote_.sprite = atlas_emote_cheer_idx;
+        emote_.extra = -1;
+        emote_.t = 110;
         return;
     }
     if (after > before) {
@@ -93,7 +93,7 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
             }
         }
         platform::playSfx(platform::Sfx::LevelUp);
-        emoteSprite_ = atlas_emote_cheer_idx;
+        emote_.sprite = atlas_emote_cheer_idx;
         // The skill's signature tool/item pops up next to the cheer so you
         // can tell WHAT leveled without reading the status line. Athletics
         // and Swimming have no tool - they pop the farmer mid-stride/swim.
@@ -103,13 +103,13 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
             core::kItemNone /*Athletics*/, core::kItemNone /*Swimming*/,
             core::kItemMushroom};
         if (skill == core::Skill::Athletics) {
-            emoteExtra_ = atlas_player_right_1_idx;
+            emote_.extra = atlas_player_right_1_idx;
         } else if (skill == core::Skill::Swimming) {
-            emoteExtra_ = atlas_swim_right_0_idx;
+            emote_.extra = atlas_swim_right_0_idx;
         } else {
-            emoteExtra_ = spriteForItem(kSkillIcon[static_cast<int>(skill)]);
+            emote_.extra = spriteForItem(kSkillIcon[static_cast<int>(skill)]);
         }
-        emoteT_ = 110;
+        emote_.t = 110;
     }
 }
 
@@ -271,7 +271,7 @@ void WorldScene::update(float dt, const platform::InputState& input) {
     }
     if (statusFrames_ > 0) statusFrames_--;
     if (actionTimer_ > 0) actionTimer_--;
-    if (emoteT_ > 0) emoteT_--;
+    if (emote_.t > 0) emote_.t--;
     // Age the tree-chop leaf-poofs; drop finished ones.
     for (size_t i = 0; i < poofs_.size();) {
         poofs_[i].t += dt;
@@ -351,7 +351,7 @@ void WorldScene::update(float dt, const platform::InputState& input) {
     if (input.menuPressed) {
         paused_ = true;
         pauseSelection_ = 0;
-        fishState_ = 0;
+        fishing_.state = 0;
         return;
     }
 
@@ -360,7 +360,7 @@ void WorldScene::update(float dt, const platform::InputState& input) {
         return;
     }
 
-    if (fishState_ != 0) {
+    if (fishing_.state != 0) {
         updateFishing(dt, input);
         updateWildAnimals(dt);
         updateClone(dt);
@@ -373,35 +373,35 @@ void WorldScene::update(float dt, const platform::InputState& input) {
 }
 
 void WorldScene::updateFishing(float dt, const platform::InputState& input) {
-    // (The dedicated rod-out waiting pose draws whenever fishState_ != 0 -
+    // (The dedicated rod-out waiting pose draws whenever fishing_.state != 0 -
     // see playerSpriteIndex - so no actionTimer_ hold is needed here.)
 
     if (input.move != platform::MoveDir::None || input.cancelPressed) {
-        fishState_ = 0;
+        fishing_.state = 0;
         actionTimer_ = 0;
         setStatus("Reeled in.");
         return;
     }
 
-    fishTimer_ -= dt;
+    fishing_.timer -= dt;
     if (input.actionPressed) {
-        if (fishState_ == 2) {
+        if (fishing_.state == 2) {
             resolveCatch();
         } else {
-            fishState_ = 0;
+            fishing_.state = 0;
             actionTimer_ = 0;
             setStatus("Too soon - it fled!");
             platform::playSfx(platform::Sfx::Deny);
         }
         return;
     }
-    if (fishState_ == 1 && fishTimer_ <= 0.0f) {
-        fishState_ = 2;
-        fishTimer_ = core::kCatchWindowSec;
+    if (fishing_.state == 1 && fishing_.timer <= 0.0f) {
+        fishing_.state = 2;
+        fishing_.timer = core::kCatchWindowSec;
         setStatus("!!! Press A !!!");
         platform::playSfx(platform::Sfx::Bite);
-    } else if (fishState_ == 2 && fishTimer_ <= 0.0f) {
-        fishState_ = 0;
+    } else if (fishing_.state == 2 && fishing_.timer <= 0.0f) {
+        fishing_.state = 0;
         actionTimer_ = 0;
         setStatus("It got away...");
         platform::playSfx(platform::Sfx::Deny);
@@ -409,7 +409,7 @@ void WorldScene::updateFishing(float dt, const platform::InputState& input) {
 }
 
 void WorldScene::resolveCatch() {
-    fishState_ = 0;
+    fishing_.state = 0;
     actionTimer_ = 20;
 
     // What's on the hook - species pools, level weights, treasure - is
@@ -989,9 +989,9 @@ bool WorldScene::tryTame(WildAnimal& wild, int64_t now) {
     awardXp(core::Skill::Herding, core::kXpTame);
     setStatus("Tamed! The baby moved in.");
     platform::playSfx(platform::Sfx::Tame);
-    emoteSprite_ = atlas_emote_heart_idx;
-    emoteExtra_ = -1;
-    emoteT_ = 110;
+    emote_.sprite = atlas_emote_heart_idx;
+    emote_.extra = -1;
+    emote_.t = 110;
     return true;
 }
 
@@ -1046,16 +1046,16 @@ void WorldScene::collectProduce(int32_t tx, int32_t ty, core::Placed building, i
         }
         platform::playSfx(platform::Sfx::Harvest);
         // Happy herd! (premium mood icons, shown over the player's head)
-        emoteSprite_ = atlas_ui_happy_idx;
-        emoteExtra_ = -1;
-        emoteT_ = 70;
+        emote_.sprite = atlas_ui_happy_idx;
+        emote_.extra = -1;
+        emote_.t = 70;
     } else if (anyBaby) {
         setStatus("Still growing up...");
     } else {
         setStatus("Nothing to collect yet");
-        emoteSprite_ = atlas_ui_sad_idx;
-        emoteExtra_ = -1;
-        emoteT_ = 70;
+        emote_.sprite = atlas_ui_sad_idx;
+        emote_.extra = -1;
+        emote_.t = 70;
     }
 }
 
@@ -1113,7 +1113,7 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
                          static_cast<float>(ay + room->h - 2) + 0.5f};
     state_->facing = core::Facing::Up;
     riding_ = false;
-    fishState_ = 0;
+    fishing_.state = 0;
     swimming_ = false;
     platform::playSfx(platform::Sfx::Chime);
     // Coops and barns hand over their produce as you step inside.
@@ -1248,7 +1248,7 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
             state_->clone.exists = true;
             state_->clone.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
             state_->clone.task = 0;
-            cloneHasTarget_ = false;
+            cloneWork_.hasTarget = false;
             setStatus("The mirror shatters - your clone steps out!");
             platform::playSfx(platform::Sfx::LevelUp);
             return true;
@@ -1590,7 +1590,7 @@ void WorldScene::doContextualAction() {
         // 1.9 The clone on/next to the faced tile: cycle its orders.
         case core::ActionA::InstructClone: {
             state_->clone.task = static_cast<uint8_t>((state_->clone.task + 1) % 5);
-            cloneHasTarget_ = false;
+            cloneWork_.hasTarget = false;
             static const char* kTaskNames[5] = {"Resting", "Lumberjack", "Miner", "Forager",
                                                 "Farmer"};
             setStatus("Clone: %s", kTaskNames[state_->clone.task]);
@@ -1847,8 +1847,8 @@ void WorldScene::doContextualAction() {
             return;
 
         case core::ActionA::CastLine:
-            fishState_ = 1;
-            fishTimer_ = core::castBiteDelay(
+            fishing_.state = 1;
+            fishing_.timer = core::castBiteDelay(
                 rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
             setStatus("Cast... (A when it bites!)");
             platform::playSfx(platform::Sfx::Plant);
@@ -2147,8 +2147,8 @@ void WorldScene::updateWildAnimals(float dt) {
 void WorldScene::updateClone(float dt) {
     core::CloneData& cl = state_->clone;
     if (!cl.exists) return;
-    if (cloneCd_ > 0.0f) cloneCd_ -= dt;
-    cloneMoving_ = false;
+    if (cloneWork_.cd > 0.0f) cloneWork_.cd -= dt;
+    cloneWork_.moving = false;
     if (cl.task == 0) return; // resting
 
     int64_t now = core::nowSeconds();
@@ -2156,9 +2156,9 @@ void WorldScene::updateClone(float dt) {
     int32_t ccy = static_cast<int32_t>(std::floor(cl.pos.y));
 
     // Periodically scan for the nearest job within the work radius.
-    cloneScanT_ -= dt;
-    if (!cloneHasTarget_ && cloneScanT_ <= 0.0f) {
-        cloneScanT_ = 1.0f;
+    cloneWork_.scanT -= dt;
+    if (!cloneWork_.hasTarget && cloneWork_.scanT <= 0.0f) {
+        cloneWork_.scanT = 1.0f;
         int64_t bestD = INT64_MAX;
         constexpr int R = core::kCloneWorkRadius;
         // WHAT each task hunts for is core/clone_brain's call - the same
@@ -2180,25 +2180,25 @@ void WorldScene::updateClone(float dt) {
                             static_cast<int64_t>(sy - ccy) * (sy - ccy);
                 if (d < bestD) {
                     bestD = d;
-                    cloneTX_ = sx;
-                    cloneTY_ = sy;
-                    cloneHasTarget_ = true;
+                    cloneWork_.tx = sx;
+                    cloneWork_.ty = sy;
+                    cloneWork_.hasTarget = true;
                 }
             }
         }
     }
-    if (!cloneHasTarget_) return;
+    if (!cloneWork_.hasTarget) return;
 
     // Close enough: act (on the work cooldown). Otherwise walk toward it.
-    float tdx = static_cast<float>(cloneTX_) + 0.5f - cl.pos.x;
-    float tdy = static_cast<float>(cloneTY_) + 0.5f - cl.pos.y;
+    float tdx = static_cast<float>(cloneWork_.tx) + 0.5f - cl.pos.x;
+    float tdy = static_cast<float>(cloneWork_.ty) + 0.5f - cl.pos.y;
     float dist2 = tdx * tdx + tdy * tdy;
     if (dist2 < 1.3f) {
-        cloneStuckT_ = 0.0f;
-        if (cloneCd_ <= 0.0f) {
-            cloneCd_ = core::kCloneWorkSec;
-            cloneAct(cloneTX_, cloneTY_);
-            cloneHasTarget_ = false;
+        cloneWork_.stuckT = 0.0f;
+        if (cloneWork_.cd <= 0.0f) {
+            cloneWork_.cd = core::kCloneWorkSec;
+            cloneAct(cloneWork_.tx, cloneWork_.ty);
+            cloneWork_.hasTarget = false;
         }
         return;
     }
@@ -2224,19 +2224,19 @@ void WorldScene::updateClone(float dt) {
     };
     bool movedX = std::fabs(tdx) > 0.05f && tryStep(tdx / len * step, 0.0f);
     bool movedY = std::fabs(tdy) > 0.05f && tryStep(0.0f, tdy / len * step);
-    cloneMoving_ = movedX || movedY;
-    if (cloneMoving_) {
-        cloneStuckT_ = 0.0f;
+    cloneWork_.moving = movedX || movedY;
+    if (cloneWork_.moving) {
+        cloneWork_.stuckT = 0.0f;
         if (std::fabs(tdx) > std::fabs(tdy)) {
-            cloneDir_ = tdx > 0 ? 3 : 2; // right / left
+            cloneWork_.dir = tdx > 0 ? 3 : 2; // right / left
         } else {
-            cloneDir_ = tdy > 0 ? 0 : 1; // down / up
+            cloneWork_.dir = tdy > 0 ? 0 : 1; // down / up
         }
     } else {
-        cloneStuckT_ += dt;
-        if (cloneStuckT_ > 3.0f) {
-            cloneStuckT_ = 0.0f;
-            cloneHasTarget_ = false; // path's no good - pick another job
+        cloneWork_.stuckT += dt;
+        if (cloneWork_.stuckT > 3.0f) {
+            cloneWork_.stuckT = 0.0f;
+            cloneWork_.hasTarget = false; // path's no good - pick another job
         }
     }
 }
@@ -2403,7 +2403,7 @@ void WorldScene::enterMine() {
     hp_ = core::kMaxHp;
     invulnT_ = 0.0f;
     atkT_ = 0.0f;
-    fishState_ = 0;
+    fishing_.state = 0;
     riding_ = false;
     generateMineFloor();
     setStatus("The mine... it's dark down here.");
@@ -2709,11 +2709,11 @@ void WorldScene::contextPrompts(char* aOut, size_t aN, char* bOut, size_t bN) co
         return;
     }
     if (swimming_) return;
-    if (fishState_ == 2) {
+    if (fishing_.state == 2) {
         snprintf(aOut, aN, "Reel it in!");
         return;
     }
-    if (fishState_ == 1) {
+    if (fishing_.state == 1) {
         snprintf(aOut, aN, "Wait for it...");
         return;
     }

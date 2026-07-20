@@ -98,7 +98,7 @@ int WorldScene::playerSprite() const {
     if (swimming_ && mineFloor_ == 0) {
         return kSwim[dir][(animFrame_ / 12) % 2];
     }
-    if (fishState_ != 0) {
+    if (fishing_.state != 0) {
         return kFishWait[dir][(animFrame_ / 16) % 2];
     }
     if (actionTimer_ > 0) {
@@ -2110,29 +2110,29 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         }
         // Emote bubble floating over the player's head (plus the skill
         // icon on level-ups).
-        if (emoteT_ > 0 && count < kQueueMax - 1) {
+        if (emote_.t > 0 && count < kQueueMax - 1) {
             float bob = std::sin(static_cast<float>(animFrame_) / 9.0f) * 2.0f;
-            if (emoteSprite_ == atlas_emote_cheer_idx && count < 277) {
+            if (emote_.sprite == atlas_emote_cheer_idx && count < 277) {
                 // Level-up cheers get a real speech bubble (tail pointing
                 // at the player's head); the widened variant fits the
                 // skill's signature icon beside the cheer.
-                bool wide = emoteExtra_ >= 0;
+                bool wide = emote_.extra >= 0;
                 items[count++] = {state_->playerPos.y + 0.509f, cx - (wide ? 38.0f : 21.0f),
                                   feetY - height - 46.0f + bob,
                                   wide ? atlas_emote_bubble_wide_idx : atlas_emote_bubble_idx,
                                   1.0f};
                 items[count++] = {state_->playerPos.y + 0.51f, cx - (wide ? 33.0f : 15.0f),
-                                  feetY - height - 41.0f + bob, emoteSprite_, 0.92f};
+                                  feetY - height - 41.0f + bob, emote_.sprite, 0.92f};
                 if (wide) {
                     items[count++] = {state_->playerPos.y + 0.512f, cx + 3.0f,
-                                      feetY - height - 41.0f + bob, emoteExtra_, 0.93f};
+                                      feetY - height - 41.0f + bob, emote_.extra, 0.93f};
                 }
             } else {
                 items[count++] = {state_->playerPos.y + 0.51f, cx - 16.0f,
-                                  feetY - height - 34.0f + bob, emoteSprite_, 0.92f};
-                if (emoteExtra_ >= 0 && count < kQueueMax - 1) {
+                                  feetY - height - 34.0f + bob, emote_.sprite, 0.92f};
+                if (emote_.extra >= 0 && count < kQueueMax - 1) {
                     items[count++] = {state_->playerPos.y + 0.512f, cx + 18.0f,
-                                      feetY - height - 30.0f + bob, emoteExtra_, 0.93f};
+                                      feetY - height - 30.0f + bob, emote_.extra, 0.93f};
                 }
             }
         }
@@ -2154,8 +2154,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 {atlas_player_right_0_idx, atlas_player_right_1_idx, atlas_player_right_2_idx,
                  atlas_player_right_3_idx},
             };
-            int spr = cloneMoving_ ? kCloneWalk[cloneDir_][2 + (animFrame_ / 8) % 2]
-                                   : kCloneWalk[cloneDir_][(animFrame_ / 32) % 2];
+            int spr = cloneWork_.moving ? kCloneWalk[cloneWork_.dir][2 + (animFrame_ / 8) % 2]
+                                   : kCloneWalk[cloneWork_.dir][(animFrame_ / 32) % 2];
             float ccx = (cl.pos.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float cFeetY = (cl.pos.y - camY) * kScreenTilePx + kTopScreenH / 2.0f + 16.0f;
             items[count++] = {cl.pos.y + 0.5f, ccx - 24.0f, cFeetY - 48.0f, spr, 0.8f, false,
@@ -2192,7 +2192,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
 
     // Fishing bobber on the faced water tile: gentle bobbing while the
     // line is out, a churning splash during the bite window.
-    if (fishState_ != 0 && count < kQueueMax - 1) {
+    if (fishing_.state != 0 && count < kQueueMax - 1) {
         core::Vec2f foff = facingOffset();
         int32_t bx = static_cast<int32_t>(std::floor(state_->playerPos.x + foff.x));
         int32_t by = static_cast<int32_t>(std::floor(state_->playerPos.y + foff.y));
@@ -2200,7 +2200,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         float bsy = (static_cast<float>(by) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
         static const int kBob[4] = {atlas_bob_0_idx, atlas_bob_1_idx, atlas_bob_2_idx,
                                     atlas_bob_3_idx};
-        int spr = fishState_ == 2 ? ((animFrame_ / 6) % 2 ? atlas_bite_1_idx : atlas_bite_0_idx)
+        int spr = fishing_.state == 2 ? ((animFrame_ / 6) % 2 ? atlas_bite_1_idx : atlas_bite_0_idx)
                                   : kBob[(animFrame_ / 10) % 4];
         // 16x32 stack (bobber cell over splash cell) - the lower half
         // lands on the faced water tile.
