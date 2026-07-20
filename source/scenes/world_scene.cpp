@@ -9,8 +9,10 @@
 #include "atlas.h"
 #include "core/balance.h"
 #include "core/clock.h"
+#include "core/clone_brain.h"
 #include "core/crop.h"
 #include "core/daylight.h"
+#include "core/fishing.h"
 #include "core/growth_timer.h"
 #include "core/interior.h"
 #include "core/mine_gen.h"
@@ -667,48 +669,19 @@ void WorldScene::resolveCatch() {
     fishState_ = 0;
     actionTimer_ = 20;
 
-    int level = state_->skillLevel(core::Skill::Fishing);
-
-    // Rare sunken treasure: a gem straight off the seabed.
-    if (level >= core::kTreasureMinLevel &&
-        static_cast<int>(nextRand() % 100) < core::kTreasureChancePct) {
-        static const core::ItemId kGems[4] = {core::kItemRuby, core::kItemDiamond,
-                                              core::kItemEmerald, core::kItemAmethyst};
-        core::ItemId gem = kGems[nextRand() % 4];
-        state_->inventory.add(gem, 1);
-        awardXp(core::Skill::Fishing, core::kXpTreasure);
-        setStatus("Sunken treasure! +1 %s", core::kItemTable[gem].name);
+    // What's on the hook - species pools, level weights, treasure - is
+    // core/fishing's call (host-tested); this end handles the pockets
+    // and the fanfare.
+    core::CatchRoll c = core::rollCatch(state_->skillLevel(core::Skill::Fishing), rngState_);
+    state_->inventory.add(c.item, 1);
+    awardXp(core::Skill::Fishing, c.xp);
+    if (c.treasure) {
+        setStatus("Sunken treasure! +1 %s", core::kItemTable[c.item].name);
         platform::playSfx(platform::Sfx::LevelUp);
-        return;
-    }
-
-    // Each tier is a whole pool of sea life (the full Fish Sprites sheet).
-    static const core::ItemId kSmallCatch[4] = {core::kItemFishSmall, core::kItemShrimp,
-                                                core::kItemClownfish, core::kItemSnail};
-    static const core::ItemId kMedCatch[4] = {core::kItemFishMed, core::kItemCrab,
-                                              core::kItemSeahorse, core::kItemOctopus};
-    static const core::ItemId kBigCatch[4] = {core::kItemFishBig, core::kItemLobster,
-                                              core::kItemRay, core::kItemTurtle};
-
-    int wSmall, wMed, wBig;
-    core::fishWeights(level, &wSmall, &wMed, &wBig);
-    int roll = static_cast<int>(nextRand() % static_cast<uint32_t>(wSmall + wMed + wBig));
-    int tier;
-    core::ItemId fish;
-    if (roll < wSmall) {
-        tier = 0;
-        fish = kSmallCatch[nextRand() % 4];
-    } else if (roll < wSmall + wMed) {
-        tier = 1;
-        fish = kMedCatch[nextRand() % 4];
     } else {
-        tier = 2;
-        fish = kBigCatch[nextRand() % 4];
+        setStatus("+1 %s!", core::kItemTable[c.item].name);
+        platform::playSfx(platform::Sfx::Splash);
     }
-    state_->inventory.add(fish, 1);
-    awardXp(core::Skill::Fishing, core::kXpFish[tier]);
-    setStatus("+1 %s!", core::kItemTable[fish].name);
-    platform::playSfx(platform::Sfx::Splash);
 }
 
 void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
@@ -2263,13 +2236,8 @@ void WorldScene::doContextualAction() {
 
         case core::ActionA::CastLine:
             fishState_ = 1;
-            fishTimer_ = core::kBiteMinSec +
-                         static_cast<float>(nextRand() % 100) / 100.0f *
-                             (core::kBiteMaxSec - core::kBiteMinSec);
-            // Fish love rain.
-            if (core::weatherAt(state_->worldSeed, now) == core::Weather::Rain) {
-                fishTimer_ *= core::kRainBiteMul;
-            }
+            fishTimer_ = core::castBiteDelay(
+                rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
             setStatus("Cast... (A when it bites!)");
             platform::playSfx(platform::Sfx::Plant);
             return;
@@ -2513,49 +2481,12 @@ void WorldScene::updateWildAnimals(float dt) {
                         }
                     }
                 }
-                // The neighborhood register: frogs by ponds, wolves in the
-                // far pines, foxes anywhere far, slimes and shroomlings as
-                // rare oddities, then the barnyard crowd.
-                core::Biome bio = core::biomeAt(state_->worldSeed, sx, sy);
+                // WHO turns up is the neighborhood register's call
+                // (core/critters, host-tested).
                 bool farOut = static_cast<int64_t>(sx) * sx + static_cast<int64_t>(sy) * sy >
                               60 * 60;
-                bool piney = bio == core::Biome::Pine || bio == core::Biome::Snow;
-                bool woodsy = bio == core::Biome::Birch || bio == core::Biome::Cherry || piney;
-                uint32_t roll = nextRand() % 100;
-                if (nearWater && roll >= 60) {
-                    w.kind = 2; // frog
-                    w.variant = static_cast<uint8_t>(nextRand() % 2);
-                } else if (piney && farOut && roll < 8) {
-                    w.kind = 6; // wolf stalks the pines
-                    w.variant = static_cast<uint8_t>(nextRand() % 2);
-                } else if (farOut && roll < 15) {
-                    w.kind = 5; // fox (arctic coat in the Snowlands)
-                    w.variant = bio == core::Biome::Snow ? 1 : 0;
-                } else if (roll < 19) {
-                    w.kind = 9; // wild slime, escaped the mine (5 flavors)
-                    w.variant = static_cast<uint8_t>(nextRand() % 5);
-                } else if (woodsy && roll < 23) {
-                    w.kind = 10; // shroomling on a woodland stroll
-                    w.variant = static_cast<uint8_t>(nextRand() % 2);
-                } else if (woodsy && roll < 28) {
-                    w.kind = 11; // a deer, of course (pale coat up north)
-                    w.variant = bio == core::Biome::Snow ? 1 : 0;
-                } else if (roll < 40) {
-                    w.kind = 4; // pig
-                    w.variant = static_cast<uint8_t>(nextRand() % 5);
-                } else if (roll < 48) {
-                    w.kind = 7; // alpaca
-                    w.variant = static_cast<uint8_t>(nextRand() % 2);
-                } else if (roll < 56) {
-                    w.kind = 8; // cat
-                    w.variant = static_cast<uint8_t>(nextRand() % 3);
-                } else if (roll < 72) {
-                    w.kind = 1; // cow
-                    w.variant = static_cast<uint8_t>(nextRand() % 5);
-                } else {
-                    w.kind = 0; // chicken
-                    w.variant = static_cast<uint8_t>(nextRand() % 5);
-                }
+                core::pickWildSpawn(w, nearWater, core::biomeAt(state_->worldSeed, sx, sy),
+                                    farOut, rngState_);
                 w.x = w.tx = static_cast<float>(sx) + 0.5f;
                 w.y = w.ty = static_cast<float>(sy) + 0.5f;
                 w.moveTimer = 1.0f + static_cast<float>(nextRand() % 20) / 10.0f;
@@ -2563,6 +2494,27 @@ void WorldScene::updateWildAnimals(float dt) {
             }
         }
     }
+
+    // The scene answers step legality (world + cliff rule; fish need
+    // open unfrozen water); the wander brain itself is core/critters.
+    struct WildStepCtx {
+        core::GameState* st;
+        int64_t now;
+    };
+    WildStepCtx sc{state_, core::nowSeconds()};
+    core::StepFn stepOk = [](const void* pv, const core::WildAnimal& w, int32_t nx,
+                             int32_t ny) -> bool {
+        const WildStepCtx* c = static_cast<const WildStepCtx*>(pv);
+        bool frozenStep = core::biomeAt(c->st->worldSeed, nx, ny) == core::Biome::Snow;
+        const core::Tile& stepTile = c->st->world.tileAt(nx, ny);
+        if (w.kind == 3) {
+            return stepTile.terrain == core::Terrain::Water && !frozenStep &&
+                   stepTile.placed == core::Placed::None;
+        }
+        return !core::blocksMovement(stepTile, frozenStep, c->now) &&
+               !core::cliffBlocked(c->st->worldSeed, static_cast<int32_t>(std::floor(w.x)),
+                                   static_cast<int32_t>(std::floor(w.y)), nx, ny);
+    };
 
     for (size_t i = 0; i < wild_.size();) {
         WildAnimal& w = wild_[i];
@@ -2572,42 +2524,8 @@ void WorldScene::updateWildAnimals(float dt) {
             wild_.erase(wild_.begin() + static_cast<long>(i));
             continue;
         }
-
         if (w.reqT > 0) w.reqT--;
-
-        w.moveTimer -= dt;
-        if (w.moveTimer <= 0.0f) {
-            w.moveTimer = 2.0f + static_cast<float>(nextRand() % 20) / 10.0f;
-            static const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            const int* d = dirs[nextRand() % 4];
-            int32_t nx = static_cast<int32_t>(std::floor(w.x)) + d[0];
-            int32_t ny = static_cast<int32_t>(std::floor(w.y)) + d[1];
-            bool frozenStep = core::biomeAt(state_->worldSeed, nx, ny) == core::Biome::Snow;
-            const core::Tile& stepTile = state_->world.tileAt(nx, ny);
-            bool stepOk = w.kind == 3
-                              ? (stepTile.terrain == core::Terrain::Water && !frozenStep &&
-                                 stepTile.placed == core::Placed::None)
-                              : (!core::blocksMovement(stepTile, frozenStep,
-                                                       core::nowSeconds()) &&
-                                 !core::cliffBlocked(state_->worldSeed, static_cast<int32_t>(std::floor(w.x)),
-                                               static_cast<int32_t>(std::floor(w.y)), nx, ny));
-            if (stepOk) {
-                w.tx = static_cast<float>(nx) + 0.5f;
-                w.ty = static_cast<float>(ny) + 0.5f;
-            }
-        }
-
-        float mdx = w.tx - w.x;
-        float mdy = w.ty - w.y;
-        float len = std::sqrt(mdx * mdx + mdy * mdy);
-        if (len > 0.02f) {
-            float step = 1.5f * dt;
-            if (step > len) step = len;
-            w.x += mdx / len * step;
-            w.y += mdy / len * step;
-            if (mdx < -0.02f) w.faceLeft = true;
-            else if (mdx > 0.02f) w.faceLeft = false;
-        }
+        core::wildAnimalTick(w, dt, stepOk, &sc, rngState_);
         i++;
     }
 }
@@ -2631,50 +2549,21 @@ void WorldScene::updateClone(float dt) {
         cloneScanT_ = 1.0f;
         int64_t bestD = INT64_MAX;
         constexpr int R = core::kCloneWorkRadius;
+        // WHAT each task hunts for is core/clone_brain's call - the same
+        // predicate cloneAct honors on arrival, so the clone never walks
+        // to a job it then refuses.
+        core::CloneJobCtx jc;
+        jc.task = cl.task;
+        jc.loggingLv = state_->skillLevel(core::Skill::Logging);
+        jc.miningLv = state_->skillLevel(core::Skill::Mining);
+        jc.foragingLv = state_->skillLevel(core::Skill::Foraging);
+        jc.now = now;
         for (int32_t sy = ccy - R; sy <= ccy + R; sy++) {
             for (int32_t sx = ccx - R; sx <= ccx + R; sx++) {
                 const core::Tile& t = state_->world.tileAt(sx, sy);
-                bool want = false;
-                int tier = clampTier(t.decoTier);
-                switch (cl.task) {
-                    case 1: // lumberjack (trees + fallen logs)
-                        want = (t.decoration == core::Decoration::Tree &&
-                                core::nodeReady(t, now) &&
-                                state_->skillLevel(core::Skill::Logging) >=
-                                    core::treeLevelReq(
-                                        t.decoTier,
-                                        static_cast<int>(core::biomeAt(state_->worldSeed, sx, sy)))) ||
-                               t.decoration == core::Decoration::FallenLog;
-                        break;
-                    case 2: // miner (rocks + loose pebbles)
-                        want = (t.decoration == core::Decoration::Rock &&
-                                core::nodeReady(t, now) &&
-                                state_->skillLevel(core::Skill::Mining) >=
-                                    core::kRockBalance.levelReq[tier]) ||
-                               t.decoration == core::Decoration::Pebble;
-                        break;
-                    case 3: // forager (bushes, mushrooms, RIPE wild patches)
-                        want = (t.decoration == core::Decoration::Bush ||
-                                t.decoration == core::Decoration::Mushroom ||
-                                ((t.decoration == core::Decoration::WildPumpkin ||
-                                  t.decoration == core::Decoration::WildSunflower) &&
-                                 wildStageAt(t, sx, sy, now) == 3)) &&
-                               core::nodeReady(t, now) &&
-                               state_->skillLevel(core::Skill::Foraging) >=
-                                   (t.decoration == core::Decoration::Bush
-                                        ? core::kBushBalance.levelReq[tier]
-                                    : t.decoration == core::Decoration::Mushroom
-                                        ? core::kMushroomBalance.levelReq[tier]
-                                        : core::kWildPatchBalance.levelReq[tier]);
-                        break;
-                    case 4: // farmer: harvest > water > plant
-                        want = (t.hasCrop &&
-                                (core::canHarvest(t, now) || !t.watered)) ||
-                               (t.tilled && !t.hasCrop && t.placed == core::Placed::None);
-                        break;
-                    default: break;
-                }
-                if (!want) continue;
+                jc.biome = static_cast<int>(core::biomeAt(state_->worldSeed, sx, sy));
+                jc.wildStage = wildStageAt(t, sx, sy, now);
+                if (!core::cloneWants(jc, t)) continue;
                 int64_t d = static_cast<int64_t>(sx - ccx) * (sx - ccx) +
                             static_cast<int64_t>(sy - ccy) * (sy - ccy);
                 if (d < bestD) {
@@ -2933,14 +2822,7 @@ void WorldScene::generateMineFloor() {
     pKnockX_ = pKnockY_ = 0.0f;
     foes_.clear();
     for (int i = 0; i < plan.foeCount; i++) {
-        const core::MineFoeSpawn& s = plan.foes[i];
-        MineEnemy e = {};
-        e.kind = s.kind;
-        e.x = s.x;
-        e.y = s.y;
-        e.hp = s.hp;
-        e.aiT = s.aiT;
-        foes_.push_back(e);
+        foes_.push_back(core::foeFromSpawn(plan.foes[i]));
     }
 }
 
@@ -2974,40 +2856,8 @@ void WorldScene::hurtPlayer(float fromX, float fromY) {
 bool WorldScene::tryEat() {
     if (hp_ >= core::kMaxHp) return false;
     const core::ItemStack& sel = selectedStack();
-    int heal = 0;
-    switch (sel.item) {
-        case core::kItemBerries: heal = 1; break;
-        case core::kItemMushroom: heal = 1; break;
-        case core::kItemApple:
-        case core::kItemOrange:
-        case core::kItemPear:
-        case core::kItemPeach: heal = 2; break;
-        case core::kItemEgg: heal = 1; break;
-        case core::kItemMilk: heal = 2; break;
-        case core::kItemHoney: heal = 3; break;
-        case core::kItemFishSmall:
-        case core::kItemShrimp:
-        case core::kItemClownfish:
-        case core::kItemSnail: heal = 2; break;
-        case core::kItemFishMed:
-        case core::kItemCrab:
-        case core::kItemSeahorse:
-        case core::kItemOctopus: heal = 3; break;
-        case core::kItemFishBig:
-        case core::kItemLobster:
-        case core::kItemRay:
-        case core::kItemTurtle: heal = 4; break;
-        case core::kItemCorn: heal = 2; break;
-        case core::kItemPotion: heal = 4; break;
-        case core::kItemLettuce:
-        case core::kItemRadish:
-        case core::kItemCucumber:
-        case core::kItemCauliflower:
-        case core::kItemBeetroot:
-        case core::kItemEggplant: heal = 1; break;
-        case core::kItemStarfruit: heal = 3; break;
-        default: return false;
-    }
+    int heal = core::healValueOf(sel.item); // the menu lives in core/mine_combat
+    if (heal <= 0) return false;
     if (!state_->inventory.remove(sel.item, 1)) return false;
     hp_ += heal;
     if (hp_ > core::kMaxHp) hp_ = core::kMaxHp;
@@ -3028,37 +2878,18 @@ void WorldScene::attackSwing() {
     float cx = minePos_.x + off.x * 0.9f;
     float cy = minePos_.y + off.y * 0.9f;
 
+    // Hit test + knockback are core/mine_combat's math; drops, XP, and
+    // the sounds stay here.
     for (size_t i = 0; i < foes_.size();) {
         MineEnemy& e = foes_[i];
-        float dx = e.x - cx;
-        float dy = e.y - cy;
-        if (dx * dx + dy * dy < 0.95f) {
-            e.hp -= dmg;
-            e.hurtT = 0.18f;
-            float len = std::sqrt(dx * dx + dy * dy);
-            if (len > 0.01f) {
-                e.vx = dx / len * 7.0f;
-                e.vy = dy / len * 7.0f;
-            }
-            if (e.hp <= 0) {
-                // Drops + Mining XP.
-                if (e.kind == 0) {
-                    uint32_t r = nextRand() % 100;
-                    if (r < 12) state_->inventory.add(core::kItemPotion, 1);
-                    else if (r < 45) state_->inventory.add(core::kItemCoal, 1);
-                    else state_->inventory.add(core::kItemStone, 1);
-                    awardXp(core::Skill::Mining, core::kXpKillSlime);
-                } else if (e.kind == 1) {
-                    if (nextRand() % 100 < 25) state_->inventory.add(core::kItemMushroom, 1);
-                    awardXp(core::Skill::Mining, core::kXpKillBat);
-                } else {
-                    if (nextRand() % 100 < 40) state_->inventory.add(core::kItemCoal, 1);
-                    awardXp(core::Skill::Mining, core::kXpKillBat);
-                }
-                platform::playSfx(platform::Sfx::Kill);
-                foes_.erase(foes_.begin() + static_cast<long>(i));
-                continue;
-            }
+        if (core::applyHit(e, cx, cy, dmg) && e.hp <= 0) {
+            core::ItemId drop = core::rollFoeDrop(e.kind, rngState_);
+            if (drop != core::kItemNone) state_->inventory.add(drop, 1);
+            awardXp(core::Skill::Mining,
+                    e.kind == 0 ? core::kXpKillSlime : core::kXpKillBat);
+            platform::playSfx(platform::Sfx::Kill);
+            foes_.erase(foes_.begin() + static_cast<long>(i));
+            continue;
         }
         i++;
     }
@@ -3264,61 +3095,13 @@ void WorldScene::updateMine(float dt, const platform::InputState& input) {
         if (input.cancelPressed) attackSwing();
     }
 
-    // Enemies.
+    // Enemies: brains and motion are core/mine_combat's; the scene
+    // answers walkability and takes the hit.
+    core::BlockedFn blocked = [](const void* pv, float x, float y) -> bool {
+        return static_cast<const WorldScene*>(pv)->mineBlocked(x, y);
+    };
     for (MineEnemy& e : foes_) {
-        if (e.hurtT > 0.0f) e.hurtT -= dt;
-        float pdx = minePos_.x - e.x;
-        float pdy = minePos_.y - e.y;
-        float pdist = std::sqrt(pdx * pdx + pdy * pdy);
-
-        if (e.kind == 0) { // slime: hop toward the player in bursts
-            e.aiT -= dt;
-            if (e.hopping) {
-                if (e.aiT <= 0.0f) {
-                    e.hopping = false;
-                    e.aiT = 0.6f + static_cast<float>(nextRand() % 15) / 10.0f;
-                    e.vx = e.vy = 0.0f;
-                }
-            } else if (e.aiT <= 0.0f) {
-                e.hopping = true;
-                e.aiT = 0.5f;
-                float tx, ty;
-                if (pdist < 6.0f && pdist > 0.01f) {
-                    tx = pdx / pdist;
-                    ty = pdy / pdist;
-                } else {
-                    float ang = static_cast<float>(nextRand() % 628) / 100.0f;
-                    tx = std::cos(ang);
-                    ty = std::sin(ang);
-                }
-                e.vx = tx * 2.4f;
-                e.vy = ty * 2.4f;
-            }
-        } else { // bats: constant swoop, ignore rocks (small ones are quick)
-            float sp = e.kind == 2 ? 3.7f : 2.6f;
-            if (pdist > 0.2f) {
-                e.vx += (pdx / pdist) * 5.0f * dt;
-                e.vy += (pdy / pdist) * 5.0f * dt;
-            }
-            float mag = std::sqrt(e.vx * e.vx + e.vy * e.vy);
-            if (mag > sp) {
-                e.vx *= sp / mag;
-                e.vy *= sp / mag;
-            }
-            e.aiT += dt;
-        }
-
-        float nx = e.x + e.vx * dt;
-        float ny = e.y + e.vy * dt;
-        if (e.kind == 1) { // bats fly over everything but stay in bounds
-            if (nx > 1.2f && nx < kMineW - 1.2f) e.x = nx;
-            if (ny > 1.2f && ny < kMineH - 1.2f) e.y = ny;
-        } else {
-            if (!mineBlocked(nx, e.y)) e.x = nx; else e.vx = 0.0f;
-            if (!mineBlocked(e.x, ny)) e.y = ny; else e.vy = 0.0f;
-        }
-
-        if (pdist < 0.55f) {
+        if (core::mineFoeTick(e, dt, minePos_.x, minePos_.y, blocked, this, rngState_)) {
             hurtPlayer(e.x, e.y);
             // Blacking out clears foes_ - bail before touching the vector.
             if (mineFloor_ == 0) return;

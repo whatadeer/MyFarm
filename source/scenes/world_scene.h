@@ -5,7 +5,9 @@
 #include "core/actions.h"
 #include "core/balance.h"
 #include "core/clock.h"
+#include "core/critters.h"
 #include "core/game_state.h"
+#include "core/mine_combat.h"
 #include "core/mine_gen.h"
 #include "scenes/scene.h"
 
@@ -31,20 +33,10 @@ public:
 private:
     // Wild animals are transient ambience (respawn freely, wander, despawn
     // when left behind) - deliberately not part of the save file; only
-    // tamed ones persist, in GameState::animals. Frogs are pure ambience
-    // (they spawn near water and can't be tamed - they're free spirits).
-    struct WildAnimal {
-        uint8_t kind;    // 0 = chicken, 1 = cow, 2 = frog
-        uint8_t variant; // color art index (0 = classic, 1-4 = premium recolors)
-        float x, y;      // feet center, world coords
-        float tx, ty;    // wander target
-        float moveTimer;
-        bool faceLeft = false; // mirror the art when heading left
-        int reqT = 0; // frames left on the "I want..." speech bubble
-        core::ItemId reqFood = core::kItemNone; // which of its two tastes
-                                                // the bubble is showing,
-                                                // rolled fresh per ask
-    };
+    // tamed ones persist, in GameState::animals. The struct, the spawn
+    // register, and the wander brain live in core/critters; the scene
+    // owns placement, despawn, taming, and the drawing.
+    using WildAnimal = core::WildAnimal;
 
     // Bottom-screen HUD tabs - inventory and skills each get their own full
     // screen. Building isn't a tab at all: it's driven entirely by having
@@ -260,18 +252,11 @@ private:
     // on every descent, never saved - only what you carry out persists.
     // mineFloor_ == 0 means overworld. The overworld player position stays
     // parked at the shaft while minePos_ tracks movement below.
-    // Grid size and cell kinds live in core/mine_gen.h with the generator.
+    // Grid size and cell kinds live in core/mine_gen.h with the
+    // generator; the foe struct and combat math in core/mine_combat.
     static constexpr int kMineW = core::kMineW;
     static constexpr int kMineH = core::kMineH;
-    struct MineEnemy {
-        uint8_t kind; // 0 = slime, 1 = bat
-        float x, y;
-        int hp;
-        float hurtT;   // hit-flash timer
-        float aiT;     // slime: time to next hop; bat: wobble phase
-        float vx, vy;  // current velocity (incl. knockback)
-        bool hopping;
-    };
+    using MineEnemy = core::MineFoe;
     int mineFloor_ = 0;
     uint8_t mine_[kMineH][kMineW] = {};
     std::vector<MineEnemy> foes_;

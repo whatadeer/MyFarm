@@ -1,0 +1,93 @@
+// Host-native tests for core/critters: the neighborhood register and
+// the wander brain.
+#include "core/critters.h"
+
+#include <cmath>
+
+#include "minitest.h"
+
+using core::Biome;
+using core::WildAnimal;
+
+static WildAnimal spawnOne(bool nearWater, Biome b, bool farOut, uint32_t& rng) {
+    WildAnimal w = {};
+    core::pickWildSpawn(w, nearWater, b, farOut, rng);
+    return w;
+}
+
+static void test_register_respects_place() {
+    uint32_t rng = 99;
+    bool sawFrog = false, sawWolf = false, sawDeer = false, sawFox = false;
+    for (int i = 0; i < 4000; i++) {
+        // Meadow near spawn, dry: barnyard + slimes only.
+        WildAnimal m = spawnOne(false, Biome::Meadow, false, rng);
+        CHECK(m.kind == 0 || m.kind == 1 || m.kind == 4 || m.kind == 7 || m.kind == 8 ||
+              m.kind == 9);
+        // A pondside meadow can also produce frogs - and nothing woodsy.
+        WildAnimal p = spawnOne(true, Biome::Meadow, false, rng);
+        CHECK(p.kind != 5 && p.kind != 6 && p.kind != 10 && p.kind != 11);
+        sawFrog = sawFrog || p.kind == 2;
+        // Far pines: the full cast, wolves included.
+        WildAnimal f = spawnOne(false, Biome::Pine, true, rng);
+        sawWolf = sawWolf || f.kind == 6;
+        sawDeer = sawDeer || f.kind == 11;
+        sawFox = sawFox || f.kind == 5;
+        if (f.kind == 5) CHECK(f.variant == 0); // arctic coat is Snow-only
+    }
+    CHECK(sawFrog);
+    CHECK(sawWolf);
+    CHECK(sawDeer);
+    CHECK(sawFox);
+    // Snowlands foxes and deer wear the pale coat. (Snow counts as
+    // piney-woodsy, so wolves and shroomlings roam there too.)
+    for (int i = 0; i < 2000; i++) {
+        WildAnimal s = spawnOne(false, Biome::Snow, true, rng);
+        if (s.kind == 5 || s.kind == 11) CHECK(s.variant == 1);
+    }
+}
+
+static void test_wolves_need_far_pines() {
+    uint32_t rng = 7;
+    for (int i = 0; i < 4000; i++) {
+        CHECK(spawnOne(false, Biome::Pine, false, rng).kind != 6);  // near: no wolves
+        CHECK(spawnOne(false, Biome::Meadow, true, rng).kind != 6); // far meadow: none
+    }
+}
+
+// Step callbacks for the wander brain.
+static bool stepAlways(const void*, const WildAnimal&, int32_t, int32_t) { return true; }
+static bool stepNever(const void*, const WildAnimal&, int32_t, int32_t) { return false; }
+
+static void test_wander_think_and_glide() {
+    uint32_t rng = 31;
+    WildAnimal w = {};
+    w.kind = 0;
+    w.x = w.tx = 10.5f;
+    w.y = w.ty = 10.5f;
+    w.moveTimer = 0.0f; // think immediately
+
+    // Blocked everywhere: the timer resets but the target stays put.
+    core::wildAnimalTick(w, 0.016f, stepNever, nullptr, rng);
+    CHECK(w.moveTimer > 0.0f);
+    CHECK(w.tx == 10.5f && w.ty == 10.5f);
+
+    // Open ground: the think picks an adjacent tile center and the glide
+    // moves toward it at the wander pace, flipping the art to match.
+    w.moveTimer = 0.0f;
+    core::wildAnimalTick(w, 0.016f, stepAlways, nullptr, rng);
+    float ddx = w.tx - 10.5f, ddy = w.ty - 10.5f;
+    CHECK(std::fabs(ddx) + std::fabs(ddy) == 1.0f); // one orthogonal step
+    for (int i = 0; i < 300; i++) core::wildAnimalTick(w, 0.016f, stepNever, nullptr, rng);
+    CHECK(std::fabs(w.x - w.tx) < 0.05f && std::fabs(w.y - w.ty) < 0.05f);
+    if (ddx < 0) CHECK(w.faceLeft);
+    if (ddx > 0) CHECK(!w.faceLeft);
+}
+
+int main() {
+    printf("test_critters:\n");
+    RUN(test_register_respects_place);
+    RUN(test_wolves_need_far_pines);
+    RUN(test_wander_think_and_glide);
+    printf("%d checks, %d failures\n", mt_checks, mt_failures);
+    return mt_failures ? 1 : 0;
+}

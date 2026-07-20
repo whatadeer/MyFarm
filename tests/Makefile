@@ -30,12 +30,17 @@ SRCS_test_interior  := test_interior.cpp $(CORE)/interior.cpp $(CORE)/world.cpp 
                        $(CORE)/chunk.cpp $(CORE)/tile.cpp
 SRCS_test_actions   := test_actions.cpp $(CORE)/actions.cpp $(CORE)/tile.cpp \
                        $(CORE)/crop.cpp $(CORE)/daylight.cpp $(CORE)/item_db.cpp
+SRCS_test_fishing   := test_fishing.cpp $(CORE)/fishing.cpp $(CORE)/item_db.cpp
+SRCS_test_critters  := test_critters.cpp $(CORE)/critters.cpp $(CORE)/item_db.cpp
+SRCS_test_mine_combat := test_mine_combat.cpp $(CORE)/mine_combat.cpp $(CORE)/item_db.cpp
+SRCS_test_clone_brain := test_clone_brain.cpp $(CORE)/clone_brain.cpp $(CORE)/tile.cpp \
+                       $(CORE)/crop.cpp $(CORE)/item_db.cpp
 SRCS_test_save      := test_save.cpp $(CORE)/save.cpp $(CORE)/game_state.cpp \
                        $(CORE)/world.cpp $(CORE)/chunk.cpp $(CORE)/crop.cpp \
                        $(CORE)/inventory.cpp $(CORE)/item_db.cpp $(CORE)/tile.cpp \
                        $(CORE)/skills.cpp
 
-TESTS := test_tile test_crop test_chunk test_world test_inventory test_skills test_daylight test_save test_wall_autotile test_music test_chip_synth test_mine_gen test_interior test_actions
+TESTS := test_tile test_crop test_chunk test_world test_inventory test_skills test_daylight test_save test_wall_autotile test_music test_chip_synth test_mine_gen test_interior test_actions test_fishing test_critters test_mine_combat test_clone_brain
 BUILD := build
 BINS  := $(addprefix $(BUILD)/,$(TESTS))
 
@@ -131,6 +136,14 @@ $(COV_BUILD)/test_mine_gen:  $(call obj_for,test_mine_gen)  | $(COV_BUILD)
 $(COV_BUILD)/test_interior:  $(call obj_for,test_interior)  | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^
 $(COV_BUILD)/test_actions:   $(call obj_for,test_actions)   | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_fishing:   $(call obj_for,test_fishing)   | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_critters:  $(call obj_for,test_critters)  | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_mine_combat: $(call obj_for,test_mine_combat) | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_clone_brain: $(call obj_for,test_clone_brain) | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^
 
 COV_BINS := $(addprefix $(COV_BUILD)/,$(TESTS))
