@@ -1755,8 +1755,22 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         }
                         break;
                     }
-                    items[count++] = {baseY, sx, sy - 32.0f,
-                                      open ? atlas_place_door_open_idx : atlas_place_door_idx, 0.6f};
+                    // The door is just the door - one tile, like the
+                    // gates. Set into a wall run, the run's plank band
+                    // continues above it, drawn from the same band sprite
+                    // the wall facade uses - backdrop belongs to the wall,
+                    // not the door item.
+                    bool inRun =
+                        state_->world.tileAt(tx - 1, ty).placed == core::Placed::Wall ||
+                        state_->world.tileAt(tx + 1, ty).placed == core::Placed::Wall;
+                    if (inRun) {
+                        items[count++] = {baseY, sx, sy - 32.0f, atlas_wall_band_idx, 0.6f};
+                    }
+                    if (count < kQueueMax - 1) {
+                        items[count++] = {baseY + 0.004f, sx, sy,
+                                          open ? atlas_place_door_open_idx : atlas_place_door_idx,
+                                          0.6f};
+                    }
                     break;
                 }
                 case core::Placed::Cottage:

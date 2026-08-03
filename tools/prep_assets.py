@@ -1625,13 +1625,13 @@ def main():
     xmas = load(XMAS)
     emit("place_xmas_0", normalize(xmas.crop((0, 0, 48, 64)), 48, 64))
     emit("place_xmas_1", normalize(xmas.crop((48, 0, 96, 64)), 48, 64))
-    # Door: composite of the facade top band over the free pack's
-    # closed-door frame, matching the rebuilt place_wall's top band so a
-    # door drops seamlessly into a wall run.
-    door = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
-    door.paste(load(WALLS).crop((16, 0, 32, 16)), (0, 0))
-    door.alpha_composite(load(DOORS).crop((0, 16, 16, 32)), (0, 16))
-    emit("place_door", door)
+    # Door: JUST the door - the framed closed-door cell, one tile tall
+    # (like the gates). The wall band that used to be baked in above it is
+    # emitted separately as wall_band: the game draws it over a door only
+    # when the door actually sits in a wall run, so the backdrop comes
+    # from the run it's set into, not from the door item itself.
+    emit("place_door", load(DOORS).crop((0, 16, 16, 32)))
+    emit("wall_band", load(WALLS).crop((16, 0, 32, 16)))
 
     # --- Procedural variants -------------------------------------------------
     # Hammer: neither pack draws one (the premium "hammer" cell is another
@@ -1859,10 +1859,7 @@ def main():
     leaf = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     leaf.paste(gr, (16 - gr.width, 16 - gr.height))
     emit("place_gate_r_open", leaf)
-    door_open = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
-    door_open.paste(load(WALLS).crop((16, 0, 32, 16)), (0, 0))
-    door_open.alpha_composite(load(DOORS).crop((0, 0, 16, 16)), (0, 16))
-    emit("place_door_open", door_open)
+    emit("place_door_open", load(DOORS).crop((0, 0, 16, 16)))
     # Bush tiers: exotic recolors (whole-sprite hue rotation) - the premium
     # bush row isn't cleanly separable, and the recolor-tier look was the
     # original design idea anyway.
