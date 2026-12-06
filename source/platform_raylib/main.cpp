@@ -102,6 +102,11 @@ void frame(void*) {
 
 } // namespace
 
+namespace platform::rl {
+// For dev_console.cpp: the running game, or null on the title screen.
+core::GameState* devState() { return gApp ? gApp->gameState : nullptr; }
+} // namespace platform::rl
+
 // Called from web/shell.html when the page is hidden or closed - the web's
 // equivalent of the 3DS's HOME-menu autosave.
 extern "C" void myfarm_autosave() {
