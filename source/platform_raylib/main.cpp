@@ -1,0 +1,112 @@
+// Entry point for the raylib build (web via Emscripten, or native desktop).
+// Mirrors source/main.cpp (the 3DS one): same scenes, same game state - only
+// the loop driver differs. Updates run on a fixed 60Hz step like the 3DS
+// LCD, so 120Hz phones and slow frames play at the same speed.
+#include <raylib.h>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
+
+#include "core/game_state.h"
+#include "platform/audio.h"
+#include "platform/input.h"
+#include "platform/log.h"
+#include "platform/render.h"
+#include "platform/save_io.h"
+#include "platform_raylib/layout.h"
+#include "scenes/scene_manager.h"
+#include "scenes/title_scene.h"
+#include "scenes/world_scene.h"
+
+namespace {
+
+constexpr float kStep = 1.0f / 60.0f;
+
+struct App {
+    platform::Renderer renderer;
+    core::GameState* gameState = nullptr;
+    scenes::SceneManager sceneManager;
+    scenes::WorldScene worldScene;
+    scenes::TitleScene titleScene{&gameState, &worldScene, &sceneManager};
+    bool wasTouching = false;
+    float accumulator = 0.0f;
+};
+
+App* gApp = nullptr;
+
+void frame(void*) {
+    App& app = *gApp;
+#if defined(__EMSCRIPTEN__)
+    // Follow the page: rotation, resizing, the iOS toolbar coming and going.
+    int w = EM_ASM_INT({ return document.getElementById('game').clientWidth; });
+    int h = EM_ASM_INT({ return document.getElementById('game').clientHeight; });
+    if (w > 0 && h > 0 && (w != GetScreenWidth() || h != GetScreenHeight())) SetWindowSize(w, h);
+#endif
+    platform::InputState input = platform::pollInput(&app.wasTouching);
+
+    app.accumulator += GetFrameTime();
+    if (app.accumulator > kStep * 4) app.accumulator = kStep * 4; // tab was asleep
+    bool first = true;
+    while (app.accumulator >= kStep) {
+        app.sceneManager.update(kStep, input);
+        app.accumulator -= kStep;
+        if (first) {
+            // Presses are one-shot: only the first catch-up step sees them.
+            first = false;
+            platform::InputState held;
+            held.move = input.move;
+            held.moveMag = input.moveMag;
+            held.touching = input.touching;
+            held.touchX = input.touchX;
+            held.touchY = input.touchY;
+            input = held;
+        }
+    }
+    platform::updateMusic();
+
+    app.renderer.beginFrame();
+    app.sceneManager.draw(app.renderer);
+    app.renderer.endFrame();
+}
+
+} // namespace
+
+// Called from web/shell.html when the page is hidden or closed - the web's
+// equivalent of the 3DS's HOME-menu autosave.
+extern "C" void myfarm_autosave() {
+    if (gApp && gApp->gameState) platform::saveToDisk(*gApp->gameState);
+}
+
+int main() {
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
+    InitWindow(1280, 720, "MyFarm");
+    SetExitKey(KEY_NULL); // Esc is START, not quit
+    SetTargetFPS(60);
+
+#if defined(__EMSCRIPTEN__)
+    platform::rl::gTouchUi = EM_ASM_INT({ return ('ontouchstart' in window) || navigator.maxTouchPoints > 0; }) != 0;
+#endif
+    platform::rl::gPanelOpen = true;
+
+    static App app;
+    gApp = &app;
+    if (!app.renderer.init()) {
+        LOG("renderer init failed - missing assets/atlas.png?");
+        CloseWindow();
+        return 1;
+    }
+    platform::audioInit();
+    app.sceneManager.switchTo(&app.titleScene);
+
+#if defined(__EMSCRIPTEN__)
+    emscripten_set_main_loop_arg(frame, nullptr, 0, 1);
+#else
+    while (!WindowShouldClose()) frame(nullptr);
+    myfarm_autosave();
+    platform::audioShutdown();
+    app.renderer.shutdown();
+    CloseWindow();
+#endif
+    return 0;
+}

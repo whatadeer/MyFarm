@@ -14,3 +14,7 @@ Projects.lnk
 itch/
 tests/build/
 tests/build-cov/
+
+# raylib (web/desktop) build outputs - see build-web.ps1 / CMakeLists.txt
+build-web/
+build-desktop/
