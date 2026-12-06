@@ -29,6 +29,7 @@ Usage:  python tools/gen_rpg_art.py [--compare OUT.png] [--itch DIR]
 """
 
 import argparse
+import importlib
 import math
 from pathlib import Path
 
@@ -920,7 +921,20 @@ def build():
                           "Shrine, ruined state (32x32)", 32)
     s["shrine_restored"] = (render(SHRINE_RESTORED, palette(STONE, WOOD, GEM), shadow_below=True),
                             "Shrine, restored state (32x32)", 32)
+    for mod in EXTRA_MODULES:
+        if not (HERE / f"{mod}.py").exists():
+            continue
+        extra = importlib.import_module(mod).build()
+        clash = set(extra) & set(s)
+        assert not clash, f"{mod} reuses sprite names: {sorted(clash)}"
+        s.update(extra)
     return s
+
+
+# Further batches live in sibling modules, each with build() returning the
+# same name -> (image, description, frame width) mapping. They import the
+# helpers above (render, palette, ramps, strip, add_halo) from this file.
+EXTRA_MODULES = ["rpg_art_icons", "rpg_art_spirits", "rpg_art_shrines", "rpg_art_bosses"]
 
 
 def font(size=8):
@@ -930,34 +944,30 @@ def font(size=8):
         return ImageFont.load_default()
 
 
-def contact_sheet(sprites, scale=4):
-    """Every sprite at 4x on a pack-grass background, labelled."""
+def contact_sheet(sprites, scale=4, title="MyFarm - original RPG sprites (art/rpg), shown at 4x"):
+    """Every sprite at 4x on a pack-grass background, labelled; cells flow
+    left to right and wrap, so wide strips and big sprites fit."""
     bg = (0xA4, 0xC2, 0x63, 255)
+    ink = (0x50, 0x40, 0x86, 255)
     f = font(11)
-    pad, cols_w = 10, 4 * 16 * scale + 20
-    cells = []
+    pad, max_w, lab_h, top = 10, 1120, 16, 30
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    placed, x, y, row_h = [], pad, top, 0
     for name, (img, _, _) in sprites.items():
         big = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
-        cells.append((name, big))
-    cols = 4
-    rows = []
-    for i in range(0, len(cells), cols):
-        rows.append(cells[i:i + cols])
-    lab_h = 16
-    row_hs = [max(c[1].height for c in r) + lab_h + pad for r in rows]
-    W = cols * cols_w + pad
-    H = sum(row_hs) + pad + 30
-    sheet = Image.new("RGBA", (W, H), bg)
+        cw = max(big.width, int(probe.textlength(name, font=f))) + 20
+        if x + cw > max_w and x > pad:
+            x, y, row_h = pad, y + row_h, 0
+        placed.append((name, big, x, y))
+        x += cw
+        row_h = max(row_h, big.height + lab_h + pad)
+    W = max(max_w, max(px + b.width for _, b, px, _ in placed) + pad)
+    sheet = Image.new("RGBA", (W, y + row_h + pad), bg)
     d = ImageDraw.Draw(sheet)
-    d.text((pad, 8), "MyFarm - original RPG sprites (art/rpg), shown at 4x", fill=(0x50, 0x40, 0x86, 255), font=font(13))
-    y = 30
-    for r, rh in zip(rows, row_hs):
-        x = pad
-        for name, big in r:
-            sheet.alpha_composite(big, (x, y))
-            d.text((x, y + big.height + 2), name, fill=(0x50, 0x40, 0x86, 255), font=f)
-            x += cols_w
-        y += rh
+    d.text((pad, 8), title, fill=ink, font=font(13))
+    for name, big, px, py in placed:
+        sheet.alpha_composite(big, (px, py))
+        d.text((px, py + big.height + 2), name, fill=ink, font=f)
     return sheet
 
 
