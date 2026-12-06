@@ -239,7 +239,12 @@ private:
     struct TreePoof {
         int32_t tx, ty;
         float t;
+        uint8_t species; // 0 oak, 1 birch, 2 cherry, 3 pine - see fallSpeciesAt()
     };
+    // Which felling animation a chopped tree at (tx,ty) plays: its forest's
+    // own species (birch/cherry/pine; the Snowlands' pines too), oak for
+    // the meadow and for fruit/autumn trees.
+    uint8_t fallSpeciesAt(int32_t tx, int32_t ty, uint8_t decoTier) const;
     std::vector<TreePoof> poofs_;
 
     // Clone work state (transient - rebuilt from scans after load).

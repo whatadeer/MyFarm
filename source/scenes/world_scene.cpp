@@ -865,8 +865,8 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
                 snprintf(extra, sizeof(extra), " +1 Sapling");
             }
             platform::playSfx(platform::Sfx::Chop);
-            // The felled tree bursts into leaves (premium fall animation).
-            poofs_.push_back({tx, ty, 0.0f});
+            // The felled tree tips over and bursts into leaves.
+            poofs_.push_back({tx, ty, 0.0f, fallSpeciesAt(tx, ty, tile.decoTier)});
             break;
         case core::Decoration::Rock:
             platform::playSfx(platform::Sfx::Mine);
@@ -1121,6 +1121,17 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
         collectProduce(bx, by, kind, core::nowSeconds());
     } else {
         setStatus("Home sweet home.");
+    }
+}
+
+uint8_t WorldScene::fallSpeciesAt(int32_t tx, int32_t ty, uint8_t decoTier) const {
+    if (decoTier == 2) return 0; // fruit/autumn trees keep the oak fall
+    switch (core::biomeAt(state_->worldSeed, tx, ty)) {
+        case core::Biome::Birch: return 1;
+        case core::Biome::Cherry: return 2;
+        case core::Biome::Pine:
+        case core::Biome::Snow: return 3;
+        default: return 0;
     }
 }
 
@@ -2270,7 +2281,7 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                 core::GatherYield take =
                     core::rollGatherYield(core::Decoration::Tree, t.decoTier, rngState_);
                 cloneDeposit(take.item, take.count);
-                poofs_.push_back({tx, ty, 0.0f});
+                poofs_.push_back({tx, ty, 0.0f, fallSpeciesAt(tx, ty, t.decoTier)});
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Chop);
             }

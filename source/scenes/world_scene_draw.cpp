@@ -2184,23 +2184,22 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         }
     }
 
-    // Tree-chop leaf-poofs (13-frame premium fall animation; 64x48 art
-    // whose standing tree's trunk base sits at (40,44) in frame space,
-    // so the frame lands trunk-on-tile).
+    // Tree-chop leaf-poofs (13-frame fall animations, one per species:
+    // premium oak plus the Sorry pack's birch/cherry/pine; 64x48 art whose
+    // standing tree's trunk base sits at (40,44) in frame space, so the
+    // frame lands trunk-on-tile).
     {
-        static const int kPoof[13] = {
-            atlas_treefall_0_idx,  atlas_treefall_1_idx,  atlas_treefall_2_idx,
-            atlas_treefall_3_idx,  atlas_treefall_4_idx,  atlas_treefall_5_idx,
-            atlas_treefall_6_idx,  atlas_treefall_7_idx,  atlas_treefall_8_idx,
-            atlas_treefall_9_idx,  atlas_treefall_10_idx, atlas_treefall_11_idx,
-            atlas_treefall_12_idx};
+#define MYFARM_FALL(sp)                                                                              {atlas_treefall##sp##0_idx,  atlas_treefall##sp##1_idx,  atlas_treefall##sp##2_idx,              atlas_treefall##sp##3_idx,  atlas_treefall##sp##4_idx,  atlas_treefall##sp##5_idx,              atlas_treefall##sp##6_idx,  atlas_treefall##sp##7_idx,  atlas_treefall##sp##8_idx,              atlas_treefall##sp##9_idx,  atlas_treefall##sp##10_idx, atlas_treefall##sp##11_idx,             atlas_treefall##sp##12_idx}
+        static const int kPoof[4][13] = {MYFARM_FALL(_), MYFARM_FALL(_birch_), MYFARM_FALL(_cherry_),
+                                         MYFARM_FALL(_pine_)};
+#undef MYFARM_FALL
         for (const TreePoof& p : poofs_) {
             int f = static_cast<int>(p.t / 0.06f);
             if (f > 12 || count >= kQueueMax - 1) continue;
             float psx = (static_cast<float>(p.tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float psy = (static_cast<float>(p.ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
             items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 56.0f,
-                              kPoof[f], 0.75f};
+                              kPoof[p.species & 3][f], 0.75f};
         }
     }
 

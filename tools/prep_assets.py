@@ -1704,6 +1704,20 @@ def main():
     for i in range(13):
         emit(f"treefall_{i}", tfall.crop((i * 64, 0, i * 64 + 64, 48)))
 
+    # Per-species felling (Sorry pack, Plant update 2): the birch, cherry
+    # and pine forests fall as their own trees. Same 64x48 frame layout and
+    # trunk anchor as the premium oak sheet above. All 13 frames per
+    # species; a shorter sheet (pine has 11) holds its last, already
+    # faded-out frame.
+    for sp, fname in (("birch", "BIRCH tree fall to trunk animation.png"),
+                      ("cherry", "Cherry tree fall no trunk animation.png"),
+                      ("pine", "PINE tree fall no trunk animation.png")):
+        sheet = load(SORRY / "Early Access/Plant update 2/tree animaions" / fname)
+        frames = sheet.width // 64
+        for i in range(13):
+            j = min(i, frames - 1)
+            emit(f"treefall_{sp}_{i}", sheet.crop((j * 64, 0, j * 64 + 64, 48)))
+
     # --- Prep-time paperdoll -------------------------------------------------
     # No pack ships toolless ACTION frames (every swing has its tool baked
     # in), but the ingredients are all here: the walk spritesheet is pure
