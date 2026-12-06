@@ -117,6 +117,8 @@ SPLASH = SORRY / "Early Access/Ocean Pack/fishing water splash frames and rod.pn
 # Ambient swimmers (15-frame 16px strips; two frames make a wiggle).
 FISH_SMALL_STRIP = SORRY / "Early Access/Ocean Pack/small fish.png"
 FISH_MED_STRIP = SORRY / "Early Access/Ocean Pack/mediuml fish.png"
+# Leftover art: big fish circling (15 frames of 16px).
+BIG_FISH_STRIP = SORRY / "Early Access/Ocean Pack/big fish 2 swimming in cirkels.png"
 PIKNIK_FOODS = PLANT2 / "piknik/piknik_foods.png"
 # Plants v2 (Sorry pack): 2-row bands per crop; sunflower is band 7
 # (rows 14-15). Its items sheet pairs two crops per row.
@@ -560,6 +562,8 @@ SPRITES = {
     "fishamb_1": (FISH_MED_STRIP, 64, 0, 16, 16),
     "fishamb_s0": (FISH_SMALL_STRIP, 0, 0, 16, 16),
     "fishamb_s1": (FISH_SMALL_STRIP, 64, 0, 16, 16),
+    # Leftover art: the rare big fish circling in ponds (15-frame loop).
+    **{f"bigfish_{i}": (BIG_FISH_STRIP, i * 16, 0, 16, 16) for i in range(15)},
 
     # Animal-area furnishings. The trough's "full of hay" state is a
     # prep-time composite (see main); the tray's 3 fill states are the

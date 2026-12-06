@@ -39,6 +39,12 @@ struct WildAnimal {
 void pickWildSpawn(WildAnimal& w, bool nearWater, Biome biome, bool farOut,
                    uint32_t& rngState, bool night = false);
 
+// Ambient fish art from the one RNG roll the scene already draws per
+// fish: 0 = medium, 1 = small (roll parity, as always), 2 = the rare big
+// fish (1 in kBigFishOneIn), which circles in place instead of wandering.
+uint8_t ambientFishVariant(uint32_t roll);
+inline bool isBigFish(const WildAnimal& w) { return w.kind == 3 && w.variant == 2; }
+
 // Ghosts are creatures of the night: true when this one should vanish.
 inline bool ghostFadesAtDawn(const WildAnimal& w, bool night) { return w.kind == 13 && !night; }
 

@@ -362,6 +362,12 @@ constexpr int kHealCandyCane = 1;
 constexpr int kHealGingerbread = 3;
 constexpr int kHealCocoa = 3;
 
+// --- Leftover Sprout Lands art: the big pond fish ------------------------
+// One ambient-fish spawn in N is a big fish circling in place (Ocean
+// Pack "big fish 2 swimming in cirkels") - picked from the SAME RNG draw
+// that already chose small vs. medium, so the stream is unchanged.
+constexpr int kBigFishOneIn = 12;
+
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land
 // it trains Athletics (levels grow the pool), in open water it's a fast

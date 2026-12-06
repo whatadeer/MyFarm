@@ -2157,7 +2157,8 @@ void WorldScene::updateWildAnimals(float dt) {
                 // - the rod's catches are their own pools).
                 WildAnimal w;
                 w.kind = 3;
-                w.variant = static_cast<uint8_t>(nextRand() % 2);
+                // (1 in kBigFishOneIn: the big fish, circling in place.)
+                w.variant = core::ambientFishVariant(nextRand());
                 w.x = w.tx = static_cast<float>(sx) + 0.5f;
                 w.y = w.ty = static_cast<float>(sy) + 0.5f;
                 w.moveTimer = 1.0f + static_cast<float>(nextRand() % 20) / 10.0f;

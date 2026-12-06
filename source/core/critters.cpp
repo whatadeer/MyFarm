@@ -73,9 +73,18 @@ void pickWildSpawn(WildAnimal& w, bool nearWater, Biome biome, bool farOut,
     }
 }
 
+uint8_t ambientFishVariant(uint32_t roll) {
+    if ((roll / 2) % static_cast<uint32_t>(kBigFishOneIn) == 0) return 2;
+    return static_cast<uint8_t>(roll % 2);
+}
+
 void wildAnimalTick(WildAnimal& w, float dt, StepFn stepOk, const void* ctx,
                     uint32_t& rngState) {
     auto rnd = [&rngState]() { return xorshift32(rngState); };
+
+    // The big fish swims its circles on the spot - the 15-frame art
+    // carries the motion. No think, no RNG draw.
+    if (isBigFish(w)) return;
 
     w.moveTimer -= dt;
     if (w.moveTimer <= 0.0f) {

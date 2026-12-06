@@ -2225,7 +2225,18 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             // The walk art faces right; mirror it when heading left so
             // nobody moonwalks (idle frames are symmetric enough that the
             // flip carries through harmlessly).
-            if (w.kind == 3) { // ambient fish, half-submerged in the pond
+            if (core::isBigFish(w)) {
+                // Leftover art: the rare big fish, a shadow circling under
+                // the surface (15-frame loop, drawn low in the stack).
+                static const int kBigFish[15] = {
+                    atlas_bigfish_0_idx,  atlas_bigfish_1_idx,  atlas_bigfish_2_idx,
+                    atlas_bigfish_3_idx,  atlas_bigfish_4_idx,  atlas_bigfish_5_idx,
+                    atlas_bigfish_6_idx,  atlas_bigfish_7_idx,  atlas_bigfish_8_idx,
+                    atlas_bigfish_9_idx,  atlas_bigfish_10_idx, atlas_bigfish_11_idx,
+                    atlas_bigfish_12_idx, atlas_bigfish_13_idx, atlas_bigfish_14_idx};
+                items[count++] = {w.y - 0.3f, cx - 16.0f, feetY - 16.0f,
+                                  kBigFish[(animFrame_ / 6) % 15], 0.5f, false};
+            } else if (w.kind == 3) { // ambient fish, half-submerged in the pond
                 int f = movingNow ? fastFrame : slowFrame;
                 int sprite = (w.variant % 2) ? (f ? atlas_fishamb_s1_idx : atlas_fishamb_s0_idx)
                                              : (f ? atlas_fishamb_1_idx : atlas_fishamb_0_idx);
