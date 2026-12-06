@@ -543,7 +543,9 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
         atlas_at_mined_4_idx,  atlas_at_mined_5_idx,  atlas_at_mined_6_idx,  atlas_at_mined_7_idx,
         atlas_at_mined_8_idx,  atlas_at_mined_9_idx,  atlas_at_mined_10_idx, atlas_at_mined_11_idx,
         atlas_at_mined_12_idx, atlas_at_mined_13_idx, atlas_at_mined_14_idx, atlas_at_mined_15_idx};
-    bool deep = mineFloor_ >= 5;
+    // Depth tier (core::mineFloorTier): 1+ = the pack's darker ground.
+    const int tier = core::mineFloorTier(mineFloor_);
+    bool deep = tier >= 1;
     const int* kFloorVariants = deep ? kFloorVariantsD : kFloorVariantsL;
     const int* kAtMine = deep ? kAtMineD : kAtMineL;
     static const int kNodeSprites[8] = {atlas_node_stone_idx, atlas_node_coal_idx,
@@ -666,7 +668,14 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
             } else {
                 renderer.drawSprite(kAtMine[m], sx, sy, 0.0f, eye, kSpriteScale);
             }
-            if (k == 2) renderer.drawSprite(atlas_mine_hole_idx, sx, sy, 0.05f, eye, kSpriteScale);
+            if (k == 2) {
+                // The way down: orange ladder hole up top, the darker-ground
+                // ladder hole on deep floors, a bare pit on the deepest.
+                int hole = tier == 0 ? atlas_mine_hole_idx
+                           : tier == 1 ? atlas_mine_hole_d_idx
+                                       : atlas_mine_hole_d2_idx;
+                renderer.drawSprite(hole, sx, sy, 0.05f, eye, kSpriteScale);
+            }
             // Brick-room doorway: a dark passage through the 2-row south
             // wall, with the lantern-topped arch frame on the OUTER face
             // cell only (the arch pieces have transparent interiors).
@@ -886,7 +895,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
 
     // It's dark down here - a heavy tint, pushed back by your torchlight
     // and the exit lantern.
-    renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH, platform::rgba(6, 4, 12, 120));
+    renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH,
+                      platform::rgba(6, 4, 12, tier >= 2 ? 150 : 120));
     float pcx = (minePos_.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
     float pcy = (minePos_.y - camY) * kScreenTilePx + kTopScreenH / 2.0f;
     renderer.fillCircle(pcx, pcy, 78.0f, platform::rgba(255, 200, 110, 26));

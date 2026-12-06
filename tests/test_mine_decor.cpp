@@ -130,6 +130,18 @@ static void test_wall_decor_rules() {
     CHECK(rockGate > wantRock * 0.8 && rockGate < wantRock * 1.2);
 }
 
+static void test_floor_tiers() {
+    CHECK(core::mineFloorTier(1) == 0);
+    CHECK(core::mineFloorTier(core::kMineDeepFloor - 1) == 0);
+    CHECK(core::mineFloorTier(core::kMineDeepFloor) == 1);
+    CHECK(core::mineFloorTier(core::kMineDeepestFloor - 1) == 1);
+    CHECK(core::mineFloorTier(core::kMineDeepestFloor) == 2);
+    CHECK(core::mineFloorTier(99) == 2);
+    CHECK(core::kMineDeepFloor < core::kMineDeepestFloor);
+    // Monotone: going down never lightens the caves.
+    for (int f = 1; f < 60; f++) CHECK(core::mineFloorTier(f + 1) >= core::mineFloorTier(f));
+}
+
 int main() {
     printf("test_mine_decor\n");
     RUN(test_hash_deterministic_and_salted);
@@ -139,6 +151,7 @@ int main() {
     RUN(test_decor_leaves_floor_layout_untouched);
     RUN(test_tall_props);
     RUN(test_wall_decor_rules);
+    RUN(test_floor_tiers);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

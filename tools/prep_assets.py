@@ -154,6 +154,8 @@ D_SLIME = DUNGEON / "enemies/small_green_slime_animations.png"
 # D_GROUND) and the crate/sack/pot props sheet.
 D_GROUND_DARK = DUNGEON / "tiles/ground_dirt_orange_dark.png"
 D_PROBS = DUNGEON / "tiles/dungeon_probs.png"
+# Leftover art: hole tiles on the darker deep-floor ground.
+D_HOLE_DARK = DUNGEON / "tiles/ground_dirt_orange_darker_hole.png"
 # Leftover art: stone arches, keystones and a portcullis (wall decor/gates).
 D_WALL_DECOR = DUNGEON / "tiles/dungeon_walls_decor_gates.png"
 # Winter: animated presents (frame 0 of each color strip) + snowflake
@@ -243,6 +245,11 @@ SPRITES = {
     # A real hole-in-the-floor tile (the dungeon pack ships four variants;
     # the old crop from the walls sheet read as a cave entrance).
     "mine_hole": (DUNGEON / "tiles/ground_dirt_orange_hole.png", 0, 0, 16, 16),
+    # Leftover art: the deep-tier holes on the darker ground (same sheet
+    # layout - cells 0-1 ladder holes, 2-3 bare pits). core::mineFloorTier
+    # picks: tier 1 = ladder, tier 2 (deepest) = bare pit.
+    "mine_hole_d": (D_HOLE_DARK, 0, 0, 16, 16),
+    "mine_hole_d2": (D_HOLE_DARK, 32, 0, 16, 16),
     # Ore nodes, in depth order: stone, coal, copper, gold, ruby, diamond,
     # emerald, amethyst.
     "node_stone":    (D_ROCKS, 0, 0, 16, 16),

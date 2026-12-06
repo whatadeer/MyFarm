@@ -41,6 +41,12 @@ bool minePropIsTall(MineProp p) {
            p == MineProp::JarPair;
 }
 
+int mineFloorTier(int floor) {
+    if (floor >= kMineDeepestFloor) return 2;
+    if (floor >= kMineDeepFloor) return 1;
+    return 0;
+}
+
 MineWallDecor mineWallDecorAt(int floor, int x, int y, bool brick) {
     uint32_t h = mineDecorHash(floor, x, y, brick ? 0x42524B57u /* "BRKW" */
                                                   : 0x524F434Bu /* "ROCK" */);

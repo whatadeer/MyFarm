@@ -37,6 +37,12 @@ MineProp mineFloorPropAt(int floor, int x, int y);
 // wall, where their art would dangle over the wall band.
 bool minePropIsTall(MineProp p);
 
+// Depth tier of a mine floor: 0 = the orange upper caves, 1 = deep
+// (kMineDeepFloor+: the pack's darker ground, darker ladder holes),
+// 2 = deepest (kMineDeepestFloor+: no ladders left - bare pits into the
+// dark, and a heavier gloom).
+int mineFloorTier(int floor);
+
 // Wall-face decor (dungeon_walls_decor_gates sheet), asked for plain
 // south-facing wall faces only. Brick walls get barred gates and carved
 // keystones; natural rock gets the odd barred gate (an old sealed drift).
