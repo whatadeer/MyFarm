@@ -144,6 +144,13 @@ app's Documents folder instead of IndexedDB (`saveDir()` in
 `source/platform_raylib/save_io.cpp`). The PWA above covers the iPhone until
 then.
 
+**Playtest console (web build)**: in the browser's developer console,
+`Module.ccall('myfarm_dev', 'string', ['string'], ['where'])` runs a dev
+command against the live game - `tp X Y`, `give NAME [N]`, `skill NAME LVL`,
+`time SECS` (a game day is 2880 s), `where`, `find DECO [TIER] [BIOME]`,
+`yard` (nearest graveyard), `spawn KIND [VARIANT]`, `mine FLOOR`. It is
+never reachable from the game UI.
+
 ## 3. Controls
 
 | Input | Action |
@@ -229,6 +236,27 @@ fishing bites, and in the Snowlands it falls as snow.
 **The Snowlands**: walk far enough north (past roughly y = -180 - the
 tree line is jagged) and the world turns to permanent winter: snow
 ground, snow-covered pines, and frozen ponds you can walk across.
+
+**The Fall woods**: go far enough south instead (past roughly y = 180 -
+that line is jagged too) and it is permanent autumn: orange grass and
+leaf piles, autumn and bare dead trees, wild pumpkin patches, **spider
+nests** to gather **Silk** from (no tool; bigger nests need more
+Foraging), and rare **graveyards** with rows of headstones along a
+stone walk. Field mice scurry about, and after dark ghosts drift
+through the trees (harmless - they giggle and float off at dawn). The
+regions closer to home are unchanged, so older saves keep their maps.
+
+**Halloween**: the Hammer can carve a Pumpkin into a **Jack-o'-Lantern**
+(lit after dusk), make **Candles** (1 wood + 1 honey for the wax, three
+sizes) and **Gravestones** (4 stone, eight styles - A cycles both).
+Hold a Pumpkin and press A at a Campfire to bake **Pumpkin Pie** (needs
+1 Wheat; heals 4 in the mine). Down in the mine, from floor 3 on, **lil
+spiders** in four colors scuttle at you and drop Silk, **ghosts** (floor
+5+) drift through rock and drop **Candy**, and the rare **golden
+spider** runs away - corner it for bonus Ore.
+
+Trees fall properly now too: chop a big tree and it tips over leaving
+its stump; a small one goes entirely. Big trees sway in the wind.
 
 **The Grand Finale**: step into any water and you **swim** (slower, and
 no working with wet hands); the **Watering Can finally waters** - a

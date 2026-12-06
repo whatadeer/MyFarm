@@ -22,8 +22,17 @@
   - The web/desktop build's text uses the Sprout Lands UI pack's pixel
     font (`pixelFont-7-8x14-sproutLands.ttf`), copied from the local pack
     into the build output by `tools/web_assets.py` - not committed here.
-    Cup Nooble has also confirmed in the Sorry pack's itch.io comments that
-    the Sorry pack may be used in commercial games.
+  - Sorry pack licensing, noted plainly because the two sources differ:
+    the pack's own `read_me.txt` says the assets may be used "in any kind
+    of non-commercial projects", while Cup Nooble has said in the pack's
+    itch.io comments that it may be used in commercial games. Get that
+    permission in writing (or rely only on the read_me terms) before
+    selling anything that ships Sorry-pack art. That now includes the
+    Fall biome and Halloween content: fall grass/trees, paths, graves,
+    spider nests and webbed ground, carved pumpkins, candles, candy and
+    pie, the spiders, ghost and mice (all sliced from the pack's
+    `Early Access/halloween/` folder), plus the per-species tree-fall
+    and sway animations (`Early Access/Plant update 2/`).
   - Credit line, as requested by the author: *Assets - From: Sprout Lands
     - By: Cup Nooble*.
   - The pig, piglet, fox, wolf, alpaca, cat, and shroomling sprites are
