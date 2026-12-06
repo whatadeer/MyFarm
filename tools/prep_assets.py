@@ -1819,16 +1819,108 @@ def main():
     emit("smallbat_0", normalize(sbat.crop((32, 0, 64, 32)), 32, 32))
     emit("smallbat_1", normalize(sbat.crop((96, 0, 128, 32)), 32, 32))
 
-    # Village houses (Sorry pack): grand decorative homes. Cottage = blue
-    # small house, Hut = green hut, Manor = the brick house.
-    vhouse = load(SORRY / "Early Access/Village pack/houses/small house/small_House_with_door_grass.png")
-    emit("place_cottage", normalize(vhouse.crop((64, 128, 128, 192)), 64, 64))
-    vhut = load(SORRY / "Early Access/Village pack/houses/small hut/small_huts_with_doors_grass.png")
-    emit("place_hut", normalize(vhut.crop((0, 0, 64, 64)), 64, 64))
-    vbrick = load(SORRY / "Early Access/Village pack/houses/Grey brick house/grey_brick_houses_with_doors_grass.png")
-    # The brick houses are ~83px wide (alpha span x=5..88 for the ivy-covered
-    # first variant) - a 48px crop only caught the left half of the house.
-    emit("place_manor", normalize(vbrick.crop((5, 5, 88, 77)), 96, 80))
+    # ---- Village houses (step 7e) -------------------------------------
+    # Sorry pack village houses: Cottage = small house, Hut = small hut,
+    # Manor = grey brick house. Each house is drawn from PARTS so one set of
+    # sprites covers every look:
+    #   place_<house>[_vN]   the DOOR-LESS body (dark doorway), cropped to
+    #                        its opaque box (also the item icon/ghost)
+    #   house_grass_<kind>   the grass tufts of the *_with_grass sheets,
+    #                        overlaid only when the house stands on grass
+    #   house_shadow_<kind>  the pack's *_shadow.png, drawn under the house
+    #   house_door_N         wooden_door_spritesheet.png frames (0 shut, 1-4
+    #                        swinging open, 5-7 swinging shut), drawn into
+    #                        the doorway
+    # Body + door frame 0 reproduces the *_with_doors sheets pixel for pixel,
+    # and + the grass overlay the *_with_doors_grass ones (asserted below).
+    # The draw offsets in world_scene_draw.cpp ("Village houses (step 7e)")
+    # are these source-px positions within the house cell; the asserts pin
+    # them so a changed sheet fails here, not as a misdrawn house.
+    VH = SORRY / "Early Access/Village pack/houses"
+
+    def vh_cell(name, box):
+        return load(VH / name).crop(box)
+
+    def emit_cropped(name, img, want_origin):
+        bb = img.getbbox()
+        assert bb[:2] == want_origin, (name, bb)
+        emit(name, img.crop(bb))
+
+    def grass_overlay(plain, grassy):
+        """The opaque pixels the grass sheet adds/changes over the plain
+        one. (The small sheets also bake a faint ground shadow into their
+        grass versions - left out: house_shadow_* draws that.)"""
+        out = Image.new("RGBA", plain.size, (0, 0, 0, 0))
+        pp, gp, op = plain.load(), grassy.load(), out.load()
+        for yy in range(plain.height):
+            for xx in range(plain.width):
+                if pp[xx, yy] != gp[xx, yy] and gp[xx, yy][3] == 255:
+                    op[xx, yy] = gp[xx, yy]
+        return out
+
+    def same_opaque(got, want):
+        """Equal wherever `want` is opaque (ignores baked soft shadows)."""
+        gp, wp = got.load(), want.load()
+        return all(gp[xx, yy] == wp[xx, yy] for yy in range(want.height)
+                   for xx in range(want.width) if wp[xx, yy][3] == 255)
+
+    door_sheet = load(VH / "wooden_door_spritesheet.png")
+    DOOR_BOX = (21, 23, 40, 46)  # union of the 8 frames' opaque boxes
+    doors = [door_sheet.crop((i * 48 + DOOR_BOX[0], DOOR_BOX[1], i * 48 + DOOR_BOX[2],
+                              DOOR_BOX[3])) for i in range(8)]
+    for i, d in enumerate(doors):
+        emit(f"house_door_{i}", d)
+
+    def check_door(body, with_door, grass, with_door_grass, door_at):
+        shut = body.copy()
+        shut.alpha_composite(doors[0], door_at)
+        assert shut.tobytes() == with_door.tobytes(), "door frame 0 != *_with_doors"
+        shut.alpha_composite(grass)
+        assert same_opaque(shut, with_door_grass), "grass overlay mismatch"
+
+    # Cottage styles (core::kCottageStyles): 0 classic dark wood + blue
+    # roof (the old place_cottage), 1-3 light wood + blue/pink/yellow roofs.
+    COTTAGE_STYLES = [("small_House", (64, 128)), ("small_House_light", (64, 128)),
+                      ("small_House_light", (64, 64)), ("small_House_light", (128, 0))]
+    SMALL_DOOR = (30, 39)  # DOOR_BOX origin within a 64px small house/hut cell
+    grass_by_wood = {}
+    for i, (sheet, (cx, cy)) in enumerate(COTTAGE_STYLES):
+        box = (cx, cy, cx + 64, cy + 64)
+        body = vh_cell(f"small house/{sheet}.png", box)
+        grass = grass_overlay(body, vh_cell(f"small house/{sheet}_with_grass.png", box))
+        check_door(body, vh_cell(f"small house/{sheet}_with_door.png", box), grass,
+                   vh_cell(f"small house/{sheet}_with_door_grass.png", box), SMALL_DOOR)
+        emit_cropped("place_cottage" + (f"_v{i}" if i else ""), body, (4, 0))
+        # One skirt per wood: the roof color never reaches the base.
+        if sheet in grass_by_wood:
+            assert grass.tobytes() == grass_by_wood[sheet].tobytes(), "skirt varies by roof"
+        else:
+            grass_by_wood[sheet] = grass
+    emit_cropped("house_grass_cottage", grass_by_wood["small_House"], (4, 53))
+    emit_cropped("house_grass_cottage_light", grass_by_wood["small_House_light"], (4, 53))
+
+    hut = vh_cell("small hut/small_huts.png", (0, 0, 64, 64))
+    hut_grass = grass_overlay(hut, vh_cell("small hut/small_huts_with_grass.png", (0, 0, 64, 64)))
+    check_door(hut, vh_cell("small hut/small_huts_with_doors.png", (0, 0, 64, 64)), hut_grass,
+               vh_cell("small hut/small_huts_with_doors_grass.png", (0, 0, 64, 64)), SMALL_DOOR)
+    emit_cropped("place_hut", hut, (4, 9))
+    emit_cropped("house_grass_hut", hut_grass, (7, 53))
+
+    BRICK = "Grey brick house/grey_brick_houses"
+    manor = vh_cell(f"{BRICK}.png", (0, 0, 96, 80))
+    manor_grass = grass_overlay(manor, vh_cell(f"{BRICK}_with_grass.png", (0, 0, 96, 80)))
+    check_door(manor, vh_cell(f"{BRICK}_with_doors.png", (0, 0, 96, 80)), manor_grass,
+               vh_cell(f"{BRICK}_with_doors_grass.png", (0, 0, 96, 80)), (38, 54))
+    emit_cropped("place_manor", manor, (5, 5))
+    emit_cropped("house_grass_manor", manor_grass, (8, 70))
+
+    # Shadows: the sheets are bottom-aligned to the house cell; the game
+    # drops them 3px lower so a soft strip shows below the walls.
+    emit_cropped("house_shadow_small", load(VH / "small house/small_House_shadow.png"), (5, 0))
+    emit_cropped("house_shadow_hut", load(VH / "small hut/small_hut_shadow.png"), (6, 1))
+    emit_cropped("house_shadow_manor", load(VH / "Grey brick house/brick_houses_shadow.png"), (9, 10))
+    # ---- end village houses (step 7e) ---------------------------------
+
     # Snowman with a top hat (winter pack).
     emit("place_snowman", normalize(load(WINTER_SPRITES).crop((128, 64, 144, 96)), 16, 32))
     # Swimming frames: 2 per direction (down/up/left/right rows), pulled

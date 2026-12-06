@@ -16,6 +16,7 @@
 #include "core/crop.h"
 #include "core/daylight.h"
 #include "core/growth_timer.h"
+#include "core/house_art.h"
 #include "core/interior.h"
 #include "core/mine_gen.h"
 #include "core/wall_autotile.h"
@@ -381,16 +382,19 @@ void WorldScene::footprintOffsetForItem(core::ItemId item, float* offX, float* o
             *offX = -32.0f;
             *offY = -96.0f;
             break;
+        // Village houses (step 7e): the door-less bodies are cropped to
+        // their opaque box; these put them where the placed house draws.
         case core::kItemCottage:
+            *offX = -40.0f;
+            *offY = -92.0f;
+            break;
         case core::kItemHut:
-            *offX = -48.0f;
-            *offY = -96.0f;
+            *offX = -40.0f;
+            *offY = -74.0f;
             break;
         case core::kItemManor:
-            // 96x80 source at 2x = 192x160 on screen, bottom-centered on
-            // the anchor tile.
-            *offX = -80.0f;
-            *offY = -128.0f;
+            *offX = -68.0f;
+            *offY = -112.0f;
             break;
         case core::kItemSnowman:
             *offX = 0.0f;
@@ -1953,16 +1957,74 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                     }
                     break;
                 }
+                // ---- Village houses (step 7e) ----------------------------
+                // Drawn from parts (see prep_assets "Village houses"): a
+                // ground shadow, the door-less body (decoTier = Cottage
+                // style), a grass skirt on grass, and the wooden door -
+                // animated for the house the player is walking up to.
+                // Offsets are source px within the pack's house cell (64px
+                // small house/hut, 96x80 brick), placed at 2x so the house
+                // stands where the old single-sprite version did.
                 case core::Placed::Cottage:
-                    items[count++] = {baseY, sx - 48.0f, sy - 96.0f, atlas_place_cottage_idx, 0.7f};
-                    break;
                 case core::Placed::Hut:
-                    items[count++] = {baseY, sx - 48.0f, sy - 96.0f, atlas_place_hut_idx, 0.7f};
+                case core::Placed::Manor: {
+                    static const int kCottage[core::kCottageStyles] = {
+                        atlas_place_cottage_idx, atlas_place_cottage_v1_idx,
+                        atlas_place_cottage_v2_idx, atlas_place_cottage_v3_idx};
+                    static const int kDoor[core::kDoorFrames] = {
+                        atlas_house_door_0_idx, atlas_house_door_1_idx, atlas_house_door_2_idx,
+                        atlas_house_door_3_idx, atlas_house_door_4_idx, atlas_house_door_5_idx,
+                        atlas_house_door_6_idx, atlas_house_door_7_idx};
+                    struct Part {
+                        int sprite;
+                        float ox, oy;
+                    };
+                    bool manor = tile.placed == core::Placed::Manor;
+                    float cx = sx + (manor ? -78.0f : -48.0f); // cell origin
+                    float cy = sy + (manor ? -122.0f : -92.0f);
+                    int style = core::houseStyle(tile.placed, tile.decoTier);
+                    Part body, grass, shadow, door;
+                    if (tile.placed == core::Placed::Cottage) {
+                        body = {kCottage[style], 4, 0};
+                        grass = {style ? atlas_house_grass_cottage_light_idx
+                                       : atlas_house_grass_cottage_idx,
+                                 4, 53};
+                        shadow = {atlas_house_shadow_small_idx, 5, 51};
+                        door = {0, 30, 39};
+                    } else if (tile.placed == core::Placed::Hut) {
+                        body = {atlas_place_hut_idx, 4, 9};
+                        grass = {atlas_house_grass_hut_idx, 7, 53};
+                        shadow = {atlas_house_shadow_hut_idx, 6, 52};
+                        door = {0, 30, 39};
+                    } else {
+                        body = {atlas_place_manor_idx, 5, 5};
+                        grass = {atlas_house_grass_manor_idx, 8, 70};
+                        shadow = {atlas_house_shadow_manor_idx, 9, 61};
+                        door = {0, 38, 54};
+                    }
+                    int frame = 0;
+                    if (houseDoor_.valid && houseDoor_.tx == tx && houseDoor_.ty == ty) {
+                        frame = core::doorFrame(houseDoor_.anim);
+                    }
+                    door.sprite = kDoor[frame];
+                    items[count++] = {baseY, cx + body.ox * 2.0f, cy + body.oy * 2.0f, body.sprite,
+                                      0.7f};
+                    if (count < kQueueMax - 3) {
+                        // The shadow sorts just ahead of the house's row so
+                        // whatever stands on or south of it draws over it.
+                        items[count++] = {baseY - 0.5f, cx + shadow.ox * 2.0f,
+                                          cy + shadow.oy * 2.0f, shadow.sprite, 0.7f};
+                        if (core::houseGrassSkirt(tile.terrain,
+                                                  core::biomeAt(state_->worldSeed, tx, ty))) {
+                            items[count++] = {baseY + 0.002f, cx + grass.ox * 2.0f,
+                                              cy + grass.oy * 2.0f, grass.sprite, 0.7f};
+                        }
+                        items[count++] = {baseY + 0.004f, cx + door.ox * 2.0f, cy + door.oy * 2.0f,
+                                          door.sprite, 0.7f};
+                    }
                     break;
-                case core::Placed::Manor:
-                    // 96x80 source at 2x = 192x160, bottom-centered.
-                    items[count++] = {baseY, sx - 80.0f, sy - 128.0f, atlas_place_manor_idx, 0.7f};
-                    break;
+                }
+                // ---- end village houses (step 7e) ------------------------
                 case core::Placed::Snowman:
                     items[count++] = {baseY, sx, sy - 32.0f, atlas_place_snowman_idx, 0.6f};
                     break;

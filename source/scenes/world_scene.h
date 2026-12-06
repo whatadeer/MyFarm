@@ -265,6 +265,17 @@ private:
     bool trunkFallPlaying(int32_t tx, int32_t ty) const;
     std::vector<TreePoof> poofs_;
 
+    // Village-house front door (step 7e): the one door near the player
+    // swings open as they approach and shut as they leave. Only the
+    // nearest house animates; every other house draws its door shut.
+    struct HouseDoor {
+        bool valid = false;
+        int32_t tx = 0, ty = 0; // the house's anchor tile
+        core::DoorAnim anim;
+    };
+    HouseDoor houseDoor_;
+    void updateHouseDoor(float dt);
+
     // Clone work state (transient - rebuilt from scans after load).
     struct CloneWork {
         float cd = 0.0f;     // seconds until the next action
