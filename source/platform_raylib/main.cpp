@@ -31,7 +31,42 @@ struct App {
     scenes::TitleScene titleScene{&gameState, &worldScene, &sceneManager};
     bool wasTouching = false;
     float accumulator = 0.0f;
+    platform::InputState pending; // presses not yet seen by an update step
 };
+
+// ORs this frame's one-shot presses (and the tap that goes with a touch
+// edge) into `pending`.
+void mergePresses(platform::InputState* pending, const platform::InputState& in) {
+    pending->upPressed |= in.upPressed;
+    pending->downPressed |= in.downPressed;
+    pending->actionPressed |= in.actionPressed;
+    pending->confirmPressed |= in.confirmPressed;
+    pending->cancelPressed |= in.cancelPressed;
+    pending->menuPressed |= in.menuPressed;
+    pending->lPressed |= in.lPressed;
+    pending->rPressed |= in.rPressed;
+    pending->xPressed |= in.xPressed;
+    pending->yPressed |= in.yPressed;
+    pending->selectPressed |= in.selectPressed;
+    if (in.touchTapped) {
+        pending->touchTapped = true;
+        pending->touchX = in.touchX;
+        pending->touchY = in.touchY;
+    }
+}
+
+// The held state (movement, touch position) from `held`, presses from `presses`.
+platform::InputState withPresses(const platform::InputState& held, const platform::InputState& presses) {
+    platform::InputState out = presses;
+    out.move = held.move;
+    out.moveMag = held.moveMag;
+    out.touching = held.touching || presses.touchTapped;
+    if (!presses.touchTapped) {
+        out.touchX = held.touchX;
+        out.touchY = held.touchY;
+    }
+    return out;
+}
 
 App* gApp = nullptr;
 
@@ -44,24 +79,19 @@ void frame(void*) {
     if (w > 0 && h > 0 && (w != GetScreenWidth() || h != GetScreenHeight())) SetWindowSize(w, h);
 #endif
     platform::InputState input = platform::pollInput(&app.wasTouching);
+    // A frame can run zero fixed steps (frame time a hair under 1/60s), so
+    // one-shot presses wait in `pending` until a step actually consumes them.
+    mergePresses(&app.pending, input);
+    input = withPresses(input, app.pending);
 
     app.accumulator += GetFrameTime();
     if (app.accumulator > kStep * 4) app.accumulator = kStep * 4; // tab was asleep
-    bool first = true;
     while (app.accumulator >= kStep) {
         app.sceneManager.update(kStep, input);
         app.accumulator -= kStep;
-        if (first) {
-            // Presses are one-shot: only the first catch-up step sees them.
-            first = false;
-            platform::InputState held;
-            held.move = input.move;
-            held.moveMag = input.moveMag;
-            held.touching = input.touching;
-            held.touchX = input.touchX;
-            held.touchY = input.touchY;
-            input = held;
-        }
+        // Presses are one-shot: only the first catch-up step sees them.
+        app.pending = platform::InputState{};
+        input = withPresses(input, app.pending);
     }
     platform::updateMusic();
 

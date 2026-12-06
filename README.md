@@ -87,6 +87,63 @@ as Actions artifacts.
 - **Homebrew Launcher / Citra**: copy `myfarm.3dsx` to `/3ds/` on your SD
   card, or open it directly in [Citra](https://citra-emu.org/).
 
+## 2b. Web, iPhone, and desktop (raylib build)
+
+The same game also builds for the browser as WebAssembly, so it plays on an
+iPhone in Safari and can be added to the home screen as an app. It's the same
+code: `source/core` and `source/scenes` are shared, and only the platform
+layer differs (`source/platform` = 3DS/citro2d, `source/platform_raylib` =
+[raylib](https://www.raylib.com/)). The 3DS `Makefile` never sees the raylib
+code; the raylib build is `CMakeLists.txt`.
+
+**Build and run (web)**. Needs Python + Pillow and Podman. Emscripten runs
+in the official `emscripten/emsdk` image:
+
+```powershell
+python tools/prep_assets.py   # once, if romfs/sfx doesn't exist yet (needs itch/)
+.\build-web.ps1 serve         # builds build-web/out/, serves http://localhost:8080
+```
+
+`build-web.ps1` runs `tools/web_assets.py` (it packs `gfx/` into a PNG atlas
+with the same sprite indices as tex3ds, and copies the sfx, the Sprout Lands
+pixel font and the home-screen icons), then builds with CMake. Any static
+web host works for `build-web/out/`: an iPhone needs HTTPS (GitHub Pages,
+Netlify, ...) to install it. Open the page in Safari, tap Share, then
+**Add to Home Screen**, and it launches full-screen like an app and works
+offline.
+
+**One screen instead of two**: the 3DS bottom screen (inventory, skills,
+chests, crafting) becomes a panel. On a phone held upright it sits under the
+world view, like a DS, with the touch controls below it. In landscape it docks
+to the right of the world, and **Tab** (or the BAG button) hides it. There's
+no stereoscopic 3D. Saves go to the browser's IndexedDB and autosave whenever
+you leave the page.
+
+| Input | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Move | WASD / arrows (hold Shift to sprint) | left stick (rim sprints) / d-pad | virtual stick (rim sprints) |
+| A / B | Z, J, Space / X, K | south / east | A / B buttons |
+| X / Y | C, U / V, I | north / west | X / Y buttons |
+| L / R | Q / E | bumpers | L / R |
+| START / SELECT | Enter, Esc / F2 | start / back | START / SELECT |
+| Bottom-screen taps | click the panel | - | tap the panel |
+
+**Desktop (Windows/macOS/Linux)**: the same CMake project builds a native
+window for fast iteration, given a C++ compiler and CMake:
+
+```
+python tools/web_assets.py build-web/gen
+cmake -S . -B build-desktop -DMYFARM_GEN_DIR=build-web/gen
+cmake --build build-desktop
+```
+
+**Native iOS (later)**: raylib supports iOS, so a native App Store/TestFlight
+build is the same `source/` plus an Xcode project that compiles
+`source/platform_raylib` against raylib's iOS target. Saves would go in the
+app's Documents folder instead of IndexedDB (`saveDir()` in
+`source/platform_raylib/save_io.cpp`). The PWA above covers the iPhone until
+then.
+
 ## 3. Controls
 
 | Input | Action |
