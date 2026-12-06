@@ -12,6 +12,7 @@
 #include "platform/input.h"
 
 #include <cmath>
+#include <cstring>
 #include <initializer_list>
 #include <vector>
 
@@ -37,9 +38,22 @@ bool anyKeyDown(std::initializer_list<int> keys) {
         if (IsKeyDown(k)) return true;
     return false;
 }
+// Keys pressed since last frame, from raylib's press queue - unlike
+// IsKeyPressed this still sees a key that went down AND up between two
+// frames (a quick tap on a slow device).
+bool gQueuedKey[512] = {};
+
+void drainKeyQueue() {
+    std::memset(gQueuedKey, 0, sizeof(gQueuedKey));
+    for (int k = GetKeyPressed(); k != 0; k = GetKeyPressed())
+        if (k > 0 && k < 512) gQueuedKey[k] = true;
+}
+
+bool keyPressed(int k) { return IsKeyPressed(k) || (k > 0 && k < 512 && gQueuedKey[k]); }
+
 bool anyKeyPressed(std::initializer_list<int> keys) {
     for (int k : keys)
-        if (IsKeyPressed(k)) return true;
+        if (keyPressed(k)) return true;
     return false;
 }
 
@@ -72,6 +86,7 @@ InputState pollInput(bool* wasTouching) {
     rl::Layout layout = rl::computeLayout(GetScreenWidth(), GetScreenHeight());
 
     // --- Keyboard -------------------------------------------------------
+    drainKeyQueue();
     bool up = anyKeyDown({KEY_W, KEY_UP}), down = anyKeyDown({KEY_S, KEY_DOWN});
     bool left = anyKeyDown({KEY_A, KEY_LEFT}), right = anyKeyDown({KEY_D, KEY_RIGHT});
     if (up) s.move = MoveDir::Up;
@@ -86,10 +101,10 @@ InputState pollInput(bool* wasTouching) {
     s.cancelPressed = anyKeyPressed({KEY_X, KEY_K});
     s.xPressed = anyKeyPressed({KEY_C, KEY_U});
     s.yPressed = anyKeyPressed({KEY_V, KEY_I});
-    s.lPressed = IsKeyPressed(KEY_Q);
-    s.rPressed = IsKeyPressed(KEY_E);
+    s.lPressed = keyPressed(KEY_Q);
+    s.rPressed = keyPressed(KEY_E);
     s.menuPressed = anyKeyPressed({KEY_ENTER, KEY_ESCAPE});
-    s.selectPressed = IsKeyPressed(KEY_F2);
+    s.selectPressed = keyPressed(KEY_F2);
     bool tabKey = IsKeyDown(KEY_TAB);
     if (tabKey && !gPrevTabKey) rl::gPanelOpen = !rl::gPanelOpen;
     gPrevTabKey = tabKey;
