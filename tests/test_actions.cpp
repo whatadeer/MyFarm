@@ -355,6 +355,16 @@ static void test_halloween_pieces() {
     CHECK_STREQ(labelA(f), "Bake pie");
     f.selected = core::kItemWheat;
     CHECK(core::resolveActionA(f) != ActionA::BakePie);
+    // Winter treats at the same fire: Wheat bakes gingerbread, Milk
+    // brews cocoa; a seed does neither.
+    CHECK(core::resolveActionA(f) == ActionA::BakeGingerbread);
+    CHECK_STREQ(labelA(f), "Bake gingerbread");
+    f.selected = core::kItemMilk;
+    CHECK(core::resolveActionA(f) == ActionA::BrewCocoa);
+    CHECK_STREQ(labelA(f), "Brew cocoa");
+    f.selected = core::kItemWheatSeed;
+    CHECK(core::resolveActionA(f) != ActionA::BakeGingerbread);
+    CHECK(core::resolveActionA(f) != ActionA::BrewCocoa);
     // Candles and gravestones restyle with A; jack-o'-lanterns don't.
     ActionCtxA d;
     d.tile.placed = Placed::Candle;

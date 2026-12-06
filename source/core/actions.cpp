@@ -71,6 +71,8 @@ ActionA resolveActionA(const ActionCtxA& c) {
         case Placed::Mailbox: return ActionA::CheckMail;
         case Placed::Campfire:
             if (c.selected == kItemPumpkin) return ActionA::BakePie;
+            if (c.selected == kItemWheat) return ActionA::BakeGingerbread;
+            if (c.selected == kItemMilk) return ActionA::BrewCocoa;
             break;
         case Placed::Trough: return ActionA::ToggleTrough;
         default: break;
@@ -216,6 +218,8 @@ void actionLabelA(ActionA a, const ActionCtxA& c, char* out, size_t n) {
         case ActionA::ClearBushStump:
         case ActionA::GrubStump: snprintf(out, n, "Clear stump"); break;
         case ActionA::BakePie: snprintf(out, n, "Bake pie"); break;
+        case ActionA::BakeGingerbread: snprintf(out, n, "Bake gingerbread"); break;
+        case ActionA::BrewCocoa: snprintf(out, n, "Brew cocoa"); break;
         case ActionA::ForageNest:
             if (nodeReady(t, c.now)) snprintf(out, n, "Gather silk");
             break;

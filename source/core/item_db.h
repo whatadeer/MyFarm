@@ -167,6 +167,12 @@ enum ItemIdValue : ItemId {
     kItemGravestone,
     kItemCandy,
     kItemPumpkinPie,
+    // Leftover art - Snowlands winter treats (appended, save-safe): Candy
+    // Canes foraged from snowy bushes, Gingerbread and Hot Cocoa made at
+    // a Campfire.
+    kItemCandyCane,
+    kItemGingerbread,
+    kItemCocoa,
     kItemCount,
 };
 

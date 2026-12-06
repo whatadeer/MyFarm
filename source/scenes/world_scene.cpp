@@ -882,6 +882,12 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
                     kPools[tier][nextRand() % static_cast<uint32_t>(core::kSeedPoolSizes[tier])];
                 state_->inventory.add(seed, 1);
                 snprintf(extra, sizeof(extra), " +1 %s", core::kItemTable[seed].name);
+            } else if (biome == static_cast<int>(core::Biome::Snow) &&
+                       rollPct(core::kCandyCaneSnowBushPct)) {
+                // Leftover art: snowy bushes hide Candy Canes (Snowlands
+                // only, so nowhere else's RNG stream changes).
+                state_->inventory.add(core::kItemCandyCane, 1);
+                snprintf(extra, sizeof(extra), " +1 Candy Cane");
             }
             platform::playSfx(platform::Sfx::Harvest);
             break;
@@ -1706,6 +1712,37 @@ void WorldScene::doContextualAction() {
             state_->inventory.add(core::kItemPumpkinPie, 1);
             awardXp(core::Skill::Farming, core::kXpBakePie);
             setStatus("Baked a Pumpkin Pie!");
+            platform::playSfx(platform::Sfx::Harvest);
+            actionTimer_ = 20;
+            return;
+        // Leftover art: winter treats at the Campfire.
+        case core::ActionA::BakeGingerbread:
+            if (state_->inventory.countOf(core::kItemWheat) < core::kGingerbreadWheat ||
+                state_->inventory.countOf(core::kItemHoney) < core::kGingerbreadHoney) {
+                setStatus("Gingerbread needs %d Wheat + %d Honey", core::kGingerbreadWheat,
+                          core::kGingerbreadHoney);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemWheat, core::kGingerbreadWheat);
+            state_->inventory.remove(core::kItemHoney, core::kGingerbreadHoney);
+            state_->inventory.add(core::kItemGingerbread, 1);
+            awardXp(core::Skill::Farming, core::kXpWinterTreat);
+            setStatus("Baked Gingerbread!");
+            platform::playSfx(platform::Sfx::Harvest);
+            actionTimer_ = 20;
+            return;
+        case core::ActionA::BrewCocoa:
+            if (state_->inventory.countOf(core::kItemHoney) < core::kCocoaHoney) {
+                setStatus("Cocoa needs %d Honey too", core::kCocoaHoney);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemMilk, 1);
+            state_->inventory.remove(core::kItemHoney, core::kCocoaHoney);
+            state_->inventory.add(core::kItemCocoa, 1);
+            awardXp(core::Skill::Farming, core::kXpWinterTreat);
+            setStatus("Brewed Hot Cocoa!");
             platform::playSfx(platform::Sfx::Harvest);
             actionTimer_ = 20;
             return;

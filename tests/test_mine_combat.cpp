@@ -65,6 +65,11 @@ static void test_heal_table() {
     CHECK(core::healValueOf(core::kItemBerries) == 1);
     CHECK(core::healValueOf(core::kItemHoney) == 3);
     CHECK(core::healValueOf(core::kItemPotion) == 4);
+    // Leftover-art winter treats heal per balance.h.
+    CHECK(core::healValueOf(core::kItemCandyCane) == core::kHealCandyCane);
+    CHECK(core::healValueOf(core::kItemGingerbread) == core::kHealGingerbread);
+    CHECK(core::healValueOf(core::kItemCocoa) == core::kHealCocoa);
+    CHECK(core::kHealCandyCane > 0 && core::kHealGingerbread > 0 && core::kHealCocoa > 0);
     CHECK(core::healValueOf(core::kItemTurtle) == 4);
     CHECK(core::healValueOf(core::kItemFishSmall) == 2);
     CHECK(core::healValueOf(core::kItemCandy) == 1);

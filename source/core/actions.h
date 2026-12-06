@@ -46,6 +46,8 @@ enum class ActionA : uint8_t {
     BuildWorkbench, PlantSapling,
     // 8-10. Seeds, legacy placeables, minecarts.
     PlantSeed, PlaceItem, RideRail,
+    // Leftover art: Campfire winter treats (appended).
+    BakeGingerbread, BrewCocoa,
 };
 
 // Snapshot of everything the A-priority chain needs. Plain data only -

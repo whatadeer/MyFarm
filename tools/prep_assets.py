@@ -164,6 +164,9 @@ PRESENTS = [WINTER / "present red.png", WINTER / "present red 2.png",
             WINTER / "present red 3.png", WINTER / "present green.png",
             WINTER / "present green 2.png"]
 SNOWFLAKES = WINTER / "snomwflakes.png"
+# Leftover art: Snowlands ground variety and the winter treats.
+SNOW2 = WINTER / "snow tiles 2.png"
+WINTER_ITEMS = WINTER / "winter items.png"
 # UI premium icons: skill stars and animal-mood faces.
 STARS = ITCH / "Sprout Lands - UI Pack - Premium pack/UI Sprites/Icons/special icons/stars.png"
 HAPPY = ITCH / "Sprout Lands - UI Pack - Premium pack/UI Sprites/Icons/special icons/Small Happines-Sadness icons.png"
@@ -1707,6 +1710,29 @@ def main():
     # the variant on a placed present.
     for i, pf in enumerate(PRESENTS):
         emit(f"place_present_{i}", load(pf).crop((0, 0, 16, 16)))
+
+    # --- Leftover art: Snowlands ground variety + winter treats ----------
+    # "snow tiles 2" flats (16px cells): grass tufts, frosted sprigs,
+    # white blooms, red berries, pink roses, leaf clumps. Their snow is a
+    # greener white than snow tiles 1, so the base color is remapped onto
+    # tile_snow_0's to keep the ground seamless. Mixed in by visHash.
+    snow2 = load(SNOW2)
+    snow0 = generated["tile_snow_0"].convert("RGBA")
+    snow_base = max(snow0.getcolors(256))[1]
+    for i, (c, r) in enumerate([(1, 15), (4, 14), (9, 15), (9, 19), (8, 21), (0, 21)]):
+        cell = snow2.crop((c * 16, r * 16, c * 16 + 16, r * 16 + 16)).convert("RGBA")
+        src_base = max(cell.getcolors(256))[1]
+        px = cell.load()
+        for y in range(16):
+            for x in range(16):
+                if px[x, y] == src_base:
+                    px[x, y] = snow_base
+        emit(f"tile_snow_{5 + i}", cell)
+    # Winter treat icons: candy cane, gingerbread man, hot cocoa mug.
+    witems = load(WINTER_ITEMS)
+    emit("item_candycane", witems.crop((0, 48, 16, 64)))
+    emit("item_gingerbread", witems.crop((16, 0, 32, 16)))
+    emit("item_cocoa", witems.crop((16, 48, 32, 64)))
 
     # Deep-mine props (dungeon_probs sheet): crate, sack, tall pot -
     # hash-scattered flavor on mine floors.

@@ -281,6 +281,9 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemGravestone: return atlas_grave_0_idx;
         case core::kItemCandy: return atlas_treat_candy_idx;
         case core::kItemPumpkinPie: return atlas_treat_pie_idx;
+        case core::kItemCandyCane: return atlas_item_candycane_idx;
+        case core::kItemGingerbread: return atlas_item_gingerbread_idx;
+        case core::kItemCocoa: return atlas_item_cocoa_idx;
         default: return atlas_tile_grass_0_idx;
     }
 }
@@ -965,8 +968,13 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     static const int kWaterFrames[4] = {atlas_tile_water_0_idx, atlas_tile_water_1_idx,
                                         atlas_tile_water_2_idx, atlas_tile_water_3_idx};
 
-    static const int kSnowVariants[4] = {atlas_tile_snow_1_idx, atlas_tile_snow_2_idx,
-                                         atlas_tile_snow_3_idx, atlas_tile_snow_4_idx};
+    // Snow flats: the original four, then the leftover-art set from
+    // "snow tiles 2" (tufts, frosted sprigs, blooms, berries, leaves).
+    static const int kSnowVariants[10] = {
+        atlas_tile_snow_1_idx, atlas_tile_snow_2_idx, atlas_tile_snow_3_idx,
+        atlas_tile_snow_4_idx, atlas_tile_snow_5_idx, atlas_tile_snow_6_idx,
+        atlas_tile_snow_7_idx, atlas_tile_snow_8_idx, atlas_tile_snow_9_idx,
+        atlas_tile_snow_10_idx};
     static const int kIceVariants[4] = {atlas_tile_ice_0_idx, atlas_tile_ice_1_idx,
                                         atlas_tile_ice_2_idx, atlas_tile_ice_3_idx};
 
@@ -1117,7 +1125,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 return atlas_tile_hole_idx;
             };
             uint32_t h = visHash(tx, ty) % 100;
-            int flatBiome = snowHere ? (h < 72 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 72) % 4])
+            int flatBiome = snowHere ? (h < 74 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 74) % 10])
                             : fallHere ? (h < 64 ? atlas_tile_fall_0_idx : kFallVariants[(h - 64) % 8])
                                      : (h < 72 ? atlas_tile_grass_0_idx : kGrassVariants[(h - 72) % 6]);
 
