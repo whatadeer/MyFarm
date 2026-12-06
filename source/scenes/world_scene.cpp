@@ -2461,6 +2461,24 @@ void WorldScene::devEnterMine(int floor) {
     generateMineFloor();
 }
 
+void WorldScene::devMineTeleport(int x, int y) {
+    minePos_.x = static_cast<float>(x) + 0.5f;
+    minePos_.y = static_cast<float>(y) + 0.5f;
+}
+
+bool WorldScene::devMineFind(int kind, int* x, int* y) const {
+    for (int ty = 0; ty < kMineH; ty++) {
+        for (int tx = 0; tx < kMineW; tx++) {
+            if (mine_[ty][tx] == kind) {
+                *x = tx;
+                *y = ty;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void WorldScene::enterMine() {
     // The overworld position stays parked beside the shaft, so saving or
     // exiting from any depth is always safe.

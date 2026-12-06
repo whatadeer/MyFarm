@@ -105,6 +105,31 @@ static void test_tall_props() {
     CHECK(!core::minePropIsTall(MineProp::None));
 }
 
+static void test_wall_decor_rules() {
+    int brickGate = 0, carving = 0, rockGate = 0, rockCarving = 0, cells = 0;
+    for (int f = 1; f <= 200; f++) {
+        for (int y = 0; y < core::kMineH; y++) {
+            for (int x = 0; x < core::kMineW; x++) {
+                cells++;
+                core::MineWallDecor b = core::mineWallDecorAt(f, x, y, true);
+                core::MineWallDecor r = core::mineWallDecorAt(f, x, y, false);
+                CHECK(b == core::mineWallDecorAt(f, x, y, true));
+                brickGate += b == core::MineWallDecor::Gate;
+                carving += b == core::MineWallDecor::Carving;
+                rockGate += r == core::MineWallDecor::Gate;
+                rockCarving += r == core::MineWallDecor::Carving;
+            }
+        }
+    }
+    // Carvings are brick-only; rates land near their balance odds.
+    CHECK(rockCarving == 0);
+    double want = static_cast<double>(cells) / core::kMineBrickDecorOneIn;
+    CHECK(brickGate > want * 0.8 && brickGate < want * 1.2);
+    CHECK(carving > want * 0.8 && carving < want * 1.2);
+    double wantRock = static_cast<double>(cells) / core::kMineRockGateOneIn;
+    CHECK(rockGate > wantRock * 0.8 && rockGate < wantRock * 1.2);
+}
+
 int main() {
     printf("test_mine_decor\n");
     RUN(test_hash_deterministic_and_salted);
@@ -113,6 +138,7 @@ int main() {
     RUN(test_deep_floors_favor_ore_crates);
     RUN(test_decor_leaves_floor_layout_untouched);
     RUN(test_tall_props);
+    RUN(test_wall_decor_rules);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

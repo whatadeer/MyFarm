@@ -41,4 +41,17 @@ bool minePropIsTall(MineProp p) {
            p == MineProp::JarPair;
 }
 
+MineWallDecor mineWallDecorAt(int floor, int x, int y, bool brick) {
+    uint32_t h = mineDecorHash(floor, x, y, brick ? 0x42524B57u /* "BRKW" */
+                                                  : 0x524F434Bu /* "ROCK" */);
+    if (brick) {
+        uint32_t r = h % static_cast<uint32_t>(kMineBrickDecorOneIn);
+        if (r == 0) return MineWallDecor::Gate;
+        if (r == 1) return MineWallDecor::Carving;
+        return MineWallDecor::None;
+    }
+    return h % static_cast<uint32_t>(kMineRockGateOneIn) == 0 ? MineWallDecor::Gate
+                                                              : MineWallDecor::None;
+}
+
 } // namespace core

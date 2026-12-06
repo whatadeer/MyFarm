@@ -345,6 +345,8 @@ constexpr int kGhostNightPct = 30; // harmless drifting ghosts, night only
 // pack's darker ground and lean toward ore crates.
 constexpr int kMineDeepFloor = 5;
 constexpr int kMinePropOneIn = 29; // open floor cell carries a prop
+constexpr int kMineBrickDecorOneIn = 12; // brick face: 1 gate + 1 carving per N
+constexpr int kMineRockGateOneIn = 40;  // boulder face: a sealed barred gate
 
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land

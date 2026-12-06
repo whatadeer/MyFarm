@@ -37,4 +37,10 @@ MineProp mineFloorPropAt(int floor, int x, int y);
 // wall, where their art would dangle over the wall band.
 bool minePropIsTall(MineProp p);
 
+// Wall-face decor (dungeon_walls_decor_gates sheet), asked for plain
+// south-facing wall faces only. Brick walls get barred gates and carved
+// keystones; natural rock gets the odd barred gate (an old sealed drift).
+enum class MineWallDecor : uint8_t { None = 0, Gate, Carving };
+MineWallDecor mineWallDecorAt(int floor, int x, int y, bool brick);
+
 } // namespace core

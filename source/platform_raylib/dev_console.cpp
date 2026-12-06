@@ -118,6 +118,16 @@ extern "C" const char* myfarm_dev(const char* cmd) {
     } else if (std::sscanf(cmd, "mine %d", &n) == 1 && scenes::WorldScene::devInstance()) {
         scenes::WorldScene::devInstance()->devEnterMine(n);
         std::snprintf(buf, sizeof(buf), "mine floor %d", n);
+    } else if (std::sscanf(cmd, "mtp %d %d", &n, &v) == 2 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devMineTeleport(n, v);
+        std::snprintf(buf, sizeof(buf), "mine cell %d,%d", n, v);
+    } else if (std::sscanf(cmd, "mfind %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        int fx = 0, fy = 0;
+        if (scenes::WorldScene::devInstance()->devMineFind(n, &fx, &fy)) {
+            std::snprintf(buf, sizeof(buf), "%d %d", fx, fy);
+        } else {
+            std::snprintf(buf, sizeof(buf), "none");
+        }
     } else if (std::strncmp(cmd, "yard", 4) == 0) {
         // Jump to the nearest graveyard's walkway (Fall biome).
         int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));

@@ -154,6 +154,8 @@ D_SLIME = DUNGEON / "enemies/small_green_slime_animations.png"
 # D_GROUND) and the crate/sack/pot props sheet.
 D_GROUND_DARK = DUNGEON / "tiles/ground_dirt_orange_dark.png"
 D_PROBS = DUNGEON / "tiles/dungeon_probs.png"
+# Leftover art: stone arches, keystones and a portcullis (wall decor/gates).
+D_WALL_DECOR = DUNGEON / "tiles/dungeon_walls_decor_gates.png"
 # Winter: animated presents (frame 0 of each color strip) + snowflake
 # particles for Snowlands snowfall.
 PRESENTS = [WINTER / "present red.png", WINTER / "present red 2.png",
@@ -1361,6 +1363,27 @@ def main():
                           "decal_spark": (4, 1), "decal_spark2": (6, 1),
                           "decal_pebbles": (1, 1)}.items():
         emit(nm2, dwalls.crop((cx * 16, cy * 16, cx * 16 + 16, cy * 16 + 16)))
+    # --- Leftover art: wall decor & gates (dungeon_walls_decor_gates) -----
+    # Composited onto the plain wall faces (at_bwall_4 / at_dwall_4, emitted
+    # by the wall kit above): a barred gate under the sheet's keystone arch,
+    # on brick and on boulder faces, plus the carved keystone block as a
+    # brick-face ornament. Picked by core::mineWallDecorAt (pure hash).
+    wdecor = load(D_WALL_DECOR)
+
+    def wall_gate(base):
+        t = base.copy()
+        ImageDraw.Draw(t).rectangle([2, 5, 13, 15], fill=(44, 34, 52, 255))
+        t.alpha_composite(wdecor.crop((80, 96, 96, 108)), (0, 5))  # bars
+        t.alpha_composite(wdecor.crop((48, 96, 64, 104)), (0, 0))  # keystone arch
+        return t
+
+    bwall_face = generated["at_bwall_4"]
+    dwall_face = generated["at_dwall_4"]
+    emit("bface_gate", wall_gate(bwall_face))
+    emit("dface_gate", wall_gate(dwall_face))
+    carved = bwall_face.copy()
+    carved.alpha_composite(wdecor.crop((48, 41, 64, 57)))
+    emit("bface_carved", carved)
     # Brick corner tiles (whole 16x16 cells, brick knob group's central
     # junction, cols 5-6 / rows 3-4) - same treatment as dcorner_* above.
     emit("bcorner_nw", dwalls.crop((6 * 16, 4 * 16, 7 * 16, 5 * 16)))

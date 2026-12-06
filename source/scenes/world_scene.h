@@ -37,6 +37,10 @@ public:
     static WorldScene* devInstance() { return sDev_; }
     void devSpawnWild(uint8_t kind, uint8_t variant);
     void devEnterMine(int floor);
+    // Mine playtest: stand on cell (x, y) of the current floor; find the
+    // first cell of kind k (writes x/y, false if none).
+    void devMineTeleport(int x, int y);
+    bool devMineFind(int kind, int* x, int* y) const;
 
 private:
     static WorldScene* sDev_;

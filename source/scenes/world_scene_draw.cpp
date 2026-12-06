@@ -595,7 +595,15 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                 // occasional variant so long runs don't read as a flat tile
                 // grid: sprout/pocked boulders, window/moss/crack bricks.
                 if (role == Role::W4 && !cell.isCap && !cell.isCorner) {
-                    if (brick) {
+                    // Leftover art: barred gates and carved keystones
+                    // (core::mineWallDecorAt, pure hash) win over the
+                    // older face variants below.
+                    core::MineWallDecor wd = core::mineWallDecorAt(mineFloor_, tx, ty, brick);
+                    if (wd == core::MineWallDecor::Gate) {
+                        spr = brick ? atlas_bface_gate_idx : atlas_dface_gate_idx;
+                    } else if (wd == core::MineWallDecor::Carving) {
+                        spr = atlas_bface_carved_idx;
+                    } else if (brick) {
                         uint32_t fh = visHash(tx * 3 + 1, ty * 7 + mineFloor_) % 20;
                         if (fh == 0) spr = atlas_bface_window_idx;
                         else if (fh == 1) spr = atlas_bface_moss_idx;
