@@ -8,6 +8,7 @@
 //   skill NAME LVL    set a skill's level (by name, e.g. "Logging")
 //   time SECS         fast-forward the world clock (crops, regrowth, night)
 //   where             print the player's tile and the biome there
+//   yard              jump to the nearest graveyard (Fall biome)
 //   find DECO [TIER] [BIOME]  stand facing the nearest ready node of that
 //                     Decoration number (1 tree, 2 rock, ...), optionally
 //                     of one tier and/or biome number
@@ -108,13 +109,33 @@ extern "C" const char* myfarm_dev(const char* cmd) {
                 }
             }
         }
+    } else if (std::strncmp(cmd, "yard", 4) == 0) {
+        // Jump to the nearest graveyard's walkway (Fall biome).
+        int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
+        int32_t py = static_cast<int32_t>(std::floor(st->playerPos.y));
+        std::snprintf(buf, sizeof(buf), "no graveyard within 200 tiles");
+        bool done = false;
+        for (int r = 0; r <= 200 && !done; r++) {
+            for (int32_t ty = py - r; ty <= py + r && !done; ty++) {
+                for (int32_t tx = px - r; tx <= px + r && !done; tx++) {
+                    if (std::abs(tx - px) != r && std::abs(ty - py) != r) continue;
+                    if (core::graveyardAt(st->worldSeed, tx, ty) != core::kYardWalkLeft) continue;
+                    st->playerPos.x = static_cast<float>(tx + 4) + 0.5f;
+                    st->playerPos.y = static_cast<float>(ty) + 0.5f;
+                    std::snprintf(buf, sizeof(buf), "graveyard walk at %d,%d", tx, ty);
+                    done = true;
+                }
+            }
+        }
     } else if (std::strncmp(cmd, "where", 5) == 0) {
         int32_t tx = static_cast<int32_t>(std::floor(st->playerPos.x));
         int32_t ty = static_cast<int32_t>(std::floor(st->playerPos.y));
-        std::snprintf(buf, sizeof(buf), "tile %d,%d biome %d", tx, ty,
-                      static_cast<int>(core::biomeAt(st->worldSeed, tx, ty)));
+        static const char* kBiomeNames[core::kBiomeCount] = {"meadow", "birch", "cherry",
+                                                              "pine",   "snow",  "fall"};
+        int b = static_cast<int>(core::biomeAt(st->worldSeed, tx, ty));
+        std::snprintf(buf, sizeof(buf), "tile %d,%d biome %d (%s)", tx, ty, b, kBiomeNames[b]);
     } else {
-        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where");
+        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B]");
     }
     gReply = buf;
     return gReply.c_str();

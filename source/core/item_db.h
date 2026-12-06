@@ -157,6 +157,8 @@ enum ItemIdValue : ItemId {
     // Sunflower - the 14th crop (Sorry pack plants v2; tall like corn).
     kItemSunflowerSeed,
     kItemSunflower,
+    // Fall biome: spider nests give Silk (appended, save-safe).
+    kItemSilk,
     kItemCount,
 };
 

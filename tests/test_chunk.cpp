@@ -106,6 +106,90 @@ static void test_biomes_deterministic_with_snow_up_north() {
     }
 }
 
+static void test_fall_biome_down_south() {
+    for (int32_t x = -300; x <= 300; x += 37) {
+        // The jagged fall line runs worldY 176..239: always Fall past it,
+        // never Fall above it (so the regions every older save explored
+        // near home keep their biomes).
+        CHECK(biomeAt(77, x, 240) == Biome::Fall);
+        CHECK(biomeAt(77, x, 900) == Biome::Fall);
+        CHECK(biomeAt(77, x, 175) != Biome::Fall);
+        CHECK(biomeAt(77, x, -100) != Biome::Fall);
+        // Rooms in the interior band never read as Fall.
+        CHECK(biomeAt(77, x, kInteriorBandY) != Biome::Fall);
+        // Flat ground: the hill art is green meadow grass.
+        CHECK(!elevAt(77, x, 300));
+    }
+}
+
+static void test_graveyards_only_in_fall_and_hold_graves() {
+    int graves = 0, yards = 0;
+    for (int32_t y = -170; y < 170; y += 3) {
+        for (int32_t x = -200; x < 200; x += 3) CHECK(graveyardAt(5, x, y) == kYardNone);
+    }
+    // Scan a Fall stretch: every grave slot generates a Grave prop, and
+    // walkways stay clear of decorations.
+    for (int32_t cy = 16; cy < 24; cy++) {
+        for (int32_t cx = -8; cx < 8; cx++) {
+            Chunk c = generateChunk(5, ChunkCoord{cx, cy});
+            for (int ly = 0; ly < kChunkSize; ly++) {
+                for (int lx = 0; lx < kChunkSize; lx++) {
+                    int32_t wx = cx * kChunkSize + lx, wy = cy * kChunkSize + ly;
+                    const Tile& t = c.at(lx, ly);
+                    int yard = graveyardAt(5, wx, wy);
+                    if (t.terrain == Terrain::Water) continue;
+                    if (yard == kYardGrave) {
+                        CHECK(t.decoration == Decoration::Grave);
+                        CHECK(t.decoTier < kGraveVariants);
+                        graves++;
+                    } else if (yard != kYardNone) {
+                        CHECK(t.decoration == Decoration::None);
+                        if (yard == kYardWalkLeft) yards++;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(yards > 0);
+    CHECK(graves >= yards * 8);
+}
+
+static void test_fall_woods_contents() {
+    // Fall chunks grow spider nests and pumpkins, never berry bushes or
+    // sunflowers, and their trees stop at the big tier (no fruit/giants).
+    int nests = 0, trees = 0, other = 0;
+    for (int32_t cy = 20; cy < 26; cy++) {
+        for (int32_t cx = -6; cx < 6; cx++) {
+            Chunk c = generateChunk(9, ChunkCoord{cx, cy});
+            for (int i = 0; i < kChunkSize * kChunkSize; i++) {
+                const Tile& t = c.tiles[i];
+                if (t.decoration == Decoration::SpiderNest) nests++;
+                if (t.decoration == Decoration::Tree) {
+                    trees++;
+                    CHECK(t.decoTier <= 1);
+                }
+                if (t.decoration == Decoration::Bush ||
+                    t.decoration == Decoration::WildSunflower) {
+                    other++;
+                }
+            }
+        }
+    }
+    CHECK(nests > 20);
+    CHECK(trees > 40);
+    CHECK(other == 0);
+    // ...and the meadow near home never grows a nest or a grave.
+    for (int32_t cy = -4; cy < 4; cy++) {
+        for (int32_t cx = -4; cx < 4; cx++) {
+            Chunk c = generateChunk(9, ChunkCoord{cx, cy});
+            for (int i = 0; i < kChunkSize * kChunkSize; i++) {
+                CHECK(c.tiles[i].decoration != Decoration::SpiderNest);
+                CHECK(c.tiles[i].decoration != Decoration::Grave);
+            }
+        }
+    }
+}
+
 static void test_world_to_chunk_and_local_positive() {
     ChunkCoord c = worldToChunk(20, 33);
     CHECK(c.cx == 1 && c.cy == 2);
@@ -132,6 +216,9 @@ int main() {
     RUN(test_density_is_sane);
     RUN(test_tiers_scale_with_distance_from_spawn);
     RUN(test_biomes_deterministic_with_snow_up_north);
+    RUN(test_fall_biome_down_south);
+    RUN(test_graveyards_only_in_fall_and_hold_graves);
+    RUN(test_fall_woods_contents);
     RUN(test_world_to_chunk_and_local_positive);
     RUN(test_world_to_chunk_and_local_negative);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);

@@ -37,15 +37,21 @@ constexpr NodeBalance kBushBalance = {
 // own discipline, split out in save v13.
 constexpr NodeBalance kMushroomBalance = {
     Skill::Mycology, {1, 15, 40}, {6, 26, 55}, {1, 2, 3}, {360, 540, 720}};
+// Spider nests (Fall biome): toolless Foraging nodes that give Silk. The
+// tier is the nest's size - a wisp of web, an egg sac, the big nest.
+constexpr NodeBalance kSpiderNestBalance = {
+    Skill::Foraging, {1, 12, 30}, {8, 22, 45}, {1, 2, 3}, {480, 720, 960}};
 
 // Each tree VARIATION is its own unlock: the biome ladder (meadow ->
 // birch -> cherry -> pine -> snow) climbs with distance from home, and
 // the big trees climb it again. Fruit trees top the Logging ladder.
 // Indexed by static_cast<int>(Biome); yield/respawn stay per-tier above.
-constexpr int kTreeReqByBiome[5] = {1, 8, 16, 24, 32};      // slim (tier 0)
-constexpr int kTreeXpByBiome[5] = {10, 18, 26, 36, 48};
-constexpr int kTreeBigReqByBiome[5] = {12, 22, 32, 42, 52}; // big (tier 1)
-constexpr int kTreeBigXpByBiome[5] = {30, 44, 58, 74, 92};
+// The Fall biome (index 5) is as far south as the Snowlands are north,
+// so its trees sit on the same rung as the snowy ones.
+constexpr int kTreeReqByBiome[6] = {1, 8, 16, 24, 32, 32};      // slim (tier 0)
+constexpr int kTreeXpByBiome[6] = {10, 18, 26, 36, 48, 48};
+constexpr int kTreeBigReqByBiome[6] = {12, 22, 32, 42, 52, 52}; // big (tier 1)
+constexpr int kTreeBigXpByBiome[6] = {30, 44, 58, 74, 92, 92};
 constexpr int kTreeFruitReq = 65; // fruit tree (tier 2), any biome
 constexpr int kTreeFruitXp = 120;
 // The ancient giant (tree tier 3): a 3x3-tile monster from the far

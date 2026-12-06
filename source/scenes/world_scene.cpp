@@ -1685,6 +1685,9 @@ void WorldScene::doContextualAction() {
         case core::ActionA::ForageMushroom:
             gatherAt(tile, tx, ty, core::Decoration::Mushroom, core::kMushroomBalance, now);
             return;
+        case core::ActionA::ForageNest:
+            gatherAt(tile, tx, ty, core::Decoration::SpiderNest, core::kSpiderNestBalance, now);
+            return;
         case core::ActionA::WildPatchGrowing:
             setStatus("Still growing...");
             return;

@@ -117,6 +117,7 @@ const ItemDef kItemTable[kItemCount] = {
     /* kItemClone          */ {"Clone Mirror", ItemCategory::Placeable, 1},
     /* kItemSunflowerSeed  */ {"Sunflower Seed", ItemCategory::Seed, 99},
     /* kItemSunflower      */ {"Sunflower", ItemCategory::Crop, 99},
+    /* kItemSilk           */ {"Silk", ItemCategory::Material, 99},
 };
 
 } // namespace core

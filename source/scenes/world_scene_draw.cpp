@@ -274,6 +274,7 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemClone: return atlas_player_down_0_idx;
         case core::kItemSunflowerSeed: return atlas_crop_sunflower_seed_idx;
         case core::kItemSunflower: return atlas_crop_sunflower_harvested_idx;
+        case core::kItemSilk: return atlas_item_silk_idx;
         default: return atlas_tile_grass_0_idx;
     }
 }
@@ -973,6 +974,24 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     static const int kAtTillN[16] = MYFARM_NOTCH_SET(at_till);
     static const int kAtHillN[16] = MYFARM_NOTCH_SET(at_hill);
     static const int kAtHedgeN[16] = MYFARM_NOTCH_SET(at_hedge);
+    // Fall biome (far south): its own grass blob, flats and decals.
+    static const int kAtFall[16] = {
+        atlas_at_fall_0_idx,  atlas_at_fall_1_idx,  atlas_at_fall_2_idx,  atlas_at_fall_3_idx,
+        atlas_at_fall_4_idx,  atlas_at_fall_5_idx,  atlas_at_fall_6_idx,  atlas_at_fall_7_idx,
+        atlas_at_fall_8_idx,  atlas_at_fall_9_idx,  atlas_at_fall_10_idx, atlas_at_fall_11_idx,
+        atlas_at_fall_12_idx, atlas_at_fall_13_idx, atlas_at_fall_14_idx, atlas_at_fall_15_idx};
+    static const int kAtFallN[16] = MYFARM_NOTCH_SET(at_fall);
+    static const int kFallVariants[8] = {atlas_tile_fall_1_idx, atlas_tile_fall_2_idx,
+                                         atlas_tile_fall_3_idx, atlas_tile_fall_4_idx,
+                                         atlas_tile_fall_5_idx, atlas_tile_fall_6_idx,
+                                         atlas_tile_fall_7_idx, atlas_tile_fall_8_idx};
+    static const int kFallLeaves[8] = {atlas_leaves_fall_0_idx, atlas_leaves_fall_1_idx,
+                                       atlas_leaves_fall_2_idx, atlas_leaves_fall_3_idx,
+                                       atlas_leaves_fall_4_idx, atlas_leaves_fall_5_idx,
+                                       atlas_leaves_fall_6_idx, atlas_leaves_fall_7_idx};
+    static const int kWebGround[9] = {atlas_web_0_idx, atlas_web_1_idx, atlas_web_2_idx,
+                                      atlas_web_3_idx, atlas_web_4_idx, atlas_web_5_idx,
+                                      atlas_web_6_idx, atlas_web_7_idx, atlas_web_8_idx};
 #undef MYFARM_NOTCH_SET
     // Hedge-maze walls (premium bush blob).
     static const int kAtHedge[16] = {
@@ -1002,7 +1021,9 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                   platform::rgba(16, 13, 18, 255));
                 continue;
             }
-            bool snowHere = core::biomeAt(state_->worldSeed, tx, ty) == core::Biome::Snow;
+            core::Biome hereBiome = core::biomeAt(state_->worldSeed, tx, ty);
+            bool snowHere = hereBiome == core::Biome::Snow;
+            bool fallHere = hereBiome == core::Biome::Fall;
 
             // Cardinal-neighbor mask for the blob sets above.
             auto maskOf = [&](auto&& pred) {
@@ -1044,6 +1065,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             };
             uint32_t h = visHash(tx, ty) % 100;
             int flatBiome = snowHere ? (h < 72 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 72) % 4])
+                            : fallHere ? (h < 64 ? atlas_tile_fall_0_idx : kFallVariants[(h - 64) % 8])
                                      : (h < 72 ? atlas_tile_grass_0_idx : kGrassVariants[(h - 72) % 6]);
 
             if (tile.tilled) {
@@ -1172,12 +1194,15 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         break;
                     }
                     default: {
-                        if (snowHere) {
-                            // Snow connects to snow-biome ground only, so
-                            // the biome boundary gets a real melt line.
+                        if (snowHere || fallHere) {
+                            // Snow (and autumn grass) connects to its own
+                            // biome's ground only, so the biome boundary
+                            // gets a real melt line / leaf-litter edge.
+                            const int* blob = snowHere ? kAtSnow : kAtFall;
+                            const int* blobN = snowHere ? kAtSnowN : kAtFallN;
                             auto snowy = [&](int32_t x, int32_t y) {
                                 return grassy(x, y) &&
-                                       core::biomeAt(state_->worldSeed, x, y) == core::Biome::Snow;
+                                       core::biomeAt(state_->worldSeed, x, y) == hereBiome;
                             };
                             int m = maskOf(snowy);
                             int nm = m == 15 ? notchOf(snowy) : 0;
@@ -1186,11 +1211,11 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                             } else {
                                 bool meadowNeighbor = maskOf([&](int32_t x, int32_t y) {
                                     return grassy(x, y) &&
-                                           core::biomeAt(state_->worldSeed, x, y) != core::Biome::Snow;
+                                           core::biomeAt(state_->worldSeed, x, y) != hereBiome;
                                 }) != 0;
                                 renderer.drawSprite(meadowNeighbor ? atlas_tile_grass_0_idx : edgeBase(),
                                                     sx, sy, 0.0f, eye, kSpriteScale);
-                                renderer.drawSprite(nm ? kAtSnowN[nm] : kAtSnow[m], sx, sy, 0.01f, eye,
+                                renderer.drawSprite(nm ? blobN[nm] : blob[m], sx, sy, 0.01f, eye,
                                                     kSpriteScale);
                             }
                         } else {
@@ -1234,6 +1259,40 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         renderer.drawSprite(atlas_dirt_nub_se_idx, sx, sy, 0.015f, eye, kSpriteScale);
                     if (!dS && !dW && dirtAt(tx - 1, ty + 1))
                         renderer.drawSprite(atlas_dirt_nub_sw_idx, sx, sy, 0.015f, eye, kSpriteScale);
+                }
+                // Fall-biome ground details on open turf: graveyard walks,
+                // webbed ground around a live spider nest (the 3x3 patch
+                // centered on it), and scattered leaf piles.
+                if (fallHere && tile.terrain == core::Terrain::Grass && !tile.tilled &&
+                    tile.placed == core::Placed::None) {
+                    int yard = core::graveyardAt(state_->worldSeed, tx, ty);
+                    int yardSpr = yard == core::kYardWalkLeft    ? atlas_yard_walk_l_idx
+                                  : yard == core::kYardWalk      ? atlas_yard_walk_m_idx
+                                  : yard == core::kYardWalkRight ? atlas_yard_walk_r_idx
+                                  : yard == core::kYardDirtPath  ? atlas_yard_dirt_v_idx
+                                                                 : -1;
+                    if (yardSpr >= 0) {
+                        renderer.drawSprite(yardSpr, sx, sy, 0.02f, eye, kSpriteScale);
+                    } else {
+                        // Neighboring nests' patches overlap: composite
+                        // every one that reaches this tile.
+                        bool webbed = false;
+                        for (int dy = -1; dy <= 1; dy++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                const core::Tile& nt = state_->world.tileAt(tx + dx, ty + dy);
+                                if (nt.decoration == core::Decoration::SpiderNest && !nt.depleted) {
+                                    renderer.drawSprite(kWebGround[(1 - dy) * 3 + (1 - dx)], sx, sy,
+                                                        0.02f, eye, kSpriteScale);
+                                    webbed = true;
+                                }
+                            }
+                        }
+                        if (webbed) {
+                        } else if (tile.decoration == core::Decoration::None && h >= 92) {
+                            renderer.drawSprite(kFallLeaves[(visHash(tx, ty) >> 8) % 8], sx, sy,
+                                                0.02f, eye, kSpriteScale);
+                        }
+                    }
                 }
             }
 
@@ -1383,6 +1442,14 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         static const int kStumpByBiome[5] = {atlas_prop_stump_idx, atlas_stump_birch_idx,
                                                              atlas_stump_cherry_idx, atlas_stump_pine_idx,
                                                              atlas_stump_pine_idx};
+                        // Fall biome trees: three autumn tones (slim and
+                        // big), with the odd bare dead tree among the big.
+                        static const int kFallSlim[3] = {atlas_tree_fall_0_idx, atlas_tree_fall_1_idx,
+                                                         atlas_tree_fall_2_idx};
+                        static const int kFallBig[3] = {atlas_tree_fall_big_0_idx,
+                                                        atlas_tree_fall_big_1_idx,
+                                                        atlas_tree_fall_big_2_idx};
+                        bool fallBiome = biome == core::Biome::Fall;
                         int b = static_cast<int>(biome);
                         bool snowBiome = biome == core::Biome::Snow;
                         int rawTier = tile.decoTier; // 3 = the ancient giant
@@ -1424,6 +1491,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                         items[count++] = {baseY, sx, sy, atlas_stump_v2_idx, 0.5f};
                                         break;
                                 }
+                            } else if (fallBiome) {
+                                items[count++] = {baseY, sx - 16.0f, sy, atlas_stump_fall_idx, 0.5f};
                             } else {
                                 items[count++] = {baseY, sx, sy, kStumpByBiome[b], 0.5f};
                             }
@@ -1432,6 +1501,19 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                             // tiles wide and tall, trunk rooted here.
                             items[count++] = {baseY, sx - 32.0f, sy - 64.0f, atlas_tree_ancient_idx,
                                               0.7f};
+                        } else if (fallBiome) {
+                            uint32_t v = visHash(tx, ty);
+                            if (tier == 0) {
+                                items[count++] = {baseY, sx - 16.0f, sy - 40.0f, kFallSlim[v % 3], 0.7f};
+                            } else if (v % 7 == 0) {
+                                items[count++] = {baseY, sx - 16.0f, sy - 64.0f,
+                                                  atlas_tree_fall_dead_0_idx, 0.7f};
+                            } else if (v % 7 == 1) {
+                                items[count++] = {baseY, sx - 32.0f, sy - 64.0f,
+                                                  atlas_tree_fall_dead_1_idx, 0.7f};
+                            } else {
+                                items[count++] = {baseY, sx - 32.0f, sy - 64.0f, kFallBig[v % 3], 0.7f};
+                            }
                         } else if (tier == 0) {
                             items[count++] = {baseY, sx, sy - 32.0f, kSlimByBiome[b], 0.7f};
                         } else if (snowBiome) {
@@ -1497,6 +1579,25 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         break;
                     case core::Decoration::Pebble:
                         items[count++] = {baseY, sx, sy, atlas_prop_pebble_idx, 0.5f};
+                        break;
+                    case core::Decoration::Grave: {
+                        static const int kGraves[core::kGraveVariants] = {
+                            atlas_grave_0_idx, atlas_grave_1_idx, atlas_grave_2_idx, atlas_grave_3_idx,
+                            atlas_grave_4_idx, atlas_grave_5_idx, atlas_grave_6_idx, atlas_grave_7_idx};
+                        int g = tile.decoTier % core::kGraveVariants;
+                        // The last two are tall crosses (16x32).
+                        items[count++] = {baseY, sx, g >= 6 ? sy - 32.0f : sy, kGraves[g], 0.6f};
+                        break;
+                    }
+                    case core::Decoration::SpiderNest:
+                        if (!ready) {
+                            items[count++] = {baseY, sx, sy, atlas_nest_spent_idx, 0.5f};
+                        } else if (tier == 2) {
+                            items[count++] = {baseY, sx - 32.0f, sy - 52.0f, atlas_nest_2_idx, 0.6f};
+                        } else {
+                            items[count++] = {baseY, sx - 16.0f, sy - (tier ? 28.0f : 32.0f),
+                                              tier ? atlas_nest_1_idx : atlas_nest_0_idx, 0.6f};
+                        }
                         break;
                     case core::Decoration::FallenLog: {
                         // Deadfall, hash-picked: plain log (16px), the
@@ -2227,7 +2328,9 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             if (f > 12 || count >= kQueueMax - 1) continue;
             float psx = (static_cast<float>(p.tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float psy = (static_cast<float>(p.ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
-            items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 56.0f,
+            // Frames are cut 11px down from the sheet's 64x48 cell (see
+            // TREEFALL_BOX in prep_assets.py), hence -56 + 11*2.
+            items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 34.0f,
                               kPoof[p.trunk ? 1 : 0][p.species > 4 ? 4 : p.species][f], 0.75f};
         }
     }

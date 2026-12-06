@@ -35,6 +35,7 @@ enum class ActionA : uint8_t {
     Harvest, PocketPebble, HaulLog,
     // 4.x Forage nodes and blooms.
     ClearBushStump, ForageBush, ForageMushroom, ForageWildPatch,
+    ForageNest,
     WildPatchGrowing, PickFlowers,
     // 5.x The Hammer, and toolless fruit picking.
     HammerShake, HammerBonk, HammerBuild, PickFruit,

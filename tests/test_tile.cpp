@@ -50,6 +50,18 @@ static void test_blocks_movement() {
     tile.terrain = Terrain::Grass;
     tile.decoration = Decoration::Tree;
     CHECK(blocksMovement(tile));
+    // Graves are always solid; a picked-clean spider nest is walkable
+    // while it regrows (given a clock), like other nodes.
+    tile.decoration = Decoration::Grave;
+    CHECK(blocksMovement(tile));
+    CHECK(blocksMovement(tile, false, 1000));
+    tile.decoration = Decoration::SpiderNest;
+    CHECK(blocksMovement(tile, false, 1000));
+    tile.depleted = true;
+    tile.timestamp = 1000;
+    CHECK(!blocksMovement(tile, false, 1001));
+    tile.depleted = false;
+    tile.timestamp = 0;
     tile.decoration = Decoration::None;
     tile.placed = Placed::Fence;
     CHECK(blocksMovement(tile));
