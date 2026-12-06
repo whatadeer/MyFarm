@@ -27,6 +27,7 @@
 namespace scenes {
 
 void WorldScene::onEnter() {
+    sDev_ = this;
     selectedSlot_ = -1;
     selectedTool_ = 0; // defaults to the tool bar's first slot (the Axe)
     paused_ = false;
@@ -2120,7 +2121,8 @@ void WorldScene::updateWildAnimals(float dt) {
                 bool farOut = static_cast<int64_t>(sx) * sx + static_cast<int64_t>(sy) * sy >
                               60 * 60;
                 core::pickWildSpawn(w, nearWater, core::biomeAt(state_->worldSeed, sx, sy),
-                                    farOut, rngState_);
+                                    farOut, rngState_,
+                                    core::darkness(core::nowSeconds()) > 0.5f);
                 w.x = w.tx = static_cast<float>(sx) + 0.5f;
                 w.y = w.ty = static_cast<float>(sy) + 0.5f;
                 w.moveTimer = 1.0f + static_cast<float>(nextRand() % 20) / 10.0f;
@@ -2145,6 +2147,7 @@ void WorldScene::updateWildAnimals(float dt) {
             return stepTile.terrain == core::Terrain::Water && !frozenStep &&
                    stepTile.placed == core::Placed::None;
         }
+        if (w.kind == 13) return true; // ghosts drift through anything
         return !core::blocksMovement(stepTile, frozenStep, c->now) &&
                !core::cliffBlocked(c->st->worldSeed, static_cast<int32_t>(std::floor(w.x)),
                                    static_cast<int32_t>(std::floor(w.y)), nx, ny);
@@ -2154,7 +2157,8 @@ void WorldScene::updateWildAnimals(float dt) {
         WildAnimal& w = wild_[i];
         float pdx = w.x - state_->playerPos.x;
         float pdy = w.y - state_->playerPos.y;
-        if (pdx * pdx + pdy * pdy > 18.0f * 18.0f) {
+        if (pdx * pdx + pdy * pdy > 18.0f * 18.0f ||
+            core::ghostFadesAtDawn(w, core::darkness(sc.now) > 0.5f)) {
             wild_.erase(wild_.begin() + static_cast<long>(i));
             continue;
         }
@@ -2418,6 +2422,24 @@ int WorldScene::cloneTakeSeed() {
 
 // --- The Mine (Milestone 3) --------------------------------------------------
 
+WorldScene* WorldScene::sDev_ = nullptr;
+
+void WorldScene::devSpawnWild(uint8_t kind, uint8_t variant) {
+    WildAnimal w;
+    w.kind = kind;
+    w.variant = variant;
+    w.x = w.tx = state_->playerPos.x + 1.5f;
+    w.y = w.ty = state_->playerPos.y;
+    w.moveTimer = 1.0f;
+    wild_.push_back(w);
+}
+
+void WorldScene::devEnterMine(int floor) {
+    enterMine();
+    mineFloor_ = floor < 1 ? 1 : floor;
+    generateMineFloor();
+}
+
 void WorldScene::enterMine() {
     // The overworld position stays parked beside the shaft, so saving or
     // exiting from any depth is always safe.
@@ -2515,8 +2537,12 @@ void WorldScene::attackSwing() {
         if (core::applyHit(e, cx, cy, dmg) && e.hp <= 0) {
             core::ItemId drop = core::rollFoeDrop(e.kind, rngState_);
             if (drop != core::kItemNone) state_->inventory.add(drop, 1);
-            awardXp(core::Skill::Mining,
-                    e.kind == 0 ? core::kXpKillSlime : core::kXpKillBat);
+            if (e.kind == 5) {
+                // The golden spider always pays a little extra ore.
+                state_->inventory.add(core::kItemOre, core::kGoldSpiderBonusOre);
+                setStatus("The golden spider! +%d Ore", core::kGoldSpiderBonusOre);
+            }
+            awardXp(core::Skill::Mining, core::foeKillXp(e.kind));
             platform::playSfx(platform::Sfx::Kill);
             foes_.erase(foes_.begin() + static_cast<long>(i));
             continue;

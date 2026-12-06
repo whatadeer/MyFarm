@@ -306,6 +306,25 @@ constexpr float kAttackCooldownSec = 0.4f;
 constexpr float kInvulnSec = 1.0f;
 constexpr int kXpKillSlime = 8;
 constexpr int kXpKillBat = 6;
+// Halloween foes (Sorry pack mobs), from floor 3 down: lil spiders in
+// four colors, ghosts that drift through rock, and the rare golden spider
+// that runs from you and pays out in ore. Mine-gen odds are per-mille-ish
+// shares of the slimes/bats they replace (see mine_gen.cpp).
+constexpr int kXpKillSpider = 9;
+constexpr int kXpKillGhost = 12;
+constexpr int kXpKillGoldSpider = 40;
+constexpr int kSpiderFromFloor = 3;      // slimes may be spiders from here
+constexpr int kSpiderSharePct = 35;      // of slime spawns
+constexpr int kGoldSpiderFromFloor = 4;
+constexpr int kGoldSpiderSharePct = 6;   // of spider spawns
+constexpr int kGhostFromFloor = 5;       // bats may be ghosts from here
+constexpr int kGhostSharePct = 40;       // of bat spawns
+constexpr int kSpiderSilkPct = 55;       // a spider drops Silk this often
+constexpr int kGoldSpiderPotionPct = 35; // else it drops 1 Ore (scene adds 2)
+constexpr int kGoldSpiderBonusOre = 2;
+// Fall-biome overworld critters (core/critters): share of spawns there.
+constexpr int kMouseFallPct = 35;  // harmless field mice, any hour
+constexpr int kGhostNightPct = 30; // harmless drifting ghosts, night only
 
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land

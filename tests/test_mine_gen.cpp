@@ -5,6 +5,8 @@
 // deterministic so a given RNG state always carves the same cave.
 #include "core/mine_gen.h"
 
+#include "core/balance.h"
+
 #include <cstring>
 
 #include "minitest.h"
@@ -171,16 +173,37 @@ static void test_foes_spawn_away_and_scale_with_depth() {
                 // Never inside the 9x9 spawn corner - no ambushes at the
                 // ladder.
                 CHECK(!(s.x < 9.0f && s.y < 9.0f));
-                CHECK(s.kind <= 2);
+                CHECK(s.kind <= 5);
                 if (floor < 2) CHECK(s.kind == 0);
                 if (floor < 6) CHECK(s.kind != 2);
-                int base = s.kind == 0 ? 3 : (s.kind == 1 ? 2 : 1);
-                CHECK(s.hp == base + hpBonus);
+                if (floor < core::kSpiderFromFloor) CHECK(s.kind != 3 && s.kind != 5);
+                if (floor < core::kGoldSpiderFromFloor) CHECK(s.kind != 5);
+                if (floor < core::kGhostFromFloor) CHECK(s.kind != 4);
+                if (s.kind == 3) CHECK(s.variant < 4);
+                CHECK(s.hp == core::foeBaseHp(s.kind) + hpBonus);
                 // Spawned on an open cell, feet-centered.
                 CHECK(plan.cells[static_cast<int>(s.y)][static_cast<int>(s.x)] == kMineCellFloor);
             }
         }
     }
+}
+
+static void test_halloween_foes_turn_up_deep() {
+    // Deep floors field all three new foes across a spread of seeds.
+    int spiders = 0, ghosts = 0, golden = 0;
+    for (uint32_t seed = 1; seed <= 400; seed++) {
+        MineFloorPlan plan;
+        gen(8, seed * 131u, plan);
+        for (int i = 0; i < plan.foeCount; i++) {
+            spiders += plan.foes[i].kind == 3;
+            ghosts += plan.foes[i].kind == 4;
+            golden += plan.foes[i].kind == 5;
+        }
+    }
+    CHECK(spiders > 100);
+    CHECK(ghosts > 50);
+    CHECK(golden > 0);
+    CHECK(golden * 5 < spiders); // rare
 }
 
 static void test_brick_room_integrity() {
@@ -225,6 +248,7 @@ int main() {
     RUN(test_spawn_area_open_and_borders_solid);
     RUN(test_ore_respects_depth_ladder);
     RUN(test_foes_spawn_away_and_scale_with_depth);
+    RUN(test_halloween_foes_turn_up_deep);
     RUN(test_brick_room_integrity);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;

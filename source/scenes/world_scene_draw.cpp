@@ -804,6 +804,29 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
             int f = e.hopping ? 2 : (animFrame_ / 16) % 2;
             static const int kSlime[3] = {atlas_slime_0_idx, atlas_slime_1_idx, atlas_slime_2_idx};
             items[count++] = {e.y + 0.4f, cx - 16.0f, feetY - 32.0f, kSlime[f], 0.6f, e.vx < -0.05f};
+        } else if (e.kind == 3 || e.kind == 5) {
+            // Lil spiders: four colors, and the rare golden one (row 4).
+            static const int kSpider[5][5] = {
+                {atlas_spider0_0_idx, atlas_spider0_1_idx, atlas_spider0_2_idx, atlas_spider0_3_idx,
+                 atlas_spider0_4_idx},
+                {atlas_spider1_0_idx, atlas_spider1_1_idx, atlas_spider1_2_idx, atlas_spider1_3_idx,
+                 atlas_spider1_4_idx},
+                {atlas_spider2_0_idx, atlas_spider2_1_idx, atlas_spider2_2_idx, atlas_spider2_3_idx,
+                 atlas_spider2_4_idx},
+                {atlas_spider3_0_idx, atlas_spider3_1_idx, atlas_spider3_2_idx, atlas_spider3_3_idx,
+                 atlas_spider3_4_idx},
+                {atlas_spider4_0_idx, atlas_spider4_1_idx, atlas_spider4_2_idx, atlas_spider4_3_idx,
+                 atlas_spider4_4_idx}};
+            int c = e.kind == 5 ? 4 : e.variant % 4;
+            int f = (animFrame_ / (e.hopping ? 3 : 8)) % 5;
+            items[count++] = {e.y + 0.4f, cx - 16.0f, feetY - 32.0f, kSpider[c][f], 0.6f,
+                              e.vx < -0.05f};
+        } else if (e.kind == 4) {
+            static const int kGhost[5] = {atlas_ghost_0_idx, atlas_ghost_1_idx, atlas_ghost_2_idx,
+                                          atlas_ghost_3_idx, atlas_ghost_4_idx};
+            float bob = std::sin(e.aiT * 3.0f) * 4.0f;
+            items[count++] = {e.y + 0.4f, cx - 16.0f, feetY - 48.0f + bob,
+                              kGhost[(animFrame_ / 8) % 5], 0.7f, e.vx < -0.05f};
         } else {
             float bob = std::sin(e.aiT * 6.0f) * 4.0f;
             int f = (animFrame_ / (e.kind == 2 ? 4 : 6)) % 2;
@@ -2192,6 +2215,24 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 items[count++] = {w.y, cx - 16.0f, feetY - 32.0f,
                                   movingNow ? set[2 + fastFrame] : set[slowFrame], 0.65f,
                                   w.faceLeft};
+            } else if (w.kind == 12) { // field mouse: black, grey or white coat
+                static const int kMouse[3][5] = {
+                    {atlas_mouse0_0_idx, atlas_mouse0_1_idx, atlas_mouse0_2_idx, atlas_mouse0_3_idx,
+                     atlas_mouse0_4_idx},
+                    {atlas_mouse1_0_idx, atlas_mouse1_1_idx, atlas_mouse1_2_idx, atlas_mouse1_3_idx,
+                     atlas_mouse1_4_idx},
+                    {atlas_mouse2_0_idx, atlas_mouse2_1_idx, atlas_mouse2_2_idx, atlas_mouse2_3_idx,
+                     atlas_mouse2_4_idx}};
+                const int* set = kMouse[w.variant % 3];
+                int sprite = movingNow ? set[(animFrame_ / 5) % 4] : set[4];
+                items[count++] = {w.y, cx - 16.0f, feetY - 32.0f, sprite, 0.65f, w.faceLeft};
+            } else if (w.kind == 13) { // ghost: floats above the ground, bobbing
+                static const int kGhostW[5] = {atlas_ghost_0_idx, atlas_ghost_1_idx,
+                                               atlas_ghost_2_idx, atlas_ghost_3_idx,
+                                               atlas_ghost_4_idx};
+                float bob = std::sin(static_cast<float>(animFrame_) / 14.0f) * 4.0f;
+                items[count++] = {w.y, cx - 16.0f, feetY - 44.0f + bob, kGhostW[(animFrame_ / 8) % 5],
+                                  0.7f, w.faceLeft};
             } else if (w.kind == 11) { // deer (pale up in the snow)
                 static const int kDeerWild[2][4] = {
                     {atlas_deer_0_idx, atlas_deer_1_idx, atlas_deer_w0_idx, atlas_deer_w1_idx},

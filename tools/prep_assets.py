@@ -1977,6 +1977,25 @@ def main():
     emit("yard_walk_r", tpath.crop((64, 0, 80, 16)))
     emit("yard_dirt_v", dpath.crop((48, 32, 64, 48)))
 
+    # Halloween mobs: 16px frames. Spiders and the golden spider (mine
+    # foes) and the ghost take 5 frames of the 15-/10-frame idle rows;
+    # mice take 4 walk frames (row 1) plus one sitting frame (row 2).
+    MOBS = HALLO / "mobs"
+    def cells(img, row, cols):
+        return [img.crop((c * 16, row * 16, c * 16 + 16, row * 16 + 16)) for c in cols]
+    for i, fname in enumerate(["lil_spider_spritesheet.png", "lil_green_spider_spritesheet.png",
+                               "lil_purple_spider_spritesheet.png",
+                               "lil_red_spider_spritesheet-export.png",
+                               "lil_golden_spider_spritesheet.png"]):
+        for f, cell in enumerate(cells(load(MOBS / fname), 0, [0, 3, 6, 9, 12])):
+            emit(f"spider{i}_{f}", cell)
+    for f, cell in enumerate(cells(load(MOBS / "chost_spritesheet.png"), 0, [0, 2, 4, 6, 8])):
+        emit(f"ghost_{f}", cell)
+    for i, coat in enumerate(["black", "grey", "white"]):
+        sheet = load(MOBS / f"little_{coat}_mouse.png")
+        for f, cell in enumerate(cells(sheet, 1, [0, 3, 6, 9]) + cells(sheet, 2, [0])):
+            emit(f"mouse{i}_{f}", cell)
+
     manifest = GFX_DIR / "atlas.t3s"
     # NOTE: the anti-bleed "-b edge" border option lives in the Makefile's
     # tex3ds invocation - the in-file options parser doesn't accept it.

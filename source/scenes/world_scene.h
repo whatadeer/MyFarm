@@ -31,7 +31,15 @@ public:
     void update(float dt, const platform::InputState& input) override;
     void draw(const platform::Renderer& renderer) const override;
 
+    // Playtest hooks for the raylib build's dev console (never reached
+    // from the game UI): the live scene, a critter beside the player, and
+    // a jump straight to a mine floor.
+    static WorldScene* devInstance() { return sDev_; }
+    void devSpawnWild(uint8_t kind, uint8_t variant);
+    void devEnterMine(int floor);
+
 private:
+    static WorldScene* sDev_;
     // Wild animals are transient ambience (respawn freely, wander, despawn
     // when left behind) - deliberately not part of the save file; only
     // tamed ones persist, in GameState::animals. The struct, the spawn

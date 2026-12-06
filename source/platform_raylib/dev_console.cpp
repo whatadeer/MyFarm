@@ -9,6 +9,8 @@
 //   time SECS         fast-forward the world clock (crops, regrowth, night)
 //   where             print the player's tile and the biome there
 //   yard              jump to the nearest graveyard (Fall biome)
+//   spawn KIND [VAR]  a wild critter beside you (12 mouse, 13 ghost, ...)
+//   mine FLOOR        straight down to a mine floor
 //   find DECO [TIER] [BIOME]  stand facing the nearest ready node of that
 //                     Decoration number (1 tree, 2 rock, ...), optionally
 //                     of one tier and/or biome number
@@ -26,6 +28,7 @@
 #include "core/item_db.h"
 #include "core/skills.h"
 #include "core/tile.h"
+#include "scenes/world_scene.h"
 #include <cstdlib>
 
 namespace platform::rl {
@@ -48,7 +51,7 @@ extern "C" const char* myfarm_dev(const char* cmd) {
     core::GameState* st = platform::rl::devState();
     if (!st) return "no game running";
     char verb[16] = {0}, arg[64] = {0};
-    int n = 0;
+    int n = 0, v = 0;
     double x = 0, y = 0;
     char buf[160];
 
@@ -109,6 +112,12 @@ extern "C" const char* myfarm_dev(const char* cmd) {
                 }
             }
         }
+    } else if (std::sscanf(cmd, "spawn %d %d", &n, &v) >= 1 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devSpawnWild(static_cast<uint8_t>(n), static_cast<uint8_t>(v));
+        std::snprintf(buf, sizeof(buf), "spawned wild kind %d", n);
+    } else if (std::sscanf(cmd, "mine %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devEnterMine(n);
+        std::snprintf(buf, sizeof(buf), "mine floor %d", n);
     } else if (std::strncmp(cmd, "yard", 4) == 0) {
         // Jump to the nearest graveyard's walkway (Fall biome).
         int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
@@ -135,7 +144,7 @@ extern "C" const char* myfarm_dev(const char* cmd) {
         int b = static_cast<int>(core::biomeAt(st->worldSeed, tx, ty));
         std::snprintf(buf, sizeof(buf), "tile %d,%d biome %d (%s)", tx, ty, b, kBiomeNames[b]);
     } else {
-        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B]");
+        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B] | spawn K [V] | mine F");
     }
     gReply = buf;
     return gReply.c_str();

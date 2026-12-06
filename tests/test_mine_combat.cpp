@@ -2,6 +2,8 @@
 // drops, and the food table.
 #include "core/mine_combat.h"
 
+#include "core/balance.h"
+
 #include <cmath>
 
 #include "minitest.h"
@@ -107,6 +109,52 @@ static void test_walls_stop_walkers_not_bats() {
     CHECK(edge.x < core::kMineW - 1.2f + 0.001f);
 }
 
+static void test_halloween_foes() {
+    uint32_t rng = 21;
+    // Spiders drop Silk (or nothing); the golden spider always pays -
+    // a Potion or Ore (the scene adds its bonus Ore on top).
+    bool silk = false, none = false, gold = false;
+    for (int i = 0; i < 2000; i++) {
+        core::ItemId d = core::rollFoeDrop(3, rng);
+        CHECK(d == core::kItemSilk || d == core::kItemNone);
+        silk = silk || d == core::kItemSilk;
+        none = none || d == core::kItemNone;
+        core::ItemId g = core::rollFoeDrop(5, rng);
+        CHECK(g == core::kItemOre || g == core::kItemPotion);
+        gold = gold || g == core::kItemOre;
+        core::ItemId h = core::rollFoeDrop(4, rng);
+        CHECK(h == core::kItemPotion || h == core::kItemNone);
+    }
+    CHECK(silk && none && gold);
+    // XP: the golden spider is the prize.
+    CHECK(core::foeKillXp(0) == core::kXpKillSlime);
+    CHECK(core::foeKillXp(1) == core::kXpKillBat);
+    CHECK(core::foeKillXp(3) == core::kXpKillSpider);
+    CHECK(core::foeKillXp(4) == core::kXpKillGhost);
+    CHECK(core::foeKillXp(5) > core::foeKillXp(4));
+
+    // Ghosts drift through rock like bats; spiders are walled in.
+    MineFoe ghost = makeFoe(4, 8.5f, 8.5f);
+    for (int i = 0; i < 10; i++) {
+        core::mineFoeTick(ghost, 0.1f, 20.0f, 8.5f, wallEverywhere, nullptr, rng);
+    }
+    CHECK(ghost.x > 8.5f);
+    CHECK(std::sqrt(ghost.vx * ghost.vx + ghost.vy * ghost.vy) <= 1.6f + 0.001f);
+    MineFoe spider = makeFoe(3, 8.5f, 8.5f);
+    for (int i = 0; i < 20; i++) {
+        core::mineFoeTick(spider, 0.1f, 20.0f, 8.5f, wallEverywhere, nullptr, rng);
+    }
+    CHECK(spider.x == 8.5f);
+
+    // A spider dashes AT a near player; the golden one dashes AWAY.
+    MineFoe chaser = makeFoe(3, 5.0f, 5.0f);
+    MineFoe runner = makeFoe(5, 5.0f, 5.0f);
+    core::mineFoeTick(chaser, 0.01f, 7.0f, 5.0f, openFloor, nullptr, rng);
+    core::mineFoeTick(runner, 0.01f, 7.0f, 5.0f, openFloor, nullptr, rng);
+    CHECK(chaser.hopping && chaser.vx > 0.0f);
+    CHECK(runner.hopping && runner.vx < 0.0f);
+}
+
 static void test_touch_detection() {
     uint32_t rng = 17;
     MineFoe e = makeFoe(0, 5.0f, 5.0f);
@@ -122,6 +170,7 @@ int main() {
     RUN(test_heal_table);
     RUN(test_slime_hop_cycle);
     RUN(test_walls_stop_walkers_not_bats);
+    RUN(test_halloween_foes);
     RUN(test_touch_detection);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
