@@ -1704,19 +1704,45 @@ def main():
     for i in range(13):
         emit(f"treefall_{i}", tfall.crop((i * 64, 0, i * 64 + 64, 48)))
 
-    # Per-species felling (Sorry pack, Plant update 2): the birch, cherry
-    # and pine forests fall as their own trees. Same 64x48 frame layout and
-    # trunk anchor as the premium oak sheet above. All 13 frames per
-    # species; a shorter sheet (pine has 11) holds its last, already
-    # faded-out frame.
-    for sp, fname in (("birch", "BIRCH tree fall to trunk animation.png"),
-                      ("cherry", "Cherry tree fall no trunk animation.png"),
-                      ("pine", "PINE tree fall no trunk animation.png")):
-        sheet = load(SORRY / "Early Access/Plant update 2/tree animaions" / fname)
-        frames = sheet.width // 64
-        for i in range(13):
-            j = min(i, frames - 1)
-            emit(f"treefall_{sp}_{i}", sheet.crop((j * 64, 0, j * 64 + 64, 48)))
+    # Per-species felling (Sorry pack, Plant update 2), same 64x48 frame
+    # layout and trunk anchor as the premium sheet above. Two cuts each:
+    #   treefall_<sp>_N        "no trunk": the tree goes entirely (a slim
+    #                          tier-0 tree, which regrows from a sprout)
+    #   treefall_<sp>_trunk_N  "with trunk": the stump stays put (a big
+    #                          tier-1 tree, which shows a stump while it
+    #                          regrows)
+    # 13 frames per cut; a shorter sheet (pine's no-trunk has 11) holds its
+    # last, already faded-out frame.
+    fall_dir = SORRY / "Early Access/Plant update 2/tree animaions"
+    for sp, no_trunk, with_trunk in (
+            ("oak", "OAK tree fall no trunk animation.png", "OAK tree fall with trunk animation.png"),
+            ("birch", "BIRCH tree fall to trunk animation.png", "BIRCH tree fall with trunk animation.png"),
+            ("cherry", "Cherry tree fall no trunk animation.png", "Cherry tree fall with trunk animation.png"),
+            ("pine", "PINE tree fall no trunk animation.png", "PINE tree fall with trunk animation.png")):
+        for suffix, fname in (("", no_trunk), ("_trunk", with_trunk)):
+            sheet = load(fall_dir / fname)
+            frames = sheet.width // 64
+            for i in range(13):
+                j = min(i, frames - 1)
+                emit(f"treefall_{sp}{suffix}_{i}", sheet.crop((j * 64, 0, j * 64 + 64, 48)))
+
+    # Big-tree wind sway (same sheets' idle rows). Each 48x48 cell holds
+    # the tree at a fixed spot, and the cell's first frame is pixel-for-
+    # pixel our big tree sprite at (ox, oy) - so cropping every frame at
+    # that window gives drop-in 32x32 replacements for tree_<sp>_big.
+    for sp, fname, row, ox, oy in (("oak", "oak tree sprites.png", 3, 8, 12),
+                                   ("birch", "Birch tree animations.png", 2, 9, 13),
+                                   ("cherry", "Cherry tree animations.png", 2, 8, 13),
+                                   ("pine", "Pine tree animations.png", 2, 8, 13)):
+        sheet = load(fall_dir / fname)
+        n = 0
+        for i in range(sheet.width // 48):
+            cell = sheet.crop((i * 48, row * 48, i * 48 + 48, row * 48 + 48))
+            if cell.getbbox() is None:
+                break
+            emit(f"treesway_{sp}_{i}", cell.crop((ox, oy, ox + 32, oy + 32)))
+            n += 1
+        print(f"treesway_{sp}: {n} frames")
 
     # --- Prep-time paperdoll -------------------------------------------------
     # No pack ships toolless ACTION frames (every swing has its tool baked

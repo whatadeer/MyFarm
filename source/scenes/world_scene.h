@@ -239,12 +239,21 @@ private:
     struct TreePoof {
         int32_t tx, ty;
         float t;
-        uint8_t species; // 0 oak, 1 birch, 2 cherry, 3 pine - see fallSpeciesAt()
+        // Which fall sheet: 0 oak, 1 birch, 2 cherry, 3 pine (Sorry pack),
+        // 4 the premium pack's classic fall (fruit trees and the giant).
+        uint8_t species;
+        // "With trunk" cut: the art leaves a stump standing, so the tile's
+        // own stump sprite waits until the animation is done.
+        bool trunk;
     };
-    // Which felling animation a chopped tree at (tx,ty) plays: its forest's
-    // own species (birch/cherry/pine; the Snowlands' pines too), oak for
-    // the meadow and for fruit/autumn trees.
-    uint8_t fallSpeciesAt(int32_t tx, int32_t ty, uint8_t decoTier) const;
+    // The fall a tree on (tx,ty) of this tier plays when felled: its
+    // forest's species (the Snowlands' pines fall as pines); tier 1 keeps
+    // its stump (with-trunk cut), tier 0 goes whole and regrows from a
+    // sprout (no-trunk cut); fruit trees and the giant keep the classic.
+    TreePoof makeTreePoof(int32_t tx, int32_t ty, uint8_t decoTier) const;
+    // A with-trunk fall is still playing on this tile (its stump is drawn
+    // by the animation, not the tile).
+    bool trunkFallPlaying(int32_t tx, int32_t ty) const;
     std::vector<TreePoof> poofs_;
 
     // Clone work state (transient - rebuilt from scans after load).

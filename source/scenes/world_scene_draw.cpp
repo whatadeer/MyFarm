@@ -1395,7 +1395,9 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                 tier == 0 ||
                                 core::elapsedSeconds(tile.timestamp, now) * 2 >=
                                     core::kTreeBalance.respawnSec[tier];
-                            if (sprouting) {
+                            if (trunkFallPlaying(tx, ty)) {
+                                // The fall animation draws this stump.
+                            } else if (sprouting) {
                                 items[count++] = {baseY, sx, sy, atlas_prop_sapling_idx, 0.5f};
                             } else if (rawTier >= 3) {
                                 // A giant leaves a giant's stump: the grand
@@ -1437,7 +1439,30 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                             // three tiles wide on screen (tiers 1+2).
                             items[count++] = {baseY, sx - 24.0f, sy - 64.0f, kBigByBiome[4], 0.7f};
                         } else if (tier == 1) {
-                            items[count++] = {baseY, sx - 16.0f, sy - 32.0f, kBigByBiome[b], 0.7f};
+                            // Big trees sway in the wind (Sorry pack idle
+                            // rows), each on its own phase so a forest
+                            // doesn't wave in lockstep.
+                            static const int kSway[4][12] = {
+                                {atlas_treesway_oak_0_idx, atlas_treesway_oak_1_idx, atlas_treesway_oak_2_idx,
+                                 atlas_treesway_oak_3_idx, atlas_treesway_oak_4_idx, atlas_treesway_oak_5_idx,
+                                 atlas_treesway_oak_6_idx, atlas_treesway_oak_7_idx, atlas_treesway_oak_8_idx,
+                                 atlas_treesway_oak_9_idx, atlas_treesway_oak_10_idx, atlas_treesway_oak_11_idx},
+                                {atlas_treesway_birch_0_idx, atlas_treesway_birch_1_idx, atlas_treesway_birch_2_idx,
+                                 atlas_treesway_birch_3_idx, atlas_treesway_birch_4_idx, atlas_treesway_birch_5_idx,
+                                 atlas_treesway_birch_6_idx, atlas_treesway_birch_7_idx},
+                                {atlas_treesway_cherry_0_idx, atlas_treesway_cherry_1_idx, atlas_treesway_cherry_2_idx,
+                                 atlas_treesway_cherry_3_idx, atlas_treesway_cherry_4_idx, atlas_treesway_cherry_5_idx,
+                                 atlas_treesway_cherry_6_idx, atlas_treesway_cherry_7_idx},
+                                {atlas_treesway_pine_0_idx, atlas_treesway_pine_1_idx, atlas_treesway_pine_2_idx,
+                                 atlas_treesway_pine_3_idx, atlas_treesway_pine_4_idx, atlas_treesway_pine_5_idx,
+                                 atlas_treesway_pine_6_idx, atlas_treesway_pine_7_idx}};
+                            static const int kSwayLen[4] = {12, 8, 8, 8};
+                            int sprite = kBigByBiome[b];
+                            if (b < 4) {
+                                uint32_t phase = static_cast<uint32_t>(animFrame_ / 9) + visHash(tx, ty);
+                                sprite = kSway[b][phase % static_cast<uint32_t>(kSwayLen[b])];
+                            }
+                            items[count++] = {baseY, sx - 16.0f, sy - 32.0f, sprite, 0.7f};
                         } else {
                             items[count++] = {baseY, sx - 16.0f, sy - 32.0f,
                                               kFruitTrees[visHash(tx, ty) % 4], 0.7f};
@@ -2184,14 +2209,18 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         }
     }
 
-    // Tree-chop leaf-poofs (13-frame fall animations, one per species:
-    // premium oak plus the Sorry pack's birch/cherry/pine; 64x48 art whose
+    // Tree-chop falls (13-frame animations per species and cut - see
+    // makeTreePoof - plus the premium classic; 64x48 art whose
     // standing tree's trunk base sits at (40,44) in frame space, so the
     // frame lands trunk-on-tile).
     {
 #define MYFARM_FALL(sp)                                                                              {atlas_treefall##sp##0_idx,  atlas_treefall##sp##1_idx,  atlas_treefall##sp##2_idx,              atlas_treefall##sp##3_idx,  atlas_treefall##sp##4_idx,  atlas_treefall##sp##5_idx,              atlas_treefall##sp##6_idx,  atlas_treefall##sp##7_idx,  atlas_treefall##sp##8_idx,              atlas_treefall##sp##9_idx,  atlas_treefall##sp##10_idx, atlas_treefall##sp##11_idx,             atlas_treefall##sp##12_idx}
-        static const int kPoof[4][13] = {MYFARM_FALL(_), MYFARM_FALL(_birch_), MYFARM_FALL(_cherry_),
-                                         MYFARM_FALL(_pine_)};
+        // [trunk cut][species]: 0 oak, 1 birch, 2 cherry, 3 pine, 4 classic.
+        static const int kPoof[2][5][13] = {
+            {MYFARM_FALL(_oak_), MYFARM_FALL(_birch_), MYFARM_FALL(_cherry_), MYFARM_FALL(_pine_),
+             MYFARM_FALL(_)},
+            {MYFARM_FALL(_oak_trunk_), MYFARM_FALL(_birch_trunk_), MYFARM_FALL(_cherry_trunk_),
+             MYFARM_FALL(_pine_trunk_), MYFARM_FALL(_)}};
 #undef MYFARM_FALL
         for (const TreePoof& p : poofs_) {
             int f = static_cast<int>(p.t / 0.06f);
@@ -2199,7 +2228,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             float psx = (static_cast<float>(p.tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float psy = (static_cast<float>(p.ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
             items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 56.0f,
-                              kPoof[p.species & 3][f], 0.75f};
+                              kPoof[p.trunk ? 1 : 0][p.species > 4 ? 4 : p.species][f], 0.75f};
         }
     }
 

@@ -866,7 +866,7 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
             }
             platform::playSfx(platform::Sfx::Chop);
             // The felled tree tips over and bursts into leaves.
-            poofs_.push_back({tx, ty, 0.0f, fallSpeciesAt(tx, ty, tile.decoTier)});
+            poofs_.push_back(makeTreePoof(tx, ty, tile.decoTier));
             break;
         case core::Decoration::Rock:
             platform::playSfx(platform::Sfx::Mine);
@@ -1124,15 +1124,23 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
     }
 }
 
-uint8_t WorldScene::fallSpeciesAt(int32_t tx, int32_t ty, uint8_t decoTier) const {
-    if (decoTier == 2) return 0; // fruit/autumn trees keep the oak fall
+WorldScene::TreePoof WorldScene::makeTreePoof(int32_t tx, int32_t ty, uint8_t decoTier) const {
+    if (decoTier >= 2) return {tx, ty, 0.0f, 4, false}; // fruit trees, the giant
+    uint8_t species = 0;
     switch (core::biomeAt(state_->worldSeed, tx, ty)) {
-        case core::Biome::Birch: return 1;
-        case core::Biome::Cherry: return 2;
+        case core::Biome::Birch: species = 1; break;
+        case core::Biome::Cherry: species = 2; break;
         case core::Biome::Pine:
-        case core::Biome::Snow: return 3;
-        default: return 0;
+        case core::Biome::Snow: species = 3; break;
+        default: species = 0; break;
     }
+    return {tx, ty, 0.0f, species, decoTier == 1};
+}
+
+bool WorldScene::trunkFallPlaying(int32_t tx, int32_t ty) const {
+    for (const TreePoof& p : poofs_)
+        if (p.trunk && p.tx == tx && p.ty == ty) return true;
+    return false;
 }
 
 int WorldScene::wildStageAt(const core::Tile& tile, int32_t tx, int32_t ty, int64_t now) const {
@@ -2281,7 +2289,7 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                 core::GatherYield take =
                     core::rollGatherYield(core::Decoration::Tree, t.decoTier, rngState_);
                 cloneDeposit(take.item, take.count);
-                poofs_.push_back({tx, ty, 0.0f, fallSpeciesAt(tx, ty, t.decoTier)});
+                poofs_.push_back(makeTreePoof(tx, ty, t.decoTier));
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Chop);
             }
