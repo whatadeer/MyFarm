@@ -5,6 +5,7 @@
 #include "core/balance.h"
 #include "core/crop.h"
 #include "core/daylight.h"
+#include "core/house_art.h"
 
 namespace core {
 
@@ -61,7 +62,14 @@ ActionA resolveActionA(const ActionCtxA& c) {
         case Placed::Camp:
         case Placed::Cottage:
         case Placed::Hut:
-        case Placed::Manor: return ActionA::EnterBuilding;
+        case Placed::Manor:
+            // Holding the Hammer, A renovates the outside instead of going
+            // in: it cycles the house's style (decoTier), when it has more
+            // than one (the Cottage's dark/light wood and roof colors).
+            if (c.selected == kItemHammer && houseStyleCount(t.placed) > 1) {
+                return ActionA::Restyle;
+            }
+            return ActionA::EnterBuilding;
         case Placed::Beehive: return ActionA::CollectHoney;
         case Placed::Workbench: return ActionA::OpenCraft;
         case Placed::Bed:

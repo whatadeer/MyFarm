@@ -8,6 +8,7 @@
 #include "core/clock.h"
 #include "core/critters.h"
 #include "core/game_state.h"
+#include "core/house_art.h"
 #include "core/mine_combat.h"
 #include "core/mine_gen.h"
 #include "scenes/scene.h"

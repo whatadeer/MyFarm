@@ -1609,6 +1609,8 @@ void WorldScene::doContextualAction() {
             // Overworld walls toggle tall facade <-> low interior trim
             // (the 9-slice kit) - open-roof houses look great trimmed.
             if (tile.placed == core::Placed::Wall) variants = 2;
+            // Village houses (Hammer + A): the Cottage's wood/roof styles.
+            if (core::isVillageHouse(tile.placed)) variants = core::houseStyleCount(tile.placed);
             tile.decoTier = static_cast<uint8_t>((tile.decoTier + 1) % variants);
             state_->world.markDirty(tx, ty);
             platform::playSfx(platform::Sfx::Chime);
