@@ -159,6 +159,14 @@ enum ItemIdValue : ItemId {
     kItemSunflower,
     // Fall biome: spider nests give Silk (appended, save-safe).
     kItemSilk,
+    // Halloween decor and treats (appended, save-safe): a jack-o'-lantern
+    // carved from a Pumpkin, beeswax candles, gravestones, Candy (from
+    // ghosts) and Pumpkin Pie (baked at a Campfire).
+    kItemJackOLantern,
+    kItemCandle,
+    kItemGravestone,
+    kItemCandy,
+    kItemPumpkinPie,
     kItemCount,
 };
 

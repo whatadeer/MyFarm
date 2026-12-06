@@ -67,6 +67,8 @@ static void test_heal_table() {
     CHECK(core::healValueOf(core::kItemPotion) == 4);
     CHECK(core::healValueOf(core::kItemTurtle) == 4);
     CHECK(core::healValueOf(core::kItemFishSmall) == 2);
+    CHECK(core::healValueOf(core::kItemCandy) == 1);
+    CHECK(core::healValueOf(core::kItemPumpkinPie) == 4);
     CHECK(core::healValueOf(core::kItemAxe) == 0);   // tools aren't food
     CHECK(core::healValueOf(core::kItemStone) == 0); // neither are rocks
 }
@@ -122,8 +124,8 @@ static void test_halloween_foes() {
         core::ItemId g = core::rollFoeDrop(5, rng);
         CHECK(g == core::kItemOre || g == core::kItemPotion);
         gold = gold || g == core::kItemOre;
-        core::ItemId h = core::rollFoeDrop(4, rng);
-        CHECK(h == core::kItemPotion || h == core::kItemNone);
+        core::ItemId h = core::rollFoeDrop(4, rng); // ghosts: Candy
+        CHECK(h == core::kItemCandy || h == core::kItemNone);
     }
     CHECK(silk && none && gold);
     // XP: the golden spider is the prize.

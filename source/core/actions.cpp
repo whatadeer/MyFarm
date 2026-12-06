@@ -24,6 +24,8 @@ static bool isRestylable(Placed p, bool interior) {
         case Placed::RugLong:
         case Placed::Bed:
         case Placed::Lamp:
+        case Placed::Candle:
+        case Placed::Gravestone:
         case Placed::Dresser:
         case Placed::Stool:
         case Placed::Bench:
@@ -67,6 +69,9 @@ ActionA resolveActionA(const ActionCtxA& c) {
             if (sleepHour(c.now)) return ActionA::Sleep;
             break;
         case Placed::Mailbox: return ActionA::CheckMail;
+        case Placed::Campfire:
+            if (c.selected == kItemPumpkin) return ActionA::BakePie;
+            break;
         case Placed::Trough: return ActionA::ToggleTrough;
         default: break;
     }
@@ -210,6 +215,7 @@ void actionLabelA(ActionA a, const ActionCtxA& c, char* out, size_t n) {
         case ActionA::Harvest: snprintf(out, n, "Harvest"); break;
         case ActionA::ClearBushStump:
         case ActionA::GrubStump: snprintf(out, n, "Clear stump"); break;
+        case ActionA::BakePie: snprintf(out, n, "Bake pie"); break;
         case ActionA::ForageNest:
             if (nodeReady(t, c.now)) snprintf(out, n, "Gather silk");
             break;

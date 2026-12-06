@@ -115,7 +115,7 @@ ItemId rollFoeDrop(uint8_t kind, uint32_t& rngState) {
     }
     if (kind == 1) return r < 25 ? kItemMushroom : kItemNone;
     if (kind == 3) return static_cast<int>(r) < kSpiderSilkPct ? kItemSilk : kItemNone;
-    if (kind == 4) return r < 30 ? kItemPotion : kItemNone;
+    if (kind == 4) return static_cast<int>(r) < kGhostCandyPct ? kItemCandy : kItemNone;
     if (kind == 5) return static_cast<int>(r) < kGoldSpiderPotionPct ? kItemPotion : kItemOre;
     return r < 40 ? kItemCoal : kItemNone; // small bat
 }
@@ -162,6 +162,8 @@ int healValueOf(ItemId item) {
         case kItemBeetroot:
         case kItemEggplant: return 1;
         case kItemStarfruit: return 3;
+        case kItemCandy: return 1;
+        case kItemPumpkinPie: return 4;
         default: return 0;
     }
 }

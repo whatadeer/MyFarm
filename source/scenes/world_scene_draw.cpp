@@ -275,6 +275,11 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemSunflowerSeed: return atlas_crop_sunflower_seed_idx;
         case core::kItemSunflower: return atlas_crop_sunflower_harvested_idx;
         case core::kItemSilk: return atlas_item_silk_idx;
+        case core::kItemJackOLantern: return atlas_jack_icon_idx;
+        case core::kItemCandle: return atlas_candle_1_idx;
+        case core::kItemGravestone: return atlas_grave_0_idx;
+        case core::kItemCandy: return atlas_treat_candy_idx;
+        case core::kItemPumpkinPie: return atlas_treat_pie_idx;
         default: return atlas_tile_grass_0_idx;
     }
 }
@@ -1736,6 +1741,32 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                     items[count++] = {baseY, sx, sy, kLamps[tile.decoTier % 3], 0.6f};
                     break;
                 }
+                case core::Placed::JackOLantern: {
+                    // Unlit by day; after dusk the carved face flickers
+                    // through the sheet's three glow frames.
+                    static const int kJack[4] = {atlas_jack_0_idx, atlas_jack_1_idx, atlas_jack_2_idx,
+                                                 atlas_jack_3_idx};
+                    int f = 0;
+                    if (core::darkness(now) > 0.2f) {
+                        f = 1 + static_cast<int>((animFrame_ / 10 + visHash(tx, ty)) % 3);
+                    }
+                    items[count++] = {baseY, sx, sy, kJack[f], 0.6f};
+                    break;
+                }
+                case core::Placed::Candle: {
+                    static const int kCandles[3] = {atlas_candle_0_idx, atlas_candle_1_idx,
+                                                    atlas_candle_2_idx};
+                    items[count++] = {baseY, sx, sy, kCandles[tile.decoTier % 3], 0.6f};
+                    break;
+                }
+                case core::Placed::Gravestone: {
+                    static const int kStones[core::kGraveVariants] = {
+                        atlas_grave_0_idx, atlas_grave_1_idx, atlas_grave_2_idx, atlas_grave_3_idx,
+                        atlas_grave_4_idx, atlas_grave_5_idx, atlas_grave_6_idx, atlas_grave_7_idx};
+                    int g = tile.decoTier % core::kGraveVariants;
+                    items[count++] = {baseY, sx, g >= 6 ? sy - 32.0f : sy, kStones[g], 0.6f};
+                    break;
+                }
                 case core::Placed::Chair: {
                     // decoTier = facing (right/left/back/front), cycled
                     // by pressing A on the placed chair.
@@ -2425,19 +2456,41 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
             for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
                 const core::Tile& tile = state_->world.tileAt(tx, ty);
+                bool small = tile.placed == core::Placed::Candle;
                 if (tile.placed != core::Placed::Lamp && tile.placed != core::Placed::Campfire &&
-                    tile.placed != core::Placed::XmasTree) {
+                    tile.placed != core::Placed::XmasTree &&
+                    tile.placed != core::Placed::JackOLantern && !small) {
                     continue;
                 }
                 float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + kTopScreenW / 2.0f;
                 float gy = (static_cast<float>(ty) + 0.5f - camY) * kScreenTilePx + kTopScreenH / 2.0f;
-                float flicker = tile.placed == core::Placed::Campfire
-                                    ? 3.0f * std::sin(static_cast<float>(animFrame_) * 0.31f)
-                                    : 0.0f;
+                bool flame = tile.placed == core::Placed::Campfire ||
+                             tile.placed == core::Placed::JackOLantern || small;
+                float flicker = flame ? 3.0f * std::sin(static_cast<float>(animFrame_) * 0.31f +
+                                                        static_cast<float>(tx * 7 + ty))
+                                      : 0.0f;
                 uint8_t a1 = static_cast<uint8_t>(dark * 42.0f);
                 uint8_t a2 = static_cast<uint8_t>(dark * 60.0f);
-                renderer.fillCircle(gx, gy - 16.0f, 46.0f + flicker, platform::rgba(255, 190, 96, a1));
-                renderer.fillCircle(gx, gy - 16.0f, 26.0f + flicker, platform::rgba(255, 214, 128, a2));
+                // Candles cast a smaller pool; the jack-o'-lantern glows
+                // a deeper orange and sits lower (it's on the ground).
+                float r1 = small ? 26.0f : 46.0f, r2 = small ? 14.0f : 26.0f;
+                float lift = small || tile.placed == core::Placed::JackOLantern ? 4.0f : 16.0f;
+                uint8_t g1 = tile.placed == core::Placed::JackOLantern ? 150 : 190;
+                renderer.fillCircle(gx, gy - lift, r1 + flicker, platform::rgba(255, g1, 96, a1));
+                renderer.fillCircle(gx, gy - lift, r2 + flicker, platform::rgba(255, 214, 128, a2));
+                // Flames are their own light: redraw lanterns and candles
+                // over the night tint so the carved face actually glows.
+                float tsx = gx - kScreenTilePx / 2.0f, tsy = gy - kScreenTilePx / 2.0f;
+                if (tile.placed == core::Placed::JackOLantern && dark > 0.2f) {
+                    static const int kLit[3] = {atlas_jack_1_idx, atlas_jack_2_idx, atlas_jack_3_idx};
+                    renderer.drawSprite(kLit[(animFrame_ / 10 + visHash(tx, ty)) % 3], tsx, tsy, 0.62f,
+                                        eye, kSpriteScale);
+                } else if (small) {
+                    static const int kCandleLit[3] = {atlas_candle_0_idx, atlas_candle_1_idx,
+                                                      atlas_candle_2_idx};
+                    renderer.drawSprite(kCandleLit[tile.decoTier % 3], tsx, tsy, 0.62f, eye,
+                                        kSpriteScale);
+                }
             }
         }
     }
@@ -2583,13 +2636,10 @@ void WorldScene::drawTabHeader(const platform::Renderer& renderer) const {
         char heldBuf[48];
         if (buildModeActive()) {
             const Buildable& b = kBuildables[buildGhostIdx_];
-            if (b.cost.stone > 0) {
-                snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%d Wood %d Stone)",
-                         core::kItemTable[b.item].name, b.cost.wood, b.cost.stone);
-            } else {
-                snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%d Wood)", core::kItemTable[b.item].name,
-                         b.cost.wood);
-            }
+            char costBuf[40];
+            formatBuildCost(b.cost, false, costBuf, sizeof(costBuf));
+            snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%s)", core::kItemTable[b.item].name,
+                     costBuf);
         } else {
             const core::ItemStack& held = selectedStack();
             snprintf(heldBuf, sizeof(heldBuf), "%s",
@@ -2658,13 +2708,10 @@ void WorldScene::drawInventoryTab(const platform::Renderer& renderer) const {
     char heldBuf[48];
     if (buildModeActive()) {
         const Buildable& b = kBuildables[buildGhostIdx_];
-        if (b.cost.stone > 0) {
-            snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%dW %dS)", core::kItemTable[b.item].name,
-                     b.cost.wood, b.cost.stone);
-        } else {
-            snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%dW)", core::kItemTable[b.item].name,
-                     b.cost.wood);
-        }
+        char costBuf[40];
+        formatBuildCost(b.cost, true, costBuf, sizeof(costBuf));
+        snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%s)", core::kItemTable[b.item].name,
+                 costBuf);
     } else {
         const core::ItemStack& held = selectedStack();
         snprintf(heldBuf, sizeof(heldBuf), "%s",

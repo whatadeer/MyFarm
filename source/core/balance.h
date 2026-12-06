@@ -220,6 +220,10 @@ constexpr int32_t kGrassRegrowSec = 1200;
 struct BuildCost {
     int wood;
     int stone;
+    // An optional third ingredient (the Halloween pieces: carving a
+    // jack-o'-lantern takes a Pumpkin, candles take Honey for the wax).
+    ItemId extra = kItemNone;
+    int extraCount = 0;
 };
 constexpr BuildCost kCostWorkbench = {6, 0}; // wood only - buildable bare-handed
 constexpr BuildCost kCostFence = {2, 0};
@@ -238,6 +242,15 @@ constexpr BuildCost kCostWell = {4, 10};
 constexpr BuildCost kCostBeehive = {8, 0};
 constexpr BuildCost kCostCampfire = {4, 2};
 constexpr BuildCost kCostLamp = {4, 2};
+// Halloween decor (Sorry pack). The jack-o'-lantern IS the carving: the
+// Hammer turns one Pumpkin into a lit lantern on the spot.
+constexpr BuildCost kCostJackOLantern = {0, 0, kItemPumpkin, 1};
+constexpr BuildCost kCostCandle = {1, 0, kItemHoney, 1};
+constexpr BuildCost kCostGravestone = {0, 4};
+// Pumpkin Pie: baked at a Campfire with a Pumpkin in hand (+ Wheat).
+constexpr int kPieWheat = 1;
+constexpr int kXpBakePie = 12;          // Farming
+constexpr int kGhostCandyPct = 50;      // mine ghosts drop Candy this often
 constexpr BuildCost kCostChair = {3, 0};
 constexpr BuildCost kCostRug = {2, 0};
 constexpr BuildCost kCostRugLong = {3, 0};

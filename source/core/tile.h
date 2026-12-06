@@ -110,6 +110,12 @@ enum class Placed : uint8_t {
     Boat = 36,      // water-only, like Bridge (but blocks - it's moored)
     Picnic = 37,    // blanket spread; art spills east (48px wide)
     Present = 38,
+    // Halloween decor (appended, save-safe). decoTier as usual: the
+    // jack-o'-lantern has one carving (lit at night), candles come in
+    // three sizes, gravestones in kGraveVariants styles.
+    JackOLantern = 39,
+    Candle = 40,
+    Gravestone = 41,
 };
 
 struct Tile {

@@ -1977,6 +1977,20 @@ def main():
     emit("yard_walk_r", tpath.crop((64, 0, 80, 16)))
     emit("yard_dirt_v", dpath.crop((48, 32, 64, 48)))
 
+    # Halloween decor and treats: the jack-o'-lantern's plain row (unlit,
+    # then three glow frames) plus its outlined lit frame as the icon;
+    # three candle sizes; pumpkin pie and candy corn.
+    pumpkins = load(HALLO / "carved_halloween_pumpkins.png")
+    for i in range(4):
+        emit(f"jack_{i}", pumpkins.crop((i * 16, 16, i * 16 + 16, 32)))
+    emit("jack_icon", pumpkins.crop((48, 0, 64, 16)))
+    candles = load(HALLO / "candels.png")
+    for i in range(3):
+        emit(f"candle_{i}", candles.crop((i * 16, 0, i * 16 + 16, 16)))
+    treats = load(HALLO / "candy_and_pumkinpie.png")
+    emit("treat_pie", treats.crop((0, 0, 16, 16)))
+    emit("treat_candy", treats.crop((32, 0, 48, 16)))
+
     # Halloween mobs: 16px frames. Spiders and the golden spider (mine
     # foes) and the ghost take 5 frames of the 15-/10-frame idle rows;
     # mice take 4 walk frames (row 1) plus one sitting frame (row 2).

@@ -1195,7 +1195,9 @@ bool WorldScene::canPlaceGhost(core::ItemId item, int32_t tx, int32_t ty) const 
 
 bool WorldScene::canAffordCost(const core::BuildCost& cost) const {
     return state_->inventory.countOf(core::kItemWood) >= cost.wood &&
-           state_->inventory.countOf(core::kItemStone) >= cost.stone;
+           state_->inventory.countOf(core::kItemStone) >= cost.stone &&
+           (cost.extraCount <= 0 ||
+            state_->inventory.countOf(cost.extra) >= cost.extraCount);
 }
 
 bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::ItemId item) {
@@ -1228,6 +1230,9 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
             break;
         }
         case core::kItemLamp: tile.placed = core::Placed::Lamp; break;
+        case core::kItemJackOLantern: tile.placed = core::Placed::JackOLantern; break;
+        case core::kItemCandle: tile.placed = core::Placed::Candle; break;
+        case core::kItemGravestone: tile.placed = core::Placed::Gravestone; break;
         case core::kItemChair: tile.placed = core::Placed::Chair; break;
         case core::kItemRug: tile.placed = core::Placed::Rug; break;
         case core::kItemRugLong: tile.placed = core::Placed::RugLong; break;
@@ -1332,11 +1337,14 @@ bool WorldScene::buildFromMaterials(core::Tile& tile, int32_t tx, int32_t ty, co
     if (!applyPlacement(tile, tx, ty, item)) return false;
     if (cost.wood > 0) state_->inventory.remove(core::kItemWood, cost.wood);
     if (cost.stone > 0) state_->inventory.remove(core::kItemStone, cost.stone);
+    if (cost.extraCount > 0) state_->inventory.remove(cost.extra, cost.extraCount);
+    if (item == core::kItemJackOLantern) setStatus("You carve a jack-o'-lantern!");
     if (item == core::kItemClone) {
         for (core::ItemId gem : kGems) state_->inventory.remove(gem, core::kCloneGemCount);
     }
     // Construction teaches construction - bigger builds teach more.
-    awardXp(core::Skill::Building, core::kXpBuildPerMaterial * (cost.wood + cost.stone));
+    awardXp(core::Skill::Building,
+            core::kXpBuildPerMaterial * (cost.wood + cost.stone + cost.extraCount));
     return true;
 }
 
@@ -1597,6 +1605,7 @@ void WorldScene::doContextualAction() {
             int variants = wood ? 4 : 3;
             if (tile.placed == core::Placed::HayBale) variants = 2; // small/long bale
             if (tile.placed == core::Placed::Present) variants = 5; // wrap colors
+            if (tile.placed == core::Placed::Gravestone) variants = core::kGraveVariants;
             // Overworld walls toggle tall facade <-> low interior trim
             // (the 9-slice kit) - open-roof houses look great trimmed.
             if (tile.placed == core::Placed::Wall) variants = 2;
@@ -1686,6 +1695,20 @@ void WorldScene::doContextualAction() {
         case core::ActionA::ForageMushroom:
             gatherAt(tile, tx, ty, core::Decoration::Mushroom, core::kMushroomBalance, now);
             return;
+        case core::ActionA::BakePie:
+            if (state_->inventory.countOf(core::kItemWheat) < core::kPieWheat) {
+                setStatus("A pie needs %d Wheat too", core::kPieWheat);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemPumpkin, 1);
+            state_->inventory.remove(core::kItemWheat, core::kPieWheat);
+            state_->inventory.add(core::kItemPumpkinPie, 1);
+            awardXp(core::Skill::Farming, core::kXpBakePie);
+            setStatus("Baked a Pumpkin Pie!");
+            platform::playSfx(platform::Sfx::Harvest);
+            actionTimer_ = 20;
+            return;
         case core::ActionA::ForageNest:
             gatherAt(tile, tx, ty, core::Decoration::SpiderNest, core::kSpiderNestBalance, now);
             return;
@@ -1752,11 +1775,9 @@ void WorldScene::doContextualAction() {
             if (buildFromMaterials(tile, tx, ty, ghost, cost)) {
                 actionTimer_ = 20;
             } else if (!canAffordCost(cost)) {
-                if (cost.stone > 0) {
-                    setStatus("Need %d Wood, %d Stone", cost.wood, cost.stone);
-                } else {
-                    setStatus("Need %d Wood", cost.wood);
-                }
+                char costBuf[40];
+                formatBuildCost(cost, false, costBuf, sizeof(costBuf));
+                setStatus("Need %s", costBuf);
             } else {
                 setStatus("Can't place there");
             }
