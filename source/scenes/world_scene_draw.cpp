@@ -2633,7 +2633,7 @@ void WorldScene::drawTabHeader(const platform::Renderer& renderer) const {
     // entire build UI now, no separate tab. Skills tab only: Inventory
     // folds this same info into its tool bar row instead (drawInventoryTab).
     if (hudTab_ == HudTab::Skills) {
-        char heldBuf[48];
+        char heldBuf[80];
         if (buildModeActive()) {
             const Buildable& b = kBuildables[buildGhostIdx_];
             char costBuf[40];
@@ -2705,7 +2705,7 @@ void WorldScene::drawInventoryTab(const platform::Renderer& renderer) const {
     // separate tab), otherwise just the held item's name. A tool's own
     // highlighted slot already shows which one is equipped, so this reads
     // mostly for non-tool selections (seeds, sapling, produce to plant).
-    char heldBuf[48];
+    char heldBuf[80];
     if (buildModeActive()) {
         const Buildable& b = kBuildables[buildGhostIdx_];
         char costBuf[40];
