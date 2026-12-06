@@ -1684,6 +1684,17 @@ def main():
     emit("prop_crate", normalize(keep_largest(probs.crop((36, 3, 60, 29))), 32, 32))
     emit("prop_sack", normalize(keep_largest(probs.crop((16, 32, 32, 48))), 16, 16))
     emit("prop_pot", normalize(keep_largest(probs.crop((80, 0, 96, 32))), 16, 32))
+    # --- Leftover art: the rest of Dungeon_probs (mine floor props) ---------
+    # Tight alpha-box crops (atlas budget): drawMine's kMinePropArt table
+    # carries the same w/h and bottom-centers each on its cell. Which prop
+    # lands where is core::mineFloorPropAt's pure (floor, x, y) hash.
+    for pname, box in [("prop_orecrate", (36, 37, 60, 63)),
+                       ("prop_orebox", (16, 49, 32, 64)),
+                       ("prop_smallcrate", (2, 33, 14, 47)),
+                       ("prop_jar", (67, 49, 77, 62)),
+                       ("prop_jars", (102, 36, 120, 58)),
+                       ("prop_bigpot", (65, 32, 79, 48))]:
+        emit(pname, probs.crop(box))
 
     # Dedicated fishing wait poses (rod out over the water, 2-frame bob):
     # row 2 of each 48px fishing sheet; side faces right, mirrored for

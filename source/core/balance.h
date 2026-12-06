@@ -339,6 +339,13 @@ constexpr int kGoldSpiderBonusOre = 2;
 constexpr int kMouseFallPct = 35;  // harmless field mice, any hour
 constexpr int kGhostNightPct = 30; // harmless drifting ghosts, night only
 
+// --- Leftover Sprout Lands art: mine decor (core/mine_decor) ---------------
+// Draw-time cosmetic scatter, hashed from (floor, x, y) - no RNG draws, so
+// mine layouts stay byte-identical. Deep floors (kMineDeepFloor+) use the
+// pack's darker ground and lean toward ore crates.
+constexpr int kMineDeepFloor = 5;
+constexpr int kMinePropOneIn = 29; // open floor cell carries a prop
+
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land
 // it trains Athletics (levels grow the pool), in open water it's a fast

@@ -17,6 +17,7 @@
 #include "core/daylight.h"
 #include "core/growth_timer.h"
 #include "core/interior.h"
+#include "core/mine_decor.h"
 #include "core/mine_gen.h"
 #include "core/wall_autotile.h"
 #include "platform/audio.h"
@@ -669,33 +670,39 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                                         kSpriteScale);
                 }
             }
-            // Abandoned-delving flavor (dungeon props sheet): the odd
-            // crate, sack, or pot on open floor. Purely visual.
+            // Abandoned-delving flavor (Dungeon_probs sheet): crates, ore
+            // heaps, pots and jars on open floor. Purely visual - which
+            // prop sits where is core::mineFloorPropAt's pure hash of
+            // (floor, x, y), so mine layouts never change.
             if (k == 0) {
-                uint32_t ph = visHash(tx * 3 + 1, ty * 5 + mineFloor_ * 17);
-                if (ph % 43 == 0) {
-                    // Tall props (crate/pot) skip spots directly north of
-                    // a wall - their art would dangle over the wall band.
-                    bool wallBelow = ty + 1 < kMineH &&
-                                     (mine_[ty + 1][tx] == 1 || mine_[ty + 1][tx] == 6);
-                    switch ((ph / 43) % 3) {
-                        case 0:
-                            if (!wallBelow) {
-                                renderer.drawSprite(atlas_prop_crate_idx, sx - 16.0f,
-                                                    sy - 32.0f, 0.06f, eye, kSpriteScale);
-                            }
-                            break;
-                        case 1:
-                            renderer.drawSprite(atlas_prop_sack_idx, sx, sy, 0.06f, eye,
-                                                kSpriteScale);
-                            break;
-                        default:
-                            if (!wallBelow) {
-                                renderer.drawSprite(atlas_prop_pot_idx, sx, sy - 32.0f, 0.06f,
-                                                    eye, kSpriteScale);
-                            }
-                            break;
-                    }
+                core::MineProp prop = core::mineFloorPropAt(mineFloor_, tx, ty);
+                // Tall props skip spots directly north of a wall - their
+                // art would dangle over the wall band.
+                bool wallBelow = ty + 1 < kMineH &&
+                                 (mine_[ty + 1][tx] == 1 || mine_[ty + 1][tx] == 6);
+                if (prop != core::MineProp::None && !(wallBelow && core::minePropIsTall(prop))) {
+                    // Sprite + its atlas-px size; drawn bottom-centered
+                    // on the cell.
+                    struct PropArt {
+                        int sprite;
+                        int w, h;
+                    };
+                    static const PropArt kMinePropArt[] = {
+                        {-1, 0, 0},
+                        {atlas_prop_crate_idx, 32, 32},
+                        {atlas_prop_sack_idx, 16, 16},
+                        {atlas_prop_pot_idx, 16, 32},
+                        {atlas_prop_orecrate_idx, 24, 26},
+                        {atlas_prop_orebox_idx, 16, 15},
+                        {atlas_prop_smallcrate_idx, 12, 14},
+                        {atlas_prop_jar_idx, 10, 13},
+                        {atlas_prop_jars_idx, 18, 22},
+                        {atlas_prop_bigpot_idx, 14, 16},
+                    };
+                    const PropArt& art = kMinePropArt[static_cast<int>(prop)];
+                    float px = sx + (16.0f - static_cast<float>(art.w)) * kSpriteScale / 2.0f;
+                    float py = sy + (16.0f - static_cast<float>(art.h)) * kSpriteScale;
+                    renderer.drawSprite(art.sprite, px, py, 0.06f, eye, kSpriteScale);
                 }
             }
             if (k == 4 || k == 5) {
