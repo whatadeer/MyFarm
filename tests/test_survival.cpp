@@ -22,7 +22,9 @@ static void test_rpg_item_table_is_complete() {
     for (int i = 0; i < kRpgItemCount; i++) CHECK(kRpgItemDefs[i].name != nullptr);
     CHECK_STREQ(kRpgItemDefs[kRpgCopperBar - kRpgItemBase].name, "Copper Bar");
     CHECK_STREQ(kRpgItemDefs[kRpgSapTap - kRpgItemBase].name, "Sap Tap");
-    CHECK_STREQ(anyItemDef(glyphSeedFor(kSpellWither))->name, "Wither Glyph");
+    CHECK_STREQ(anyItemDef(glyphSeedFor(kSpellMirrorBind))->name, "Mirror Bind Glyph");
+    CHECK_STREQ(anyItemDef(kRpgHotSpring)->name, "Hot Spring");
+    CHECK_STREQ(anyItemDef(kRpgSeaChowder)->name, "Sea Chowder");
     CHECK_STREQ(anyItemDef(glyphSeedFor(kSpellQuicken))->name, "Quicken Glyph");
     CHECK(anyItemDef(core::kItemWood) != nullptr);
     CHECK(anyItemDef(core::kItemNone) == nullptr);
@@ -274,16 +276,97 @@ static void test_max_hp_grows_with_combat() {
 
 static void test_night_spawn_rules() {
     SurvivalState s;
-    CHECK(nightSpawnChancePct(s, 0.5f, 400, 100, 100, 0) == 0); // not dark enough
-    CHECK(nightSpawnChancePct(s, 1.0f, 400, 8, 100, 0) == 0);   // by a lamp
-    CHECK(nightSpawnChancePct(s, 1.0f, 400, 100, 12, 0) == 0);  // at camp
-    CHECK(nightSpawnChancePct(s, 1.0f, 400, 100, 100, 4) == 0); // at the cap
-    CHECK(nightSpawnChancePct(s, 1.0f, 0, 100, 100, 0) == 20);
-    CHECK(nightSpawnChancePct(s, 1.0f, 400, 100, 100, 0) == 40);
-    CHECK(nightSpawnChancePct(s, 1.0f, 5000, 100, 100, 0) == 60);
+    NightSpot pine;
+    pine.climate = Climate::Pine;
+    pine.tilesFromSpawn = 400;
+    CHECK(nightSpawnChancePct(s, pine, 0.5f, 0) == 0); // not dark enough
+    CHECK(nightSpawnChancePct(s, pine, 1.0f, 0) == 40);
+    CHECK(nightSpawnChancePct(s, pine, 1.0f, 4) == 0); // at the cap
+    NightSpot p = pine;
+    p.tilesToLight = 8; // by a campfire/lamp
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 0);
+    p = pine;
+    p.tilesToLantern = 14; // a Spirit Lantern reaches further
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 0);
+    p.tilesToLantern = 15;
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 40);
+    p = pine;
+    p.tilesToCamp = 12;
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 0);
+    p = pine;
+    p.indoors = true; // a lit home is safe
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 0);
+    p = pine;
+    p.biomeRestored = true; // half the danger
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 20);
+    p = pine;
+    p.tilesFromSpawn = 5000;
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 60);
+    // Outer biomes are dangerous from their first tile...
+    p = pine;
+    p.tilesFromSpawn = 0;
+    CHECK(nightSpawnChancePct(s, p, 1.0f, 0) == 20);
+    // ...the heartland is quiet near home.
+    NightSpot meadow;
+    meadow.tilesFromSpawn = 149;
+    CHECK(nightSpawnChancePct(s, meadow, 1.0f, 0) == 0);
+    meadow.tilesFromSpawn = 200;
+    CHECK(nightSpawnChancePct(s, meadow, 1.0f, 0) == 30);
     s.nightWardSec = 10.0f;
-    CHECK(nightSpawnChancePct(s, 1.0f, 400, 100, 100, 0) == 0);
+    CHECK(nightSpawnChancePct(s, pine, 1.0f, 0) == 0);
     CHECK(nightFoesFlee(0.2f) && !nightFoesFlee(0.5f));
+    CHECK(inSafeLight(8, 9999) && inSafeLight(9999, 14) && !inSafeLight(9, 15));
+}
+
+static void test_preserve_and_perks_stretch_buffs() {
+    SurvivalState s;
+    consume(s, kRpgVeggieSoup, 6);
+    CHECK(s.warmedSec == 300.0f);
+    s = SurvivalState{};
+    castPreserve(s, 200);
+    consume(s, kRpgVeggieSoup, 6);
+    CHECK(s.warmedSec == 600.0f);
+    ConsumeMods mods;
+    mods.distilling = true;
+    consume(s, kRpgIronskinElixir, 6, mods); // 180 * 1.5 * 2
+    CHECK(s.ironskinSec == 540.0f);
+    // Preserve's window runs out.
+    Environment env;
+    tickSurvival(s, env, kPreserveWindowSec);
+    s.ironskinSec = 0.0f;
+    consume(s, kRpgIronskinElixir, 6);
+    CHECK(s.ironskinSec == kIronskinSec);
+    // Hearty Meals: dishes only.
+    s = SurvivalState{};
+    s.fullness = 0.0f;
+    mods = ConsumeMods{};
+    mods.heartyMeals = true;
+    consume(s, kRpgBread, 6, mods);
+    CHECK(s.fullness == 50.0f);
+    s.fullness = 0.0f;
+    consume(s, core::kItemApple, 6, mods);
+    CHECK(s.fullness == 12.0f);
+}
+
+static void test_milestones_cover_every_skill() {
+    int perSkill[kAllSkillCount] = {};
+    for (int i = 0; i < kMilestoneCount; i++) {
+        const Milestone& m = kMilestones[i];
+        CHECK(m.skill < kAllSkillCount);
+        CHECK(m.level >= 1 && m.level <= 100);
+        CHECK(static_cast<int>(m.unlock) == i); // table in enum order
+        perSkill[m.skill]++;
+    }
+    CHECK(kMilestoneCount == static_cast<int>(Unlock::Count));
+    for (int sIdx = 0; sIdx < kAllSkillCount; sIdx++) CHECK(perSkill[sIdx] >= 2);
+    int levels[kAllSkillCount] = {};
+    for (int& l : levels) l = 1;
+    CHECK(!hasUnlock(Unlock::Greenhouse, levels));
+    levels[sk(core::Skill::Farming)] = 20;
+    CHECK(hasUnlock(Unlock::Greenhouse, levels));
+    CHECK(hasUnlock(Unlock::CalmSpirits, levels));
+    CHECK(milestone(Unlock::Shearing).level == 30);
+    CHECK(milestone(Unlock::Spearfishing).skill == sk(core::Skill::Fishing));
 }
 
 static void test_night_foes_by_climate() {
@@ -327,6 +410,8 @@ int main() {
     RUN(test_max_hp_grows_with_combat);
     RUN(test_night_spawn_rules);
     RUN(test_night_foes_by_climate);
+    RUN(test_preserve_and_perks_stretch_buffs);
+    RUN(test_milestones_cover_every_skill);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

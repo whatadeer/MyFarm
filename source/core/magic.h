@@ -52,11 +52,21 @@ struct MagicState {
     uint8_t sapBonusUses = 0;     // Philosopher's Sap drunk
     int64_t bossLastKill[5] = {}; // for the rematch cooldown
     bool heartAwakened = false;
+    int16_t stokeCharges = 0;     // Ember's Stoke: coal-free Forge crafts left
 };
 
 inline bool schoolUnlocked(const MagicState& m, School s) {
     return s != School::None && (m.schoolsUnlocked >> static_cast<int>(s)) & 1;
 }
+
+// --- The fading land -----------------------------------------------------------
+// Each biome belongs to one school; restoring that school's shrine brings
+// the biome back (full colour, rare spawns x2, half the night spawns).
+// Meadow/Birch/Cherry -> Bloom, Snow -> Frost, Pine -> Ember, Fall -> Hollow.
+School schoolOfClimate(Climate c);
+bool biomeRestored(const MagicState& m, Climate c);
+constexpr int kRestoredRareSpawnPct = 200;
+int rareSpawnPct(const MagicState& m, Climate c); // 100 or kRestoredRareSpawnPct
 
 // --- Sap -----------------------------------------------------------------------
 float maxSap(const MagicState& m, int spiritLevel);
@@ -95,6 +105,17 @@ struct HarvestResult {
 // Harvest a mature plot: counts toward the spell's rank.
 HarvestResult harvestGlyph(MagicState& m, const GlyphPlot& p, int64_t now, int spiritLevel);
 
+// --- Bloom's Quicken on crops ---------------------------------------------------
+// Growth rate in percent: 100 + 50 if watered + 100 if quickened.
+int cropGrowthPct(bool watered, bool quickened);
+// The crop stage formula with both bonuses (replaces crop.cpp's 1.5x rule
+// at merge; identical when not quickened).
+int boostedCropStage(int64_t plantedAt, int64_t now, int32_t secPerStage, int numStages,
+                     bool watered, bool quickened);
+// Only seedlings (stage 0), once per crop - so Quicken never ripens anything
+// on the spot.
+bool canQuicken(int stageNow, bool alreadyQuickened);
+
 // --- Casting ---------------------------------------------------------------------
 // 0 = not known yet; 1..3. Rank needs both harvests and Spiritcraft level.
 int spellRank(const MagicState& m, SpellId s, int spiritLevel);
@@ -104,7 +125,17 @@ struct CastResult {
     int power = 0; // the rank's power value
     int xp = 0;    // Spiritcraft XP (= Sap spent)
 };
+// Spends Sap. Effects that live in MagicState are applied here (Stoke adds
+// its charges); every other effect is the caller's, using `power`
+// (Preserve -> survival castPreserve, Phoenix Ash -> SurvivalState::phoenixPct,
+// Chill Ward -> chillWardSec, Kindle -> a timed fire, ...).
 CastResult castSpell(MagicState& m, SpellId s, int spiritLevel);
+
+// --- The Clone Mirror (top of the Hollow school) ---------------------------------
+// Building it needs Building 100 AND Mirror Bind learned; its work radius
+// is Mirror Bind's power (0 = can't build).
+bool canBuildCloneMirror(const MagicState& m, int spiritLevel, int buildingLevel);
+int cloneWorkRadius(const MagicState& m, int spiritLevel);
 
 // --- Shrines & the Ancient Heart ------------------------------------------------
 struct ShrineDef {
@@ -122,6 +153,10 @@ struct ShrineDef {
 const ShrineDef& shrineDef(School s);
 
 enum class RestoreResult : uint8_t { Ok, AlreadyRestored, LevelTooLow, MissingOffering };
+// The school's first spell: restoring its shrine hands you this glyph seed.
+SpellId firstSpellOf(School s);
+// Spends the offering, unlocks the school (and wakes its boss), and gives
+// the first glyph seed into `bag`.
 RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLevel);
 
 // Boss summons at its restored shrine; a defeated boss returns after

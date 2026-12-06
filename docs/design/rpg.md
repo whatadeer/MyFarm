@@ -1,33 +1,93 @@
 # MyFarm survival RPG: phases 3-7 spec
 
-This is the rulebook for turning MyFarm into a survival RPG: survival
-(phase 3), gear and bosses (4), five new skills (5), Wildcraft magic (6), and
-shrines plus the endgame (7). Every number here is also in code, in host-tested
-modules that no scene uses yet:
+This is the rulebook for turning MyFarm's farming sandbox into a survival RPG
+with a reason to exist: survival (phase 3), gear and bosses (4), new skills,
+spirit villagers and every-item-has-a-use (5), Wildcraft magic (6), and
+shrines plus the endgame (7).
+
+Every number is also in code. These host-tested modules aren't wired into any
+scene yet:
 
 | Module | Covers |
 |---|---|
-| [`source/core/rpg_balance.h`](../../source/core/rpg_balance.h) | new item, skill and spell IDs; every tunable constant |
-| [`source/core/survival.*`](../../source/core/survival.h) | Fullness, Warmth, buffs, food values, knockout, night threats |
+| [`source/core/rpg_balance.h`](../../source/core/rpg_balance.h) | new item, skill and spell IDs; skill milestones; every tunable constant |
+| [`source/core/survival.*`](../../source/core/survival.h) | Fullness, Warmth, buffs (Preserve, Distilling, Hearty Meals), food values, knockout, night threats and safe zones |
 | [`source/core/gear.*`](../../source/core/gear.h) | weapon and armour tables, damage formulas, bosses, the Warden |
-| [`source/core/recipes.*`](../../source/core/recipes.h) | every Cooking, Smithing and Alchemy recipe, and the craft transaction |
-| [`source/core/magic.*`](../../source/core/magic.h) | Sap, glyph seeds and plots, spell ranks, casting, shrines, the Ancient Heart |
+| [`source/core/recipes.*`](../../source/core/recipes.h) | every recipe, the teaching gate, Ember's Stoke, the craft transaction |
+| [`source/core/spirits.*`](../../source/core/spirits.h) | spirit villagers: homes, calming, requests, lessons, rewards |
+| [`source/core/magic.*`](../../source/core/magic.h) | Sap, glyphs, ranks, casting, Quicken on crops, restored biomes, shrines, bosses, the Clone Mirror, the Ancient Heart |
 
 If this document and the code disagree, the code wins. Fix the document.
-[`rpg-integration.md`](rpg-integration.md) says how to wire it all in.
+[`rpg-integration.md`](rpg-integration.md) says how to wire it in.
+
+## Why: the problem this fixes
+
+A review of today's game found three gaps:
+
+- **Produce goes nowhere.** Crops, eggs, milk, honey, fish and truffles only
+  heal in the mine, and ore, coal and truffles have no use at all.
+- **Skills only feed themselves.** Every skill only unlocks harder versions of
+  its own nodes.
+- **The overworld has no risk.**
+
+This spec gives every item a job (see the [item-use table](#every-item-has-a-use)),
+gives every skill milestones that open new activities (§5.2), and makes the
+far country dangerous at night (§3.6).
+
+## The premise: the land is fading
+
+The four shrines have gone dark and the land is fading with them:
+
+- Colours are washed out.
+- Rare things have stopped appearing.
+- The restless dead wander at night.
+- The **fall biome is the land halfway to death**: the furthest gone, and where
+  the dead are thickest.
+
+Each biome belongs to one shrine:
+
+| Biome | School |
+|---|---|
+| Meadow, Birch, Cherry (the heartland) | Bloom |
+| Snowlands | Frost |
+| Pine | Ember |
+| Fall | Hollow |
+
+**Restoring a biome's shrine brings that biome back:**
+
+- full colour (a renderer saturation flag)
+- rare spawns ×2 (`rareSpawnPct`: rare node variants, blooms, sea life)
+- half the night spawns
+- its magic school wakes
+
+Healing all four, and then the Ancient Tree at the heart of everything, is the
+long-term goal. There are no NPCs, only the spirits you calm and house
+yourself.
+
+### Three loops
+
+| Loop | Time | Shape |
+|---|---|---|
+| **Short** | minutes | gather → cook or craft → stay fed and warm → push a little further before dark |
+| **Medium** | an evening | a spirit's request → grow, cook, brew or forge it → it teaches a recipe, blueprint or glyph → that opens a new dish, a safer night, a new spell, a new area |
+| **Long** | weeks | four shrines → four bosses → four Heart Shards → heal the Ancient Tree |
 
 ## 0. Ground rules
 
 The design follows the game's existing pacing and conventions:
 
-- **Two clocks.** Things in the world (crops, regrowth, animals, and now glyph
-  plots, Sap Taps and boss rematches) run on wall-clock time through
-  `growth_timer.h`, so they keep going while the app is closed. Things in your
-  body (Fullness, Warmth, buffs, Sap regen) run on play time (`dt`), so nobody
-  comes back from a week away to a starved character.
+- **The world keeps going while you're away, but your body doesn't.**
+  - Wall-clock time (`growth_timer.h`): crops, regrowth, animals, glyph plots,
+    Sap Taps, spirit request cooldowns, boss rematches.
+  - Play time (`dt`): Fullness, Warmth, buffs, Sap regen.
+  - Nobody returns from a week away starved, and nothing in the world waits
+    for you.
 - **One day is 48 real minutes** (`kDayLengthSec`). There are 14 h of daylight
   and roughly 20 real minutes of real dark. Night rules key off
   `core::darkness()`.
+- **No spoilage.** Food never rots. Frost's *Preserve* stretches what food
+  *does* rather than fighting a decay system nobody asked for. Spoilage would
+  punish the offline world clock, which rule one exists to protect.
 - **Levels use the existing curve** (`skills.cpp`, base 40 XP, ×1.05 per level,
   cap 100). Total XP needed to reach each level:
 
@@ -36,9 +96,9 @@ The design follows the game's existing pacing and conventions:
   | Total XP | 172 | 439 | 780 | 1,216 | 2,484 | 4,550 | 7,919 | 13,407 | 28,754 | 99,347 |
 
 - **HP is in half-hearts.** `kMaxHp = 6` (three hearts). Foes hit for 1-2 and
-  bosses for 2-4. All numbers stay that small.
-- **Nothing is handed out.** Every new item comes from the world, a station or
-  a boss.
+  bosses for 2-4.
+- **Nothing is handed out.** Every item comes from the world, a station, a
+  spirit or a boss.
 
 ---
 
@@ -52,21 +112,22 @@ The design follows the game's existing pacing and conventions:
 | Drain | 100 per 2,400 s of play (40 min, just under a day), so two or three meals a day |
 | Sprinting | drain ×1.5 |
 | Hard swimming | drain ×1.25 |
-| Chilled (Warmth < 30) | drain ×1.25 (shivering) |
+| Chilled | drain ×1.25 |
 | Hungry (< 25) | stamina regen ×0.5 |
 | Fed (≥ 50) | +1 HP every 60 s |
 | Well fed (≥ 80) | +1 HP every 20 s, stamina regen ×1.25 (unless chilled) |
 | Starving (0) | −1 HP every 30 s; no regen |
-| Sleeping in a bed | −20 Fullness (the night is fast-forwarded), Warmth to full |
+| Bed | −20 Fullness (the night is fast-forwarded), Warmth to full |
 
-**Food values.** Raw food heals exactly what `mine_combat.cpp`'s
-`healValueOf` heals today, so nothing gets weaker. Raw food also adds a little
-Fullness. Cooked dishes are where the real Fullness is.
+**Food values.** Raw food heals exactly what `mine_combat.cpp`'s `healValueOf`
+heals today, plus a little Fullness. Cooked dishes (§5.4) are where the real
+Fullness is.
 
 | Raw food | Fullness | Heal |
 |---|---|---|
 | Berries | 6 | 1 |
 | Mushroom | 4 | 1 |
+| Truffle | 6 | 1 |
 | Apple, Orange, Pear, Peach | 12 | 2 |
 | Egg | 6 | 1 |
 | Milk | 10 | 2 |
@@ -79,7 +140,7 @@ Fullness. Cooked dishes are where the real Fullness is.
 | Beetroot, Cucumber | 8 | 1 |
 | Starfruit | 20 | 3 |
 | Corn | 10 | 2 |
-| Minnow (FishSmall) | 8 | 2 |
+| Minnow | 8 | 2 |
 | Shrimp, Clownfish | 6 | 2 |
 | Snail | 4 | 2 |
 | FishMed, Octopus | 12 | 3 |
@@ -89,7 +150,7 @@ Fullness. Cooked dishes are where the real Fullness is.
 | Lobster, Turtle | 16 | 4 |
 | Ray | 14 | 4 |
 
-Wheat and Sunflower aren't eaten raw. Dishes are in §5.3.
+Wheat and Sunflower aren't eaten raw.
 
 ### 3.2 Warmth
 
@@ -98,30 +159,31 @@ Wheat and Sunflower aren't eaten raw. Dishes are in §5.3.
 | Max / new game | 100 / 100 |
 | Chilled (< 30) | stamina regen ×0.5, hunger ×1.25 |
 | Freezing (0) | −1 HP every 20 s, move speed ×0.8, no regen |
-| Recovery | +0.5/s wherever the air isn't cold (ambient cold = 0) |
+| Recovery | +0.5/s wherever the air isn't cold |
 
 Ambient cold per second is interpolated between the day and night values by
 `darkness()`:
 
-| Climate | Day | Night | Empty from full, unprotected |
+| Climate | Day | Night | Unprotected |
 |---|---|---|---|
 | Meadow / Birch / Cherry | 0 | 0.06 | a 20-min night costs ~72: chilled, never frozen |
-| Pine | 0 | 0.10 | ~17 min of night |
+| Pine | 0 | 0.10 | ~17 min of night to empty |
 | Fall | 0.02 | 0.10 | ~17 min of night |
 | Snow | 0.15 | 0.30 | 11 min by day, ~5.5 min at night |
-| any rain front | +0.05 | +0.05 | |
+| rain front | +0.05 | +0.05 | |
 | snowfall (a rain front in Snow) | +0.10 | +0.10 | |
 | wet (60 s after swimming) | +0.10 | +0.10 | |
-| indoors, or in the mine | 0 | 0 | steady temperature |
+| indoors, or the mine | 0 | 0 | steady temperature |
 
-**Warmth sources** add heat per second (net = heat − cold):
+**Warmth sources** add heat per second; net = heat − cold:
 
 | Source | Heat/s | Range |
 |---|---|---|
-| Lit Campfire (existing `Placed::Campfire`) | +2.0 | 3 tiles (beats even a Snowlands night) |
-| *Kindle* spell fire | +2.0 | 3 tiles, for its duration |
+| Lit Campfire | +2.0 | 3 tiles |
+| *Kindle* fire | +2.0 | 3 tiles |
+| Hot Spring (blueprint) | +3.0 | 4 tiles |
 | Lamp | +0.15 | 2 tiles |
-| Indoors (any interior room) | +0.5 | plus ambient cold drops to 0 |
+| Indoors | +0.5 | plus no cold at all |
 | Bed | Warmth to 100 | on sleep |
 
 **Cold reducers** multiply the cold before it is applied:
@@ -129,12 +191,19 @@ Ambient cold per second is interpolated between the day and night values by
 | Reducer | Effect |
 |---|---|
 | Armour insulation | cold × (1 − Σ insulation), capped at 80%. A full wool set gives 60% |
-| *Warmed* buff (warm dishes, Honey Tea, Warming Brew, *Hearth Glow*) | cold ×0.5 |
-| *Chill Ward* spell | cold ×0 |
+| *Warmed* buff (warm dishes, Honey Tea, Warming Brew) | cold ×0.5 |
+| *Chill Ward* | cold ×0 |
 
-### 3.3 Buffs from potions
+### 3.3 Buffs
 
-| Buff | Duration (play) | Effect |
+Buffs gained from food and potions are stretched by two things, which
+multiply together:
+
+- **Distilling** (Alchemy 40): potion buffs ×1.5.
+- **Preserve** (Frost): for 10 minutes after casting, every buff you gain lasts
+  150/175/200% as long, by rank.
+
+| Buff | Base duration | Effect |
 |---|---|---|
 | Warmed | per dish (300-900 s), Warming Brew 600 s | cold ×0.5 |
 | Stamina Tonic | 120 s | stamina refilled, regen ×2 |
@@ -146,47 +215,51 @@ Ambient cold per second is interpolated between the day and night values by
 
 ### 3.4 Hearts
 
-You start with three hearts (6 HP) and gain one more heart (+2 HP) for every 15
-Combat levels, up to 9 hearts (18 HP) at Combat 90 or higher. HP now persists in
-the save, because starving between sessions has to stick.
+You start with three hearts and gain one more for every 15 Combat levels, up
+to 9 hearts (18 HP) at Combat 90 or higher. HP now persists in the save.
 
-### 3.5 Soft knockout
+### 3.5 Knockout: one rule everywhere, mine included
 
-When HP reaches 0, from any cause:
+When HP reaches 0:
 
 1. **Phoenix Ash armed:** you revive on the spot at its rank's % of max HP. The
-   charge is used up. Nothing else happens.
-2. **Otherwise** you wake at your Camp (or at spawn if you have no Camp) with:
+   charge is used up.
+2. **Otherwise** you wake at your Camp (or at spawn if you have no Camp), or at
+   the mine shaft if you fell underground. You wake with:
    - 50% of max HP
    - Fullness at least 30
    - Warmth at least 50
-3. **Item loss.** Half of every carried stack, rounded up, goes into a satchel
-   of ground items left on the tile where you fell. A stack of 1 is lost
-   completely. Existing `GroundItem`s never expire, so you can go back for it.
-4. **Never lost:** tools, weapons and armour (any Tool-category item) and Heart
-   Shards.
+3. **Item loss.** Half of every carried stack, rounded up, is left in a
+   **satchel** where you fell. A stack of 1 goes into the satchel whole. In
+   the overworld the satchel is ground items on that tile. In the mine it is
+   kept per floor and lies at the spot you fell next time you reach that floor.
+   Satchels never expire, so you can walk back for them.
+4. **Never lost:** tools, weapons, armour and Heart Shards.
 5. **Elixir of Return active:** you still go home, but nothing drops.
 
-The mine keeps its current blackout. You wake at the shaft and lose nothing:
-the mine has no knockout drop.
+### 3.6 Night threats and safe zones
 
-### 3.6 Night threats
+The outer biomes are dangerous after dark. A lit home is always safe.
 
 | Rule | Value |
 |---|---|
-| Spawn checks | every 15 s while `darkness ≥ 0.6`, overworld only |
-| No spawn within | 8 tiles of a lit Campfire/Lamp/Kindle, 12 tiles of the Camp, or while Night Ward is active |
+| Spawn checks | every 15 s while `darkness ≥ 0.6` |
+| **Safe zones** (nothing spawns, and night foes won't step inside) | within 8 tiles of a lit Campfire, Lamp or *Kindle* fire · within 14 tiles of a Spirit Lantern · within 12 tiles of the Camp · indoors · while Night Ward is active |
+| Quiet heartland | no spawns in Meadow/Birch/Cherry within 150 tiles of spawn. Pine, Snow and Fall are dangerous from their first tile |
+| Restored biome | half the spawn chance |
 | Cap | 4 at once |
 | Chance per check | 20% + 1% per 20 tiles from spawn, max 60% |
-| Despawn | they melt away when `darkness < 0.3` (dawn) |
+| Despawn | at `darkness < 0.3` (dawn) |
 | Distance scaling | +1 HP per 100 tiles from spawn (max +6); XP +2 per bonus HP |
 
 | Foe | Where | HP | Touch damage | Speed (tiles/s) | Combat XP | Special |
 |---|---|---|---|---|---|---|
 | Wisp | Meadow/Birch/Cherry (75%) | 4 | 1 | 1.5 | 10 | |
-| Shade | Pine; 25% of temperate spawns | 6 | 1 | 1.8 | 12 | |
+| Shade | Pine; 25% of heartland spawns | 6 | 1 | 1.8 | 12 | |
 | Frostling | Snow | 8 | 2 | 1.4 | 14 | each touch also removes 10 Warmth |
 | Gravewalker | Fall | 10 | 2 | 1.1 | 18 | |
+
+A spawn check can produce a wandering ghost instead (§5.1).
 
 ---
 
@@ -196,55 +269,55 @@ the mine has no knockout drop.
 
 | Material | Source |
 |---|---|
-| Copper Ore | the existing `kItemOre`, renamed. Ore drops from tier-0/1 rocks, which already show copper art |
-| Gold Ore | ore drops from tier-2 rocks (gold art), and mine floors 8+ |
+| Copper Ore | the existing `kItemOre`, renamed. Tier-0/1 rocks, which already show copper art |
+| Gold Ore | tier-2 rocks (gold art), and mine floors 8+ |
 | Copper Bar | Forge: 3 Copper Ore + 1 Coal |
 | Gold Bar | Forge: 3 Gold Ore + 2 Coal |
-| Wool | collecting a grown Alpaca: 1 Wool alongside its hay, 50% of the time |
-| Gems | the existing Ruby, Diamond, Emerald and Amethyst from the deep mine |
+| Coal | the mine (as now), or **Charcoal** (Logging 30): 4 Wood at the Forge |
+| Wool | **Shearing** (Herding 30): grown alpacas give Wool alongside their hay |
+| Truffle | **Truffle Hunting** (Herding 6): pigs give Truffles instead of plain Mushrooms |
+| Glowcap / Skullcap | Mycology 15 / 40: tier-1 / tier-2 mushroom nodes |
+| Gems | Ruby, Diamond, Emerald and Amethyst from the deep mine. **Geodes** (Mining 40): tier-2 rocks drop one 5% of the time |
 | Sap Flask | a Sap Tap (§6.1) |
 
 ### 4.2 Weapons
 
-The swing point sits at `reach` tiles in front of the player. The cooldown
-replaces `kAttackCooldownSec` (0.4 s). Combat level gates wielding; Smithing
-level gates crafting (§5.3).
+The swing point sits at `reach` tiles in front of the player. Combat level
+gates wielding and Smithing level gates crafting.
 
 | Weapon | Damage | Cooldown (s) | Reach | Combat req | School |
 |---|---|---|---|---|---|
 | Bare hands / any non-weapon | 1 | 0.40 | 0.9 | 1 | |
-| Axe, Pickaxe (existing) | 2 | 0.40 | 0.9 | 1 | |
+| Axe, Pickaxe | 2 | 0.40 | 0.9 | 1 | |
 | Wood Sword | 2 | 0.38 | 0.9 | 1 | |
 | Stone Sword | 3 | 0.42 | 0.9 | 8 | |
 | Copper Sword | 4 | 0.38 | 1.0 | 20 | |
 | Gold Sword | 5 | 0.34 | 1.0 | 40 | |
-| Emerald Blade | 7 | 0.30 | 1.2 | 60 | Bloom |
-| Diamond Blade | 7 | 0.30 | 1.2 | 60 | Frost |
-| Ruby Blade | 7 | 0.30 | 1.2 | 60 | Ember |
-| Amethyst Blade | 7 | 0.30 | 1.2 | 60 | Hollow |
+| Emerald / Diamond / Ruby / Amethyst Blade | 7 | 0.30 | 1.2 | 60 | Bloom / Frost / Ember / Hollow |
 
-A gem blade's hits count as its school. That matters for boss weaknesses and
-for the Warden (§4.5).
+Combat milestones add **Charged Swing** (Combat 10: hold 0.6 s for double
+damage) and **Parry** (Combat 30: attack within 0.2 s of a touch to take no
+damage and stun the foe for 1 s).
 
 ### 4.3 Armour
 
 There are three slots: Helm, Body and Boots. Defense adds up across slots, and
 so does insulation (capped at 80%).
 
-| Piece | Slot | Defense | Insulation | Combat req |
-|---|---|---|---|---|
-| Wool Hood | Helm | 1 | 15% | 1 |
-| Wool Coat | Body | 2 | 30% | 1 |
-| Wool Boots | Boots | 1 | 15% | 1 |
-| Copper Helm | Helm | 2 | 5% | 15 |
-| Copper Mail | Body | 3 | 10% | 15 |
-| Copper Boots | Boots | 2 | 5% | 15 |
-| Gold Helm | Helm | 3 | 5% | 35 |
-| Gold Plate | Body | 4 | 10% | 35 |
-| Gold Boots | Boots | 3 | 5% | 35 |
-| Crystal Helm | Helm | 4 | 10% | 55 |
-| Crystal Plate | Body | 6 | 15% | 55 |
-| Crystal Boots | Boots | 4 | 10% | 55 |
+| Piece | Slot | Defense | Insulation | Combat req | Made with |
+|---|---|---|---|---|---|
+| Wool Hood | Helm | 1 | 15% | 1 | Herding 30 |
+| Wool Coat | Body | 2 | 30% | 1 | Herding 33 |
+| Wool Boots | Boots | 1 | 15% | 1 | Herding 31 |
+| Copper Helm | Helm | 2 | 5% | 15 | Smithing 18 |
+| Copper Mail | Body | 3 | 10% | 15 | Smithing 22 |
+| Copper Boots | Boots | 2 | 5% | 15 | Smithing 16 |
+| Gold Helm | Helm | 3 | 5% | 35 | Smithing 38 |
+| Gold Plate | Body | 4 | 10% | 35 | Smithing 42 |
+| Gold Boots | Boots | 3 | 5% | 35 | Smithing 36 |
+| Crystal Helm | Helm | 4 | 10% | 55 | Smithing 60 (taught) |
+| Crystal Plate | Body | 6 | 15% | 55 | Smithing 65 (taught) |
+| Crystal Boots | Boots | 4 | 10% | 55 | Smithing 58 (taught) |
 
 Set totals:
 
@@ -255,157 +328,288 @@ Set totals:
 | Gold | 10 | 20% |
 | Crystal | 14 | 35% |
 
-Wool is the Snowlands kit and metal is the fighting kit. Mixing slots is the
-point.
+Wool is the Snowlands kit and metal is the fighting kit.
 
 ### 4.4 Damage formulas
 
 | Formula | Rule |
 |---|---|
-| Damage taken | `max(1, round(raw × 10 / (10 + defense)))`, where defense includes Ironskin's +4 |
+| Damage taken | `max(1, round(raw × 10 / (10 + defense)))` |
 | Hit on a boss | `max(1, raw − bossDefense)`, then ×2 for the boss's weakness school, or ÷2 (min 1) for its own school |
-| Hit on an ordinary foe | the weapon's damage (`applyHit` is unchanged) |
-
-Worked example: a 4-damage hit against the full Crystal set (defense 14) deals
-2.
+| Hit on an ordinary foe | the weapon's damage |
 
 ### 4.5 Bosses
 
-Each biome boss wakes when its shrine is restored (§7) and is fought at the
-shrine. The first kill drops the school's Heart Shard. Every kill drops the
-school's capstone glyph seed. You can rematch a boss once per real day-cycle
-(`kBossRematchSec`).
+A boss wakes when its shrine is restored and is fought there. Its **first kill
+drops the school's Heart Shard**, and **every kill drops the school's
+strongest spell**, its capstone glyph seed. You can rematch a boss once per
+real day-cycle.
 
-| Boss | Home | School | Weak to | HP | Touch | Defense | Suggested Combat | XP |
-|---|---|---|---|---|---|---|---|---|
-| Thornmother | Meadow | Bloom | Ember | 60 | 2 | 0 | 15 | 300 |
-| Rimefang | Snow | Frost | Ember | 90 | 3 | 2 | 30 | 450 |
-| Cinderhorn | Pine | Ember | Frost | 120 | 3 | 3 | 45 | 600 |
-| The Hollow King | Fall | Hollow | Bloom | 160 | 4 | 4 | 60 | 800 |
-| Heartwood Warden | Ancient Tree | — | — | 4 × 60 | 4 | 0 | 75 | 2,000 |
+| Boss | Home | School | Weak to | HP | Touch | Defense | Suggested Combat | XP | Drops |
+|---|---|---|---|---|---|---|---|---|---|
+| Thornmother | Meadow | Bloom | Ember | 60 | 2 | 0 | 15 | 300 | Verdant Burst |
+| Rimefang | Snow | Frost | Ember | 90 | 3 | 2 | 30 | 450 | Blizzard |
+| Cinderhorn | Pine | Ember | Frost | 120 | 3 | 3 | 45 | 600 | Phoenix Ash |
+| The Hollow King | Fall | Hollow | Bloom | 160 | 4 | 4 | 60 | 800 | Mirror Bind |
+| Heartwood Warden | Ancient Tree | — | — | 4 × 60 | 4 | 0 | 75 | 2,000 | the ending |
 
-Each biome boss drops its own school's capstone glyph:
-
-| Boss | Glyph dropped |
-|---|---|
-| Thornmother | *Verdant Burst* |
-| Rimefang | *Blizzard* |
-| Cinderhorn | *Phoenix Ash* |
-| The Hollow King | *Wither* |
-
-**Heartwood Warden.** The Warden fights in four 60-HP phases, in the order
-Bloom → Frost → Ember → Hollow. Only damage of the current phase's school
-lands: spells of that school, or the matching gem blade. Plain steel does
-nothing. A single hit can't carry over into the next phase, so every school
-has to land its own blows.
+**Heartwood Warden.** The Warden fights in four 60-HP phases, Bloom → Frost →
+Ember → Hollow. Only damage of the current phase's school lands: spells of
+that school, or the matching gem blade. A single hit can't carry over into the
+next phase.
 
 ---
 
-## Phase 5: Skills
+## Phase 5: Skills, spirits and uses
 
-The five new skills continue the `Skill` enum as IDs 10-14 on the existing
-curve. Like today's skills, each stays hidden until you first perform it.
+### 5.1 Spirit villagers (the central system)
 
-### 5.1 XP sources
+The fading land's dead wander at night. Spiritcraft calms them into **spirit
+villagers**, who move into the homes you build. Huts, Cottages and Manors are
+decoration today; here they become the village. Spirits are where the farm's
+output goes.
+
+**Homes and capacity.**
+
+| Home | Spirits | Gate |
+|---|---|---|
+| Hut | 1 | Building 10 |
+| Cottage | 2 | Building 25 |
+| Manor | 3 | Building 45 |
+
+Capacity is the sum over every home you've built. More homes means more
+spirits. These gates replace today's Building 70/80/90 (`kBuildables`).
+
+**Meeting spirits.** On each night spawn check outside a safe zone, there is a
+3% chance of a **wandering ghost** instead of a foe. The kind depends on the
+place:
+
+| Kind | Haunts | Calm at Spiritcraft |
+|---|---|---|
+| Farmer | Meadow | 1 |
+| Herder | Birch, Cherry | 5 |
+| Angler | any shore (50% of beside-water rolls) | 8 |
+| Cook | Pine | 12 |
+| Herbalist | Fall | 18 |
+| Smith | Snowlands | 25 |
+| Elder | Fall, only after the Hollow Shrine is restored (1 in 3) | 50 |
+
+**Calming.** Press A on the ghost. It costs 5 Sap, pays +20 Spiritcraft XP and
+needs a free home slot. The spirit moves into a home and has its first request
+ready at once.
+
+**Requests.**
+
+- **One open request per spirit.** Requests never expire.
+- **Each request is deterministic** from the spirit's seed and its trust, so it
+  asks the same thing until answered, across saves.
+- **Tiers.** The request tier is `min(2, trust / 3)`, so a spirit asks for
+  harder things as trust grows.
+- **Cooldown.** After you answer, the spirit rests 15 minutes of wall-clock
+  time before the next request, which keeps the world clock honest.
+
+Request pools, in `spirits.cpp`:
+
+| Kind | Tier 0 | Tier 1 | Tier 2 |
+|---|---|---|---|
+| Farmer | Wheat 5, Carrot 4, Turnip 3, Radish 4 | Tomato 3, Lettuce 3, Cucumber 3, Cauliflower 2, Beetroot 3, Corn 3 | Pumpkin 2, Eggplant 2, Starfruit 1, Sunflower 3 |
+| Herder | Egg 3, Milk 2, Hay 6 | Honey 3, Truffle 2, Fried Egg 2 | Wool 4, Pancakes 1, Wool Boots 1 |
+| Angler | Minnow 3, Shrimp 2, Snail 3 | FishMed 2, Clownfish 2, Crab 2, Seahorse 1 | FishBig 1, Octopus 1, Lobster 1, Ray 1, Turtle 1 (to set free) |
+| Cook | Roast Minnow 2, Toasted Mushroom 2, Bread 2 | Berry Tart 2, Veggie Soup 2, Honey Tea 2 | Fish Stew, Garden Salad, Pumpkin Soup, Truffle Omelette (1 each) |
+| Herbalist | Berries 8, Mushroom 4, Apple 3 | Healing Potion 2, Stamina Tonic, Warming Brew, Glowcap 2, Orange 3 | Sap Tincture, Skullcap, Pear 3, Peach 3 |
+| Smith | Stone 20, Wood 20, Copper Ore 6, Coal 5 | Copper Bar 4, Stone Sword, Copper Helm | Gold Bar 3, Ruby, Emerald |
+| Elder | Diamond, Amethyst, Sap Flask 3 | Gold Sword, Greater Healing, Night Ward | Starfruit Glaze, Hearth Feast, Sea Chowder |
+
+**Rewards.** Every answered request pays:
+
+- +1 trust
+- Spiritcraft XP: 15 + 10 per tier
+- **a lesson:** the kind's next recipe or blueprint, shared by every spirit of
+  that kind
+
+Once a kind has taught everything, each request gives a **glyph seed** of an
+unlocked school instead (never a capstone, which only bosses drop), or 2 Sap
+Flasks if no school is lit yet.
+
+| Kind | Lessons, in order |
+|---|---|
+| Farmer | **Spirit Lantern** (blueprint), Garden Salad, Pumpkin Soup, Cauliflower Gratin |
+| Herder | Pancakes, Truffle Omelette, Fruit Bowl |
+| Angler | Fish Stew, Sea Chowder, Seafood Platter |
+| Cook | Starfruit Glaze, Hearth Feast |
+| Herbalist | Ironskin Elixir, Swiftfoot Draught, Night Ward, Glyph Fertilizer, Greater Healing |
+| Smith | **Hot Spring** (blueprint), Crystal Helm, Crystal Boots, Crystal Plate, Emerald, Diamond, Ruby and Amethyst Blades |
+| Elder | Elixir of Return, Philosopher's Sap |
+
+All 25 recipes marked "taught" in §5.4 have exactly one teacher
+(`test_spirits` checks this).
+
+The two blueprints:
+
+| Blueprint | Cost (wood/stone) | Effect |
+|---|---|---|
+| Spirit Lantern | 6 / 6 | a 14-tile night safe zone |
+| Hot Spring | 0 / 30 | +3 Warmth/s within 4 tiles, in any biome |
+
+### 5.2 Skill milestones: every skill opens something new
+
+Every skill now opens new activities as it climbs (`kMilestones`, at least two
+per skill), not just harder nodes.
+
+| Skill | Milestones |
+|---|---|
+| Farming | 10 **Seed Saving** (harvests return a seed 20%) · 20 **Greenhouse** (build one: crops inside grow 1.25× in any biome, even the Snowlands) · 50 **Bumper Crops** (5% of harvests yield triple) |
+| Logging | 5 **Sap Tap** (Sap Flasks; the way into Spiritcraft) · 30 **Charcoal** (Wood → Coal at the Forge) |
+| Mining | 10 **Forge** (build it: smelting, weapons, armour) · 40 **Geodes** (tier-2 rocks drop a gem 5%) |
+| Foraging | 15 **Glyph Sense** (glyph seeds ×1.5 while foraging) · 30 **Wild Honey** (tier-1+ bushes give Honey 15%) |
+| Mycology | 10 **Cauldron** (build it: Alchemy) · 15 **Glowcaps** · 40 **Skullcaps**. Alchemy's reagents come from Mycology |
+| Herding | 6 **Truffle Hunting** · 30 **Shearing** (Wool) and **Warm Clothes** (sew the wool set at the Workbench) |
+| Fishing | 20 **Ice Fishing** (fish through Snowlands ice) · 40 **Spearfishing** (dive in deep water for crab, octopus, lobster) |
+| Building | 10 **Hut** · 25 **Cottage** · 45 **Manor** (spirit homes) · 100 **Clone Mirror** (needs Mirror Bind, §6.4) |
+| Athletics | 20 **Dodge Roll** (15 stamina, 1.5 tiles, 0.3 s invulnerable) · 45 **Long Stride** (sprint costs 25% less) |
+| Swimming | 15 **Hold Breath** (dive under for 6 s) · 35 **Treasure Diving** (sunken chests glint in deep water) |
+| Cooking | 1 **Campfire Cooking** · 40 **Hearty Meals** (dishes fill 25% more) |
+| Smithing | 1 **Smelting** · 45 **Reforging** (melt gear for half its bars) |
+| Alchemy | 1 **Brewing** · 40 **Distilling** (potion buffs ×1.5) |
+| Combat | 10 **Charged Swing** · 30 **Parry** |
+| Spiritcraft | 1 **Calm Spirits** and **Enchant Soil** · 5/20/35/50 shrines · 75 the Ancient Heart · spell levels in §6.4 |
+
+Crafting skills also share a perk: stackable outputs have a `level/4`% chance,
+capped at 25%, to come out doubled.
+
+### 5.3 XP sources for the new skills
 
 | Skill | XP from |
 |---|---|
-| **Cooking** | each dish cooked at a Campfire, using the per-recipe XP in §5.3 (5-90) |
-| **Smithing** | each smelt or forge at the Forge or Workbench, per recipe (5-260) |
-| **Alchemy** | each brew at the Cauldron, per recipe (8-200) |
-| **Combat** | night foes 10/12/14/18 (+2 per bonus HP); bosses 300/450/600/800/2,000. The mine's slime/bat kills (8/6) move here from Mining |
-| **Spiritcraft** | tapping a Sap Flask 5; enchanting soil 3; planting a glyph 5; harvesting a glyph 20/35/60/120 (by its slot in the school); casting = Sap spent; restoring a shrine 500 |
+| Cooking | each dish, per recipe (5-90) |
+| Smithing | each smelt or forge, per recipe (5-260) |
+| Alchemy | each brew, per recipe (8-200) |
+| Combat | night foes 10/12/14/18 (+2 per bonus HP); bosses 300/450/600/800/2,000. **The mine's slime/bat kills (8/6) move here from Mining** |
+| Spiritcraft | Sap Flask tapped 5 · enchanting soil 3 · planting a glyph 5 · harvesting 20/35/60/120 · casting = Sap spent · calming a spirit 20 · answering a request 15/25/35 · restoring a shrine 500 |
 
-### 5.2 Unlocks by level
+### 5.4 Recipes
 
-Crafting skills share one perk: stackable outputs (dishes, bars, potions) have
-a `level/4`% chance, capped at 25%, to come out doubled. Gear never doubles.
+All crafting is instant. Columns:
 
-| Skill | Lvl 1 | Then |
-|---|---|---|
-| Cooking | Roast Minnow, Toasted Mushroom | 2 Fried Egg · 5 Berry Tart · 6 Bread · 8 Honey Tea · 10 Veggie Soup · 15 Fish Stew · 18 Pancakes · 22 Garden Salad · 25 Pumpkin Soup · 28 Cauliflower Gratin · 30 Fruit Bowl · 35 Seafood Platter · 50 Starfruit Glaze · 65 Hearth Feast |
-| Smithing | Copper Bar, Wood Sword | 3 Wool Hood/Boots · 5 Stone Sword, Wool Coat · 15 Copper Sword · 16/18/22 Copper Boots/Helm/Mail · 30 Gold Bar · 35 Gold Sword · 36/38/42 Gold Boots/Helm/Plate · 55 gem blades · 58/60/65 Crystal Boots/Helm/Plate |
-| Alchemy | Healing Potion | 5 Stamina Tonic · 10 Warming Brew · 12 Sap Tincture · 20 Ironskin · 25 Swiftfoot · 30 Night Ward · 35 Glyph Fertilizer · 40 Greater Healing · 55 Elixir of Return · 75 Philosopher's Sap |
-| Combat | wield Wood Sword, wear Wool | +1 heart every 15 levels · 8 Stone · 15 Copper armour · 20 Copper Sword · 35 Gold armour · 40 Gold Sword · 55 Crystal armour · 60 gem blades |
-| Spiritcraft | Sap Tap (Building 4), enchant soil; max Sap +2/level | 5 Bloom Shrine · 20 Frost Shrine · 35 Ember Shrine · 50 Hollow Shrine · 75 the Ancient Heart; spell levels in §6.4 |
-
-Stations are built with the Hammer like any buildable. Costs are wood/stone,
-and the Building level gates each one:
-
-| Station | Cost | Building req |
-|---|---|---|
-| Forge | 10 / 20 | 8 |
-| Cauldron | 8 / 6 | 10 |
-| Sap Tap | 6 / 2 | 4 |
-
-Cooking uses the existing Campfire, and Workbench recipes use the existing
-Workbench.
-
-### 5.3 Recipes
-
-All crafting is instant, like the Workbench today. "W" marks a dish that also
-grants the *Warmed* buff for that many seconds.
+- **T:** taught by a spirit (§5.1); everything else is known from the start.
+- **W:** the dish grants the *Warmed* buff for that many seconds.
 
 **Cooking (Campfire)**
 
-| Dish | Ingredients | Lvl | XP | Fullness | Heal | W |
-|---|---|---|---|---|---|---|
-| Roast Minnow | Minnow | 1 | 6 | 25 | 2 | |
-| Toasted Mushroom | Mushroom ×2 | 1 | 5 | 20 | 1 | |
-| Fried Egg | Egg | 2 | 6 | 20 | 1 | |
-| Berry Tart | Berries ×3, Wheat | 5 | 10 | 35 | 2 | |
-| Bread | Wheat ×3 | 6 | 10 | 40 | 1 | |
-| Honey Tea | Honey, Berries | 8 | 8 | 15 | 1 | 480 |
-| Veggie Soup | Carrot, Turnip, Radish | 10 | 14 | 45 | 2 | 300 |
-| Fish Stew | FishMed, Carrot, Milk | 15 | 20 | 60 | 3 | 300 |
-| Pancakes | Wheat ×2, Egg, Milk | 18 | 18 | 55 | 2 | |
-| Garden Salad | Lettuce, Cucumber, Tomato | 22 | 22 | 50 | 3 | |
-| Pumpkin Soup | Pumpkin, Milk | 25 | 26 | 60 | 3 | 420 |
-| Cauliflower Gratin | Cauliflower, Milk, Wheat | 28 | 24 | 55 | 3 | |
-| Fruit Bowl | Apple, Orange, Pear, Peach | 30 | 30 | 60 | 3 | |
-| Seafood Platter | Crab, Shrimp, Lobster | 35 | 40 | 80 | 4 | |
-| Starfruit Glaze | Starfruit, Honey | 50 | 60 | 70 | 5 | |
-| Hearth Feast | Corn, Beetroot, Eggplant, FishBig | 65 | 90 | 100 | 6 | 900 |
+| Dish | Ingredients | Lvl | XP | Fullness | Heal | W | T |
+|---|---|---|---|---|---|---|---|
+| Roast Minnow | Minnow | 1 | 6 | 25 | 2 | | |
+| Toasted Mushroom | Mushroom ×2 | 1 | 5 | 20 | 1 | | |
+| Fried Egg | Egg | 2 | 6 | 20 | 1 | | |
+| Berry Tart | Berries ×3, Wheat | 5 | 10 | 35 | 2 | | |
+| Bread | Wheat ×3 | 6 | 10 | 40 | 1 | | |
+| Honey Tea | Honey, Berries | 8 | 8 | 15 | 1 | 480 | |
+| Veggie Soup | Carrot, Turnip, Radish | 10 | 14 | 45 | 2 | 300 | |
+| Fish Stew | FishMed, Carrot, Milk | 15 | 20 | 60 | 3 | 300 | Angler |
+| Pancakes | Wheat ×2, Egg, Milk | 18 | 18 | 55 | 2 | | Herder |
+| Truffle Omelette | Egg ×2, Truffle, Milk | 20 | 22 | 50 | 3 | | Herder |
+| Garden Salad | Lettuce, Cucumber, Tomato | 22 | 22 | 50 | 3 | | Farmer |
+| Pumpkin Soup | Pumpkin, Milk | 25 | 26 | 60 | 3 | 420 | Farmer |
+| Cauliflower Gratin | Cauliflower, Milk, Wheat | 28 | 24 | 55 | 3 | | Farmer |
+| Fruit Bowl | Apple, Orange, Pear, Peach | 30 | 30 | 60 | 3 | | Herder |
+| Sea Chowder | Octopus, Snail, Clownfish, Milk | 32 | 34 | 70 | 4 | 300 | Angler |
+| Seafood Platter | Crab, Shrimp, Lobster | 35 | 40 | 80 | 4 | | Angler |
+| Starfruit Glaze | Starfruit, Honey | 50 | 60 | 70 | 5 | | Cook |
+| Hearth Feast | Corn, Beetroot, Eggplant, FishBig | 65 | 90 | 100 | 6 | 900 | Cook |
 
-**Smithing (Forge, unless marked Workbench)**
+**Smithing (Forge, unless marked Workbench)**, plus the two recipes owned by
+older skills
 
-| Item | Ingredients | Lvl | XP |
-|---|---|---|---|
-| Copper Bar | Copper Ore ×3, Coal | 1 | 8 |
-| Gold Bar | Gold Ore ×3, Coal ×2 | 30 | 20 |
-| Wood Sword *(Workbench)* | Wood ×5 | 1 | 5 |
-| Stone Sword *(Workbench)* | Wood ×2, Stone ×6 | 5 | 10 |
-| Copper Sword | Wood, Copper Bar ×4 | 15 | 30 |
-| Gold Sword | Copper Bar ×2, Gold Bar ×4 | 35 | 60 |
-| Emerald / Diamond / Ruby / Amethyst Blade | Gold Bar ×3, that gem ×3, Sap Flask ×2 | 55 | 120 |
-| Wool Hood *(Workbench)* | Wool ×4 | 3 | 8 |
-| Wool Coat *(Workbench)* | Wool ×8 | 5 | 14 |
-| Wool Boots *(Workbench)* | Wool ×3, Hay | 3 | 7 |
-| Copper Helm | Copper Bar ×3 | 18 | 30 |
-| Copper Mail | Copper Bar ×6 | 22 | 55 |
-| Copper Boots | Copper Bar ×2 | 16 | 22 |
-| Gold Helm | Gold Bar ×3, Copper Bar | 38 | 70 |
-| Gold Plate | Gold Bar ×6, Copper Bar ×2 | 42 | 130 |
-| Gold Boots | Gold Bar ×2, Copper Bar | 36 | 50 |
-| Crystal Helm | Gold Bar ×2, Amethyst ×2 | 60 | 150 |
-| Crystal Plate | Gold Bar ×4, Diamond ×2, Ruby ×2 | 65 | 260 |
-| Crystal Boots | Gold Bar ×2, Emerald ×2 | 58 | 120 |
-
-**Alchemy (Cauldron)**
-
-| Potion | Ingredients | Lvl | XP | Effect |
+| Item | Ingredients | Skill / Lvl | XP | T |
 |---|---|---|---|---|
-| Healing Potion (existing `kItemPotion`) | Berries ×3, Mushroom | 1 | 8 | heal 4 |
-| Stamina Tonic | Honey, Carrot ×2 | 5 | 10 | stamina refilled, regen ×2 for 120 s |
-| Warming Brew | Mushroom ×2, Honey, Coal | 10 | 14 | Warmth to full, Warmed 600 s |
-| Sap Tincture | Sap Flask ×2, Berries ×2 | 12 | 16 | +25 Sap |
-| Ironskin Elixir | Copper Ore ×2, Mushroom, Beetroot | 20 | 24 | +4 defense for 180 s |
-| Swiftfoot Draught | Sunflower, Cucumber, Honey | 25 | 28 | move ×1.25 for 120 s |
-| Night Ward | Eggplant, FishMed, Coal | 30 | 32 | no night spawns for 300 s |
-| Glyph Fertilizer | Sap Flask, Honey, Pumpkin | 35 | 36 | used on a glyph plot: 1.5× growth |
-| Greater Healing | Healing Potion, Starfruit, Honey | 40 | 45 | heal to full |
-| Elixir of Return | Pear, Amethyst, Sap Flask | 55 | 70 | the next knockout drops nothing |
-| Philosopher's Sap | Ruby, Diamond, Emerald, Amethyst, Sap Flask ×3 | 75 | 200 | +10 max Sap, permanently (3 uses max) |
+| Copper Bar | Copper Ore ×3, Coal | Smithing 1 | 8 | |
+| Gold Bar | Gold Ore ×3, Coal ×2 | Smithing 30 | 20 | |
+| Coal (Charcoal) | Wood ×4 | **Logging** 30 | 6 | |
+| Wood Sword *(Workbench)* | Wood ×5 | Smithing 1 | 5 | |
+| Stone Sword *(Workbench)* | Wood ×2, Stone ×6 | Smithing 5 | 10 | |
+| Copper Sword | Wood, Copper Bar ×4 | Smithing 15 | 30 | |
+| Gold Sword | Copper Bar ×2, Gold Bar ×4 | Smithing 35 | 60 | |
+| Emerald / Diamond / Ruby / Amethyst Blade | Gold Bar ×3, that gem ×3, Sap Flask ×2 | Smithing 55 | 120 | Smith |
+| Wool Hood *(Workbench)* | Wool ×4 | **Herding** 30 | 8 | |
+| Wool Boots *(Workbench)* | Wool ×3, Hay | **Herding** 31 | 7 | |
+| Wool Coat *(Workbench)* | Wool ×8 | **Herding** 33 | 14 | |
+| Copper Helm / Mail / Boots | Copper Bar ×3 / ×6 / ×2 | Smithing 18 / 22 / 16 | 30 / 55 / 22 | |
+| Gold Helm | Gold Bar ×3, Copper Bar | Smithing 38 | 70 | |
+| Gold Plate | Gold Bar ×6, Copper Bar ×2 | Smithing 42 | 130 | |
+| Gold Boots | Gold Bar ×2, Copper Bar | Smithing 36 | 50 | |
+| Crystal Helm | Gold Bar ×2, Amethyst ×2 | Smithing 60 | 150 | Smith |
+| Crystal Plate | Gold Bar ×4, Diamond ×2, Ruby ×2 | Smithing 65 | 260 | Smith |
+| Crystal Boots | Gold Bar ×2, Emerald ×2 | Smithing 58 | 120 | Smith |
+
+**Ember fuels the forge.** *Stoke* (§6.4) gives charges. While you have
+charges, a Forge recipe needs no Coal, and each recipe that would have used
+Coal spends one charge. The Forge, the bars and every other ingredient are
+still needed.
+
+**Alchemy (Cauldron)**, where Mycology's mushrooms are the reagents
+
+| Potion | Ingredients | Lvl | XP | Effect | T |
+|---|---|---|---|---|---|
+| Healing Potion (existing) | Berries ×3, Mushroom | 1 | 8 | heal 4 | |
+| Stamina Tonic | Honey, Carrot ×2 | 5 | 10 | stamina refilled, regen ×2 for 120 s | |
+| Warming Brew | Mushroom ×2, Honey, Coal | 10 | 14 | Warmth to full, Warmed 600 s | |
+| Sap Tincture | Sap Flask ×2, Berries ×2 | 12 | 16 | +25 Sap | |
+| Ironskin Elixir | Copper Ore ×2, Truffle, Beetroot | 20 | 24 | +4 defense for 180 s | Herbalist |
+| Swiftfoot Draught | Sunflower, Cucumber, Honey | 25 | 28 | move ×1.25 for 120 s | Herbalist |
+| Night Ward | Glowcap ×2, Eggplant, Coal | 30 | 32 | no night spawns for 300 s | Herbalist |
+| Glyph Fertilizer | Sap Flask, Hay ×2, Pumpkin | 35 | 36 | used on a glyph plot: 1.5× growth | Herbalist |
+| Greater Healing | Healing Potion, Starfruit, Glowcap | 40 | 45 | heal to full | Herbalist |
+| Elixir of Return | Pear, Skullcap, Sap Flask | 55 | 70 | the next knockout drops nothing | Elder |
+| Philosopher's Sap | Ruby, Diamond, Emerald, Amethyst, Skullcap ×2 | 75 | 200 | +10 max Sap, permanently (3 uses max) | Elder |
+
+### Every item has a use
+
+Every existing item, and the new raw materials, has at least one recipe,
+offering or request. `test_spirits` pins the request half.
+
+| Item | Recipes / offerings | Spirit requests |
+|---|---|---|
+| Wheat | Berry Tart, Bread, Pancakes, Cauliflower Gratin | Farmer |
+| Turnip | Veggie Soup | Farmer |
+| Carrot | Veggie Soup, Fish Stew, Stamina Tonic | Farmer |
+| Tomato | Garden Salad | Farmer |
+| Pumpkin | Pumpkin Soup, Glyph Fertilizer | Farmer |
+| Cauliflower | Cauliflower Gratin | Farmer |
+| Eggplant | Hearth Feast, Night Ward | Farmer |
+| Lettuce | Garden Salad | Farmer |
+| Radish | Veggie Soup | Farmer |
+| Beetroot | Hearth Feast, Ironskin Elixir | Farmer |
+| Starfruit | Starfruit Glaze, Greater Healing | Farmer |
+| Cucumber | Garden Salad, Swiftfoot Draught | Farmer |
+| Corn | Hearth Feast | Farmer |
+| Sunflower | Swiftfoot Draught | Farmer |
+| Egg | Fried Egg, Pancakes, Truffle Omelette | Herder |
+| Milk | Fish Stew, Pancakes, Truffle Omelette, Pumpkin Soup, Cauliflower Gratin, Sea Chowder | Herder |
+| Honey | Honey Tea, Starfruit Glaze, Stamina Tonic, Warming Brew, Swiftfoot; Bloom Shrine | Herder |
+| Truffle (pigs) | Truffle Omelette, Ironskin Elixir | Herder |
+| Hay | Wool Boots, Glyph Fertilizer | Herder |
+| Wool | the wool set | Herder |
+| Berries | Berry Tart, Honey Tea, Healing Potion, Sap Tincture; Bloom Shrine | Herbalist |
+| Mushroom | Toasted Mushroom, Healing Potion, Warming Brew; Hollow Shrine | Herbalist |
+| Glowcap / Skullcap | Night Ward, Greater Healing / Elixir of Return, Philosopher's Sap | Herbalist |
+| Apple, Orange, Peach | Fruit Bowl | Herbalist |
+| Pear | Fruit Bowl, Elixir of Return | Herbalist |
+| Minnow (FishSmall) | Roast Minnow | Angler |
+| FishMed | Fish Stew; Frost Shrine | Angler |
+| FishBig | Hearth Feast | Angler |
+| Shrimp, Crab, Lobster | Seafood Platter | Angler |
+| Clownfish, Snail, Octopus | Sea Chowder | Angler |
+| Seahorse, Ray, Turtle | (raw food) | Angler |
+| Wood | swords, Charcoal, every build; Bloom Shrine | Smith |
+| Stone | Stone Sword, builds; Frost Shrine | Smith |
+| Copper Ore (`kItemOre`) | Copper Bar, Ironskin Elixir | Smith |
+| Coal | smelting, Warming Brew, Night Ward; Ember Shrine | Smith |
+| Ruby | Ruby Blade, Crystal Plate, Philosopher's Sap; Ember Shrine | Smith |
+| Emerald | Emerald Blade, Crystal Boots, Philosopher's Sap | Smith |
+| Diamond | Diamond Blade, Crystal Plate, Philosopher's Sap; Frost Shrine | Elder |
+| Amethyst | Amethyst Blade, Crystal Helm, Philosopher's Sap; Hollow Shrine | Elder |
+| Healing Potion | Greater Healing | Herbalist |
+| Seeds, Sapling | planting (as today) | |
 
 ---
 
@@ -417,21 +621,19 @@ Spells aren't learned from books. You grow them.
 
 | Rule | Value |
 |---|---|
-| Max Sap | 20 + 2 per Spiritcraft level above 1, + 10 per Philosopher's Sap (up to 3): 20 at level 1, 248 at level 100 with all bonuses |
-| Regen | 1 per 5 s of play (0.2/s); ×2 within 10 tiles of a restored shrine |
-| Sap Flask | restores 10. A **Sap Tap** placed next to any tree fills one flask every 420 s of wall-clock time, collected like a Beehive (+5 Spiritcraft XP) |
+| Max Sap | 20 + 2 per Spiritcraft level above 1, + 10 per Philosopher's Sap (up to 3): 20 at level 1, 248 at level 100 with every bonus |
+| Regen | 1 per 5 s of play; ×2 within 10 tiles of a restored shrine |
+| Sap Flask | restores 10. A **Sap Tap** (Logging 5) beside a tree fills one every 420 s of wall-clock time, collected like a Beehive |
 | Sap Tincture | restores 25 |
 
 ### 6.2 Enchanted soil and glyph plots
 
-- **Enchant soil:** pour a Sap Flask onto tilled soil (+3 Spiritcraft XP). The
-  tile stays enchanted for good, and harvesting a glyph doesn't clear it.
-- **Plant:** a glyph seed goes into enchanted soil. Planting needs that school's
-  shrine restored and Spiritcraft at or above the spell's base level (+5 XP).
-  Before its shrine is restored, a seed is a curiosity you can carry.
-- **Grow:** four stages on `growth_timer.h`. A glyph is mature after
-  3 × `secPerStage`, exactly like a crop. **Glyph Fertilizer** (the glyph's
-  version of watering) counts elapsed time at 1.5×.
+- **Enchant:** pour a Sap Flask onto tilled soil. It stays enchanted until
+  un-tilled.
+- **Plant:** a glyph seed goes into enchanted soil. Planting needs its school's
+  shrine restored and Spiritcraft at or above the spell's base level.
+- **Grow:** four stages on `growth_timer.h`, mature after 3 × `secPerStage`.
+  Glyph Fertilizer makes it 1.5×. Quicken doesn't work on glyphs.
 - **Harvest:** a mature glyph is consumed and counts as one harvest of its
   spell.
 
@@ -443,92 +645,126 @@ Spells aren't learned from books. You grow them.
 | 2 | 3 | base + 10 |
 | 3 | 8 | base + 25 (capped at 100) |
 
-The Sap cost doesn't change with rank. The power value does.
+The Sap cost is the same at every rank. The power value grows.
 
 ### 6.4 Spells
 
-"Grows in" is how long the glyph takes to mature (3 × seconds per stage,
-unfertilized). Seed chances are per action.
+**Where glyph seeds come from:**
 
-**Bloom (meadow)**
+1. **Restoring a shrine gives that school's first glyph seed.**
+2. The middle two spells drop from activities in the school's biome, or come
+   from spirits as rewards.
+3. **The school's boss drops its strongest spell.**
 
-| Spell | Glyph seed source | Sap | Grows in | Base lvl | Power by rank | Effect |
+"Grows in" is how long the glyph takes to mature, unfertilized.
+
+**Bloom (the heartland).** Bloom speeds growth. It never ripens anything
+instantly.
+
+| Spell | Seed | Sap | Grows in | Base lvl | Power by rank | Effect |
 |---|---|---|---|---|---|---|
-| Quicken | foraging a wild bloom in Meadow, 5% | 6 | 6 min | 5 | 1/2/3 | crops within that many tiles advance one stage |
-| Mend | foraging a bush in Meadow, 3% | 4 | 7.5 min | 8 | 2/3/4 | heal that many HP |
-| Thornwall | foraging a bush in Cherry, 4% | 8 | 12 min | 20 | 3/5/7 | a hedge that many tiles long blocks foes for 60 s |
-| Verdant Burst | Thornmother (every kill) | 12 | 24 min | 40 | 3/5/7 | that much Bloom damage to all foes within 3 tiles, rooted 2 s |
+| Quicken | **Bloom Shrine**; also wild blooms in Meadow, 5% | 6 | 6 min | 5 | radius 1/2/3 | each **seedling** (stage 0) in range grows **2×** for the rest of its life. Once per crop |
+| Mend | Meadow bushes, 3% | 4 | 7.5 min | 8 | 2/3/4 | heal that many HP |
+| Thornwall | Cherry bushes, 4% | 8 | 12 min | 20 | 3/5/7 | a hedge that many tiles long blocks foes for 60 s |
+| Verdant Burst | **Thornmother** | 12 | 24 min | 40 | 3/5/7 | that much Bloom damage within 3 tiles, rooted 2 s |
+
+Quicken and watering stack additively. Growth rate is 100%, +50% watered,
++100% quickened:
+
+| Watered | Quickened | Growth |
+|---|---|---|
+| no | no | 1× |
+| yes | no | 1.5× (today's rule) |
+| no | yes | 2× |
+| yes | yes | 2.5× |
+
+Why it can never ripen a crop on the spot: Quicken only takes on stage-0 crops,
+which have less than one stage of elapsed time. Even 2.5× of that lands at
+stage 2 at most, and ripe is stage 3. `test_magic` checks the worst case for
+every crop speed.
 
 **Frost (Snowlands)**
 
-| Spell | Glyph seed source | Sap | Grows in | Base lvl | Power by rank | Effect |
+| Spell | Seed | Sap | Grows in | Base lvl | Power by rank | Effect |
 |---|---|---|---|---|---|---|
-| Frostbolt | fishing in Snow, 6% | 4 | 7.5 min | 20 | 2/3/4 | bolt: that much Frost damage, slows 2 s |
-| Ice Bridge | mining a rock in Snow, 4% | 6 | 9 min | 25 | 4/7/10 | freezes that many water tiles ahead, walkable for 120 s |
-| Chill Ward | chopping a tree in Snow, 3% | 8 | 15 min | 30 | 180/300/480 | immune to cold for that many seconds |
-| Blizzard | Rimefang | 14 | 30 min | 55 | 4/6/8 | that much Frost damage to all foes within 4 tiles, frozen 3 s |
+| Frostbolt | **Frost Shrine**; also fishing in Snow, 6% | 4 | 7.5 min | 20 | 2/3/4 | bolt: that much Frost damage, slows 2 s |
+| Preserve | mining in Snow, 4% | 6 | 9 min | 25 | 150/175/200% | for 10 minutes, every food or potion buff you gain lasts that % as long |
+| Chill Ward | chopping in Snow, 3% | 8 | 15 min | 30 | 180/300/480 s | immune to cold |
+| Blizzard | **Rimefang** | 14 | 30 min | 55 | 4/6/8 | that much Frost damage within 4 tiles, frozen 3 s |
 
 **Ember (the campfire; its shrine is in pine country)**
 
-| Spell | Glyph seed source | Sap | Grows in | Base lvl | Power by rank | Effect |
+| Spell | Seed | Sap | Grows in | Base lvl | Power by rank | Effect |
 |---|---|---|---|---|---|---|
-| Kindle | cooking any dish, anywhere, 5% | 5 | 6 min | 35 | 120/180/300 | a campfire burns where you stand for that many seconds: heat, light, and a night-spawn ward |
-| Hearth Glow | mining a rock in Pine, 4% | 4 | 9 min | 38 | 300/480/720 | Warmth to full, Warmed for that many seconds |
-| Fireball | chopping a tree in Pine, 3% | 7 | 15 min | 42 | 3/5/7 | bolt: that much Ember damage, bursting for half within 1 tile |
-| Phoenix Ash | Cinderhorn | 18 | 36 min | 65 | 50/75/100 | the next knockout revives you on the spot at that % of HP |
+| Kindle | **Ember Shrine**; also cooking anywhere, 5% | 5 | 6 min | 35 | 120/180/300 s | a campfire where you stand: heat, light, a safe zone |
+| Stoke | mining in Pine, 4% | 4 | 9 min | 38 | 3/6/10 | the next that-many Forge crafts need no Coal |
+| Fireball | chopping in Pine, 3% | 7 | 15 min | 42 | 3/5/7 | bolt: that much Ember damage, half again within 1 tile |
+| Phoenix Ash | **Cinderhorn** | 18 | 36 min | 65 | 50/75/100% | the next knockout revives you on the spot at that % HP |
 
-**Hollow (fall / graves)**
+**Hollow (fall / graves).** The school of the half-dead land. Its top spell is
+the Clone Mirror.
 
-| Spell | Glyph seed source | Sap | Grows in | Base lvl | Power by rank | Effect |
+| Spell | Seed | Sap | Grows in | Base lvl | Power by rank | Effect |
 |---|---|---|---|---|---|---|
-| Shade Step | foraging a mushroom in Fall, 4% | 5 | 7.5 min | 50 | 3/4/5 | dash that many tiles, untouchable while moving |
-| Grave Sight | digging a hole in Fall, 5% | 6 | 12 min | 52 | 8/12/16 | ore, treasure and graves within that many tiles glow for 60 s |
-| Soul Harvest | killing any night foe, 4% | 10 | 18 min | 56 | 5/8/12 | the next that-many kills drop double |
-| Wither | the Hollow King | 12 | 36 min | 75 | 4/6/8 | 1 Hollow damage per second for that many seconds |
+| Shade Step | **Hollow Shrine**; also Fall mushrooms, 4% | 5 | 7.5 min | 50 | 2/3/4 | dash 4 tiles, untouchable, dealing that much Hollow damage to foes you pass through |
+| Grave Sight | digging in Fall, 5% | 6 | 12 min | 52 | 8/12/16 tiles | ore, treasure and graves in range glow for 60 s |
+| Hollow Helper | killing any night foe, 4% | 10 | 18 min | 56 | 120/240/480 s | a shade double works ONE task (chop, mine, forage or farm) within 4 tiles. It's the weaker early form of the Clone |
+| Mirror Bind | **the Hollow King** | 20 | 36 min | 75 | radius 6/8/10 | binds a spirit into the **Clone Mirror**: needed to build it (with Building 100), and its rank sets the clone's work radius. Rank 3 is today's 10. Casting calls the clone to your side |
 
-Glyph-harvest XP goes by each spell's slot in its school: 20 / 35 / 60 / 120.
+The Clone Mirror keeps its current build cost (150 wood, 150 stone, 5 of each
+gem) and behaviour (`clone_brain`). It now sits at the top of the Hollow
+ladder instead of at the end of Building.
+
+Glyph-harvest XP goes by slot in school: 20 / 35 / 60 / 120.
 
 ---
 
 ## Phase 7: Shrines and the endgame
 
-Each school has a ruined shrine in its home biome. You restore it with an
-offering. Restoring it unlocks the school, so its seeds can be planted, and
-wakes its boss. Restoring also pays 500 Spiritcraft XP, and the shrine's 10-tile
-grove doubles Sap regen.
+Each school has a ruined shrine in its home biome. Offering the items below
+restores it, which:
 
-| Shrine | Biome | Spiritcraft | Offering | Wakes |
-|---|---|---|---|---|
-| Bloom Shrine | Meadow | 5 | Wood ×20, Berries ×10, Honey ×5, Sap Flask ×3 | Thornmother |
-| Frost Shrine | Snowlands | 20 | Stone ×30, FishMed ×5, Diamond ×4, Sap Flask ×3 | Rimefang |
-| Ember Shrine | Pine | 35 | Coal ×15, Copper Bar ×10, Ruby ×4, Sap Flask ×3 | Cinderhorn |
-| Hollow Shrine | Fall | 50 | Mushroom ×10, Gold Bar ×5, Amethyst ×4, Sap Flask ×3 | The Hollow King |
+- restores the biome (colour, rare spawns ×2, half the night spawns)
+- unlocks the school and hands over its **first glyph seed**
+- wakes its **boss**
+- pays 500 Spiritcraft XP
+- makes a 10-tile grove that doubles Sap regen
 
-The intended route is Bloom → Frost → Ember → Hollow. The shrine levels enforce
-it. The weaknesses point backwards on purpose. Thornmother and Rimefang are
-weak to Ember, which you can't cast until the third shrine, so they are
-steel-and-armour fights the first time and Ember rematches later (their glyph
-seeds keep dropping). Cinderhorn is weak to Frost and the Hollow King to Bloom,
-and you already have both by then.
+| Shrine | Biome | Spiritcraft | Offering | Gives | Wakes |
+|---|---|---|---|---|---|
+| Bloom Shrine | Meadow | 5 | Wood ×20, Berries ×10, Honey ×5, Sap Flask ×3 | Quicken seed | Thornmother |
+| Frost Shrine | Snowlands | 20 | Stone ×30, FishMed ×5, Diamond ×4, Sap Flask ×3 | Frostbolt seed | Rimefang |
+| Ember Shrine | Pine | 35 | Coal ×15, Copper Bar ×10, Ruby ×4, Sap Flask ×3 | Kindle seed | Cinderhorn |
+| Hollow Shrine | Fall | 50 | Mushroom ×10, Gold Bar ×5, Amethyst ×4, Sap Flask ×3 | Shade Step seed | The Hollow King |
 
-**The Ancient Tree's heart.** The Ancient Tree is the existing tier-3 ancient
-giant tree. To awaken its heart you need all three of these at once:
+**The route** is Bloom → Frost → Ember → Hollow. The shrine levels enforce it.
+The boss weaknesses point backwards on purpose:
+
+- Thornmother and Rimefang are weak to Ember, which you can't cast until the
+  third shrine. They are steel-and-armour fights the first time and Ember
+  rematches later (their glyph seeds keep dropping).
+- Cinderhorn is weak to Frost and the Hollow King to Bloom, and you already
+  have both by then.
+
+**Healing the Ancient Tree.** The Ancient Tree is the existing tier-3 ancient
+giant. To awaken its heart you need all three of these at once:
 
 - all four Heart Shards in your bag
 - Spiritcraft 75
-- at least one rank-2 spell in each school
+- at least one rank-2 spell in every school
 
-Awakening spends the shards and summons the **Heartwood Warden**, a four-phase
-fight with one school per phase (§4.5). Defeating it is the ending: the tree
-blooms, and every shrine grove covers the whole biome. The ending's content
-comes later. The rule is done.
+Awakening spends the shards and wakes the **Heartwood Warden** (§4.5). Beating
+it heals the tree. The heartland's restored state spreads to every biome, and
+the ending plays. The ending's content is still to be designed. The rule is
+done.
 
 ### Pacing check
 
 | Milestone | Roughly |
 |---|---|
-| Bloom Shrine | Spiritcraft 5 is 172 XP: ~25 Sap Flasks tapped plus some soil. An evening |
-| Thornmother | Combat 15 with a Stone Sword: ~20 hits (Copper Sword at Combat 20: 15) |
-| Frost Shrine, Wool set | needs Diamonds from the deep mine and Combat/Smithing in the 20s |
-| Ember, then Hollow | the 35-60 band, alongside gold gear |
-| Ancient Heart | Spiritcraft 75 (28,754 XP) with Combat around 75: a long-term goal like the Logging ancient tree (85) and the level-100 Clone Mirror |
+| First spirit | Logging 5 → a Sap Tap → a Hut (Building 10) → a Meadow night outside the quiet core. The first evening or two |
+| Bloom Shrine | Spiritcraft 5 (172 XP): tapping, a spirit or two, some soil. An evening |
+| Thornmother | Combat 15, Stone Sword: ~20 hits |
+| Frost Shrine | Diamonds from the deep mine, Smithing in the 20s, Herding 30 wool for the Snowlands |
+| Ember, then Hollow | the 35-60 band, gold gear, a village of 5-10 spirits |
+| Ancient Heart | Spiritcraft 75 (28,754 XP) with Combat around 75: a long-term goal beside the Logging ancient tree (85) and Building 100 |

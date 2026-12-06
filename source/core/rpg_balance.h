@@ -40,6 +40,13 @@ constexpr const char* kRpgSkillNames[kRpgSkillCount] = {
     "Cooking", "Smithing", "Alchemy", "Combat", "Spiritcraft",
 };
 
+// Any skill as one index: core::Skill 0-9, RpgSkill 10-14. Recipes and
+// milestones gate on either kind (wool clothes are a Herding thing,
+// charcoal a Logging thing).
+using SkillIdx = uint8_t;
+constexpr SkillIdx sk(Skill s) { return static_cast<SkillIdx>(s); }
+constexpr SkillIdx sk(RpgSkill s) { return static_cast<SkillIdx>(s); }
+
 // --- Spells (IDs only; the table is magic.cpp) -------------------------------
 enum class School : uint8_t { Bloom = 0, Frost = 1, Ember = 2, Hollow = 3, None = 255 };
 constexpr int kSchoolCount = 4;
@@ -52,19 +59,19 @@ enum SpellId : uint8_t {
     kSpellVerdantBurst,
     // Frost (Snowlands)
     kSpellFrostbolt,
-    kSpellIceBridge,
+    kSpellPreserve,
     kSpellChillWard,
     kSpellBlizzard,
     // Ember (campfire / pine country)
     kSpellKindle,
-    kSpellHearthGlow,
+    kSpellStoke,
     kSpellFireball,
     kSpellPhoenixAsh,
     // Hollow (fall / graves)
     kSpellShadeStep,
     kSpellGraveSight,
-    kSpellSoulHarvest,
-    kSpellWither,
+    kSpellHollowHelper, // a shade double that works one task for a while...
+    kSpellMirrorBind,   // ...and its full form: the spirit bound in the Clone Mirror
     kSpellCount, // 16
 };
 
@@ -88,6 +95,9 @@ enum RpgItemId : ItemId {
     kRpgHeartShardFrost,
     kRpgHeartShardEmber,
     kRpgHeartShardHollow,
+    kRpgTruffle,  // pigs snuffle these up (today they give a plain Mushroom)
+    kRpgGlowcap,  // tier-1 mushroom nodes, Mycology 15 - an Alchemy reagent
+    kRpgSkullcap, // tier-2 mushroom nodes, Mycology 40 - an Alchemy reagent
     // Weapons (wood -> stone -> copper -> gold -> gem)
     kRpgWoodSword,
     kRpgStoneSword,
@@ -127,6 +137,8 @@ enum RpgItemId : ItemId {
     kRpgSeafoodPlatter,
     kRpgStarfruitGlaze,
     kRpgHearthFeast,
+    kRpgTruffleOmelette,
+    kRpgSeaChowder,
     // Potions (the existing kItemPotion is the basic Healing Potion)
     kRpgStaminaTonic,
     kRpgWarmingBrew,
@@ -142,6 +154,9 @@ enum RpgItemId : ItemId {
     kRpgForge,
     kRpgCauldron,
     kRpgSapTap,
+    kRpgGreenhouse,    // Farming 20
+    kRpgSpiritLantern, // blueprint (Farmer spirit): a big night-safe light
+    kRpgHotSpring,     // blueprint (Smith spirit): a warm pool, any biome
     // Glyph seeds, one per spell, in SpellId order
     kRpgGlyphSeedFirst,
     kRpgItemEnd = kRpgGlyphSeedFirst + kSpellCount,
@@ -170,6 +185,9 @@ constexpr ItemDef kRpgItemDefs[kRpgItemCount] = {
     {"Frost Heart Shard", ItemCategory::Material, 1},
     {"Ember Heart Shard", ItemCategory::Material, 1},
     {"Hollow Heart Shard", ItemCategory::Material, 1},
+    {"Truffle", ItemCategory::Material, 99},
+    {"Glowcap", ItemCategory::Material, 99},
+    {"Skullcap", ItemCategory::Material, 99},
     {"Wood Sword", ItemCategory::Tool, 1},
     {"Stone Sword", ItemCategory::Tool, 1},
     {"Copper Sword", ItemCategory::Tool, 1},
@@ -206,6 +224,8 @@ constexpr ItemDef kRpgItemDefs[kRpgItemCount] = {
     {"Seafood Platter", ItemCategory::Crop, 20},
     {"Starfruit Glaze", ItemCategory::Crop, 20},
     {"Hearth Feast", ItemCategory::Crop, 20},
+    {"Truffle Omelette", ItemCategory::Crop, 20},
+    {"Sea Chowder", ItemCategory::Crop, 20},
     {"Stamina Tonic", ItemCategory::Crop, 20},
     {"Warming Brew", ItemCategory::Crop, 20},
     {"Sap Tincture", ItemCategory::Crop, 20},
@@ -219,22 +239,25 @@ constexpr ItemDef kRpgItemDefs[kRpgItemCount] = {
     {"Forge", ItemCategory::Placeable, 99},
     {"Cauldron", ItemCategory::Placeable, 99},
     {"Sap Tap", ItemCategory::Placeable, 99},
+    {"Greenhouse", ItemCategory::Placeable, 99},
+    {"Spirit Lantern", ItemCategory::Placeable, 99},
+    {"Hot Spring", ItemCategory::Placeable, 99},
     {"Quicken Glyph", ItemCategory::Seed, 99},
     {"Mend Glyph", ItemCategory::Seed, 99},
     {"Thornwall Glyph", ItemCategory::Seed, 99},
     {"Verdant Burst Glyph", ItemCategory::Seed, 99},
     {"Frostbolt Glyph", ItemCategory::Seed, 99},
-    {"Ice Bridge Glyph", ItemCategory::Seed, 99},
+    {"Preserve Glyph", ItemCategory::Seed, 99},
     {"Chill Ward Glyph", ItemCategory::Seed, 99},
     {"Blizzard Glyph", ItemCategory::Seed, 99},
     {"Kindle Glyph", ItemCategory::Seed, 99},
-    {"Hearth Glow Glyph", ItemCategory::Seed, 99},
+    {"Stoke Glyph", ItemCategory::Seed, 99},
     {"Fireball Glyph", ItemCategory::Seed, 99},
     {"Phoenix Ash Glyph", ItemCategory::Seed, 99},
     {"Shade Step Glyph", ItemCategory::Seed, 99},
     {"Grave Sight Glyph", ItemCategory::Seed, 99},
-    {"Soul Harvest Glyph", ItemCategory::Seed, 99},
-    {"Wither Glyph", ItemCategory::Seed, 99},
+    {"Hollow Helper Glyph", ItemCategory::Seed, 99},
+    {"Mirror Bind Glyph", ItemCategory::Seed, 99},
 };
 
 // Def lookup across both ranges (existing kItemTable and the RPG table).
@@ -383,7 +406,17 @@ constexpr float kNightThreatDarkness = 0.6f;
 constexpr float kNightFleeDarkness = 0.3f; // below this they melt away
 constexpr float kNightSpawnCheckSec = 15.0f;
 constexpr int kNightMaxFoes = 4;
-constexpr int kNightLightSafeRadius = 8;  // tiles from a lit campfire/lamp
+// A lit Campfire, Lamp, Kindle fire or Spirit Lantern is a safe zone:
+// nothing spawns within this radius and night foes won't step inside it.
+// A lit home (interior) is always safe.
+constexpr int kNightLightSafeRadius = 8;   // campfire / lamp / Kindle
+constexpr int kSpiritLanternSafeRadius = 14;
+// The heartland is quiet: no night spawns in Meadow/Birch/Cherry within
+// this many tiles of spawn. The outer biomes (Pine, Snow, Fall) are
+// dangerous from their first tile.
+constexpr int kNightQuietCoreTiles = 150;
+// A biome whose shrine is restored has half the night spawns.
+constexpr int kRestoredNightSpawnPct = 50;
 constexpr int kNightCampSafeRadius = 12;  // tiles from the Camp
 constexpr int kNightSpawnBasePct = 20;
 constexpr int kNightSpawnTilesPerPct = 20; // +1% per 20 tiles from spawn
@@ -401,6 +434,10 @@ constexpr int kIronskinDefense = 4;
 constexpr float kSwiftfootSec = 120.0f;
 constexpr float kSwiftfootSpeedMul = 1.25f;
 constexpr float kNightWardSec = 300.0f;
+
+// Cooking milestone "Hearty Meals" (Cooking 40): dishes fill 25% more.
+constexpr int kHeartyMealsLevel = 40;
+constexpr int kHeartyFullnessPct = 125;
 
 // =============================================================================
 // Phase 4: gear + bosses (tables in gear.cpp)
@@ -434,14 +471,133 @@ constexpr int kXpTapSap = 5;
 // Casting grants Spiritcraft XP equal to the Sap spent.
 
 // Station build costs (wood, stone) - Hammer ghost, like every buildable.
-// TODO(rpg-merge): add Placed::Forge/Cauldron/SapTap to tile.h and rows to
-// kBuildables with these costs and Building-level gates.
+// Gates are skill milestones (kMilestones below) or spirit blueprints, not
+// Building levels: the skill that needs the station unlocks it.
+// TODO(rpg-merge): add Placed::Forge/Cauldron/SapTap/Greenhouse/
+// SpiritLantern/HotSpring/Shrine to tile.h and rows to kBuildables.
 constexpr BuildCost kCostForge = {10, 20};
 constexpr BuildCost kCostCauldron = {8, 6};
 constexpr BuildCost kCostSapTap = {6, 2};
-constexpr int kForgeBuildingReq = 8;
-constexpr int kCauldronBuildingReq = 10;
-constexpr int kSapTapBuildingReq = 4;
+constexpr BuildCost kCostGreenhouse = {30, 20};
+constexpr BuildCost kCostSpiritLantern = {6, 6};
+constexpr BuildCost kCostHotSpring = {0, 30};
+constexpr float kHotSpringHeatPerSec = 3.0f;
+constexpr int kHotSpringRadius = 4;
+constexpr int kGreenhouseGrowthPct = 125; // and crops grow in any biome inside
+
+// --- Skill milestones ---------------------------------------------------------
+// Every skill opens up NEW things to do as it climbs, not just harder
+// nodes. Numbers for the mechanical ones sit right below the table.
+enum class Unlock : uint8_t {
+    SeedSaving,     // Farming
+    Greenhouse,
+    BumperCrops,
+    SapTap,         // Logging
+    Charcoal,
+    Forge,          // Mining
+    Geodes,
+    GlyphSense,     // Foraging
+    WildHoney,
+    Cauldron,       // Mycology
+    Glowcaps,
+    Skullcaps,
+    TruffleHunting, // Herding
+    Shearing,
+    WarmClothes,
+    IceFishing,     // Fishing
+    Spearfishing,
+    HomeHut,        // Building
+    HomeCottage,
+    HomeManor,
+    CloneMirror,
+    DodgeRoll,      // Athletics
+    LongStride,
+    HoldBreath,     // Swimming
+    TreasureDiving,
+    CampfireCooking, // Cooking
+    HeartyMeals,
+    Smelting,       // Smithing
+    Reforging,
+    Brewing,        // Alchemy
+    Distilling,
+    ChargedSwing,   // Combat
+    Parry,
+    CalmSpirits,    // Spiritcraft
+    EnchantSoil,
+    Count,
+};
+struct Milestone {
+    Unlock unlock;
+    SkillIdx skill;
+    uint8_t level;
+    const char* name;
+    const char* what;
+};
+constexpr Milestone kMilestones[] = {
+    {Unlock::SeedSaving, sk(Skill::Farming), 10, "Seed Saving", "harvests return a seed 20% of the time"},
+    {Unlock::Greenhouse, sk(Skill::Farming), 20, "Greenhouse", "build one: crops inside grow 1.25x, in any biome (even the Snowlands)"},
+    {Unlock::BumperCrops, sk(Skill::Farming), 50, "Bumper Crops", "5% of harvests yield triple"},
+    {Unlock::SapTap, sk(Skill::Logging), 5, "Sap Tap", "build one beside a tree: a Sap Flask every 7 minutes"},
+    {Unlock::Charcoal, sk(Skill::Logging), 30, "Charcoal", "burn Wood x4 into Coal at the Forge"},
+    {Unlock::Forge, sk(Skill::Mining), 10, "Forge", "build one: smelt ore into bars, forge weapons and armour"},
+    {Unlock::Geodes, sk(Skill::Mining), 40, "Geodes", "tier-2 rocks drop a random gem 5% of the time"},
+    {Unlock::GlyphSense, sk(Skill::Foraging), 15, "Glyph Sense", "glyph seeds turn up 1.5x as often while foraging"},
+    {Unlock::WildHoney, sk(Skill::Foraging), 30, "Wild Honey", "foraging a tier-1+ bush sometimes gives Honey"},
+    {Unlock::Cauldron, sk(Skill::Mycology), 10, "Cauldron", "build one: brew potions from mushrooms and herbs"},
+    {Unlock::Glowcaps, sk(Skill::Mycology), 15, "Glowcaps", "tier-1 mushrooms yield Glowcaps (Alchemy reagent)"},
+    {Unlock::Skullcaps, sk(Skill::Mycology), 40, "Skullcaps", "tier-2 mushrooms yield Skullcaps (rare Alchemy reagent)"},
+    {Unlock::TruffleHunting, sk(Skill::Herding), 6, "Truffle Hunting", "tame pigs snuffle up Truffles"},
+    {Unlock::Shearing, sk(Skill::Herding), 30, "Shearing", "grown alpacas give Wool"},
+    {Unlock::WarmClothes, sk(Skill::Herding), 30, "Warm Clothes", "sew Wool into the wool hood, coat and boots"},
+    {Unlock::IceFishing, sk(Skill::Fishing), 20, "Ice Fishing", "fish through Snowlands ice"},
+    {Unlock::Spearfishing, sk(Skill::Fishing), 40, "Spearfishing", "dive in deep water to take crab, octopus and lobster by hand"},
+    {Unlock::HomeHut, sk(Skill::Building), 10, "Hut", "a home for one spirit villager"},
+    {Unlock::HomeCottage, sk(Skill::Building), 25, "Cottage", "a home for two spirit villagers"},
+    {Unlock::HomeManor, sk(Skill::Building), 45, "Manor", "a home for three spirit villagers"},
+    {Unlock::CloneMirror, sk(Skill::Building), 100, "Clone Mirror", "the mirror that holds a bound spirit (needs Mirror Bind)"},
+    {Unlock::DodgeRoll, sk(Skill::Athletics), 20, "Dodge Roll", "a quick roll with a moment of invulnerability"},
+    {Unlock::LongStride, sk(Skill::Athletics), 45, "Long Stride", "sprinting costs 25% less stamina"},
+    {Unlock::HoldBreath, sk(Skill::Swimming), 15, "Hold Breath", "dive under for 6 seconds"},
+    {Unlock::TreasureDiving, sk(Skill::Swimming), 35, "Treasure Diving", "sunken chests glint in deep water - dive for them"},
+    {Unlock::CampfireCooking, sk(RpgSkill::Cooking), 1, "Campfire Cooking", "cook dishes at any Campfire"},
+    {Unlock::HeartyMeals, sk(RpgSkill::Cooking), 40, "Hearty Meals", "dishes fill 25% more"},
+    {Unlock::Smelting, sk(RpgSkill::Smithing), 1, "Smelting", "turn ore into bars at the Forge"},
+    {Unlock::Reforging, sk(RpgSkill::Smithing), 45, "Reforging", "melt down a gear piece at the Forge for half its bars back"},
+    {Unlock::Brewing, sk(RpgSkill::Alchemy), 1, "Brewing", "brew potions at the Cauldron"},
+    {Unlock::Distilling, sk(RpgSkill::Alchemy), 40, "Distilling", "potion buffs last 50% longer"},
+    {Unlock::ChargedSwing, sk(RpgSkill::Combat), 10, "Charged Swing", "hold attack 0.6 s for a double-damage swing"},
+    {Unlock::Parry, sk(RpgSkill::Combat), 30, "Parry", "attack just as a foe touches you: no damage, foe stunned 1 s"},
+    {Unlock::CalmSpirits, sk(RpgSkill::Spiritcraft), 1, "Calm Spirits", "calm a wandering ghost into a spirit villager"},
+    {Unlock::EnchantSoil, sk(RpgSkill::Spiritcraft), 1, "Enchant Soil", "pour a Sap Flask on tilled soil to grow glyphs"},
+};
+constexpr int kMilestoneCount = static_cast<int>(sizeof(kMilestones) / sizeof(kMilestones[0]));
+
+inline const Milestone& milestone(Unlock u) {
+    for (const Milestone& m : kMilestones)
+        if (m.unlock == u) return m;
+    return kMilestones[0];
+}
+// `levels` is indexed by SkillIdx (0..kAllSkillCount-1).
+inline bool hasUnlock(Unlock u, const int levels[kAllSkillCount]) {
+    const Milestone& m = milestone(u);
+    return levels[m.skill] >= m.level;
+}
+
+// Milestone numbers.
+constexpr int kSeedSavePct = 20;
+constexpr int kBumperCropPct = 5;
+constexpr int kGeodeGemPct = 5;
+constexpr int kGlyphSenseMulPct = 150;
+constexpr int kWildHoneyPct = 15;
+constexpr float kDodgeStamina = 15.0f;
+constexpr float kDodgeInvulnSec = 0.3f;
+constexpr float kDodgeTiles = 1.5f;
+constexpr float kLongStrideDrainMul = 0.75f;
+constexpr float kHoldBreathSec = 6.0f;
+constexpr int kDistillingBuffPct = 150;
+constexpr float kChargedSwingSec = 0.6f;
+constexpr int kChargedSwingMul = 2;
+constexpr float kParryWindowSec = 0.2f;
 
 // =============================================================================
 // Phase 6-7: Wildcraft magic (tables in magic.cpp)
@@ -467,6 +623,38 @@ constexpr int kGlyphFedDen = 2;
 // levels above the spell's base requirement.
 constexpr int kRankHarvests[3] = {1, 3, 8};
 constexpr int kRankLevelOffset[3] = {0, 10, 25};
+
+// Bloom's Quicken: a SEEDLING (stage 0) crop's growth counts double, once
+// per crop, for its whole life. Bonuses add: plain 100%, watered +50%,
+// quickened +100% (2.5x for both). Because only stage-0 crops take it -
+// elapsed < one stage - even 2.5x can't carry a crop past stage 2 at the
+// moment of casting: it never ripens anything instantly.
+constexpr int kGrowthBasePct = 100;
+constexpr int kGrowthWateredPct = 50; // matches crop.cpp's existing 1.5x
+constexpr int kGrowthQuickenPct = 100;
+
+// Ember's Stoke: the next N Forge crafts burn spirit-fire instead of Coal.
+// Frost's Preserve: for 10 minutes, every food/potion buff you gain lasts
+// power% as long.
+constexpr float kPreserveWindowSec = 600.0f;
+
+// --- Spirit villagers (tables in spirits.cpp) ----------------------------------
+// Homes the player builds house calmed spirits: Hut 1, Cottage 2, Manor 3.
+constexpr int kSpiritsPerHut = 1;
+constexpr int kSpiritsPerCottage = 2;
+constexpr int kSpiritsPerManor = 3;
+// A wandering ghost may appear on each night spawn check (instead of, not
+// as well as, a night foe) in a place its kind haunts.
+constexpr int kWanderingSpiritPct = 3;
+constexpr int kCalmSapCost = 5;
+constexpr int kXpCalmSpirit = 20;
+// One open request per spirit; the next one comes this long (wall clock)
+// after the last was answered. Requests never expire.
+constexpr int32_t kSpiritRequestCooldownSec = 900;
+constexpr int kXpRequestBase = 15;    // Spiritcraft XP per answered request...
+constexpr int kXpRequestPerTier = 10; // ...+10 per request tier
+constexpr int kTrustPerTier = 3;      // request tier = min(2, trust / 3)
+constexpr int kRequestRewardSapFlasks = 2; // when a spirit has nothing to teach
 
 // The Ancient Tree's heart: every boss's shard and a rank-2 spell in every
 // school, at Spiritcraft 75.

@@ -83,7 +83,7 @@ static void test_boss_damage() {
     CHECK(damageToBoss(Boss::Thornmother, 1, School::Bloom) == 1);
     // Each biome boss drops its own shard and its school's capstone glyph.
     CHECK(bossDef(Boss::Thornmother).shard == kRpgHeartShardBloom);
-    CHECK(bossDef(Boss::HollowKing).glyphSeed == glyphSeedFor(kSpellWither));
+    CHECK(bossDef(Boss::HollowKing).glyphSeed == glyphSeedFor(kSpellMirrorBind));
     CHECK(bossDef(Boss::Cinderhorn).glyphSeed == glyphSeedFor(kSpellPhoenixAsh));
     for (int i = 1; i < 4; i++)
         CHECK(bossDef(static_cast<Boss>(i)).hp > bossDef(static_cast<Boss>(i - 1)).hp);

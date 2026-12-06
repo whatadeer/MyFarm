@@ -27,6 +27,8 @@ struct SurvivalState {
     float ironskinSec = 0.0f;
     float swiftSec = 0.0f;
     float nightWardSec = 0.0f;   // no night spawns near you
+    float preserveSec = 0.0f;    // Frost "Preserve" window...
+    uint16_t preservePct = 100;  // ...buffs gained in it last this % as long
     float wetSec = 0.0f;         // just swam
     // One-shot protections.
     bool returnCharm = false;    // Elixir of Return: next knockout drops nothing
@@ -99,9 +101,20 @@ struct ConsumeResult {
     bool maxSapBonus = false;
 };
 
+// Skill perks that change what a meal does.
+struct ConsumeMods {
+    bool heartyMeals = false; // Cooking 40: dishes (not raw food) fill 25% more
+    bool distilling = false;  // Alchemy 40: potion buffs last 50% longer
+};
+
 // Applies the survival-side effects; the caller removes the item, adds the
-// heal to HP, and routes sap effects to magic.h.
-ConsumeResult consume(SurvivalState& s, ItemId item, int maxHp);
+// heal to HP, and routes sap effects to magic.h. Buff durations are
+// stretched by Distilling (potions) and an active Preserve window.
+ConsumeResult consume(SurvivalState& s, ItemId item, int maxHp, ConsumeMods mods = {});
+
+// Frost "Preserve": opens a kPreserveWindowSec window in which buffs from
+// food and potions last `pct`% as long.
+void castPreserve(SurvivalState& s, int pct);
 
 // --- Knockout ------------------------------------------------------------------
 // Gear (Tool-category items, existing or RPG) and Heart Shards are never lost.
@@ -132,10 +145,24 @@ struct NightFoeDef {
 };
 const NightFoeDef& nightFoeDef(NightFoe kind);
 
+// Where the spawn check happens.
+struct NightSpot {
+    Climate climate = Climate::Meadow;
+    bool biomeRestored = false; // its school's shrine is lit: half the spawns
+    bool indoors = false;       // a lit home is always safe
+    int tilesFromSpawn = 0;
+    int tilesToLight = 9999;    // nearest lit Campfire/Lamp/Kindle fire
+    int tilesToLantern = 9999;  // nearest Spirit Lantern
+    int tilesToCamp = 9999;
+};
 // Spawn chance (percent) for one kNightSpawnCheckSec check; 0 when it may
-// not spawn at all (too light, near light/camp, warded, at the cap).
-int nightSpawnChancePct(const SurvivalState& s, float darkness, int tilesFromSpawn,
-                        int tilesToLight, int tilesToCamp, int activeFoes);
+// not spawn at all (too light, in a safe zone, the quiet heartland,
+// warded, at the cap).
+int nightSpawnChancePct(const SurvivalState& s, const NightSpot& at, float darkness,
+                        int activeFoes);
+// Lit ground is a safe zone: night foes won't step onto a tile this close
+// to a light (the AI treats it as a wall).
+bool inSafeLight(int tilesToLight, int tilesToLantern);
 // Which foe the climate sends (temperate biomes mix in Shades).
 NightFoe rollNightFoe(Climate c, uint32_t& rng);
 int nightFoeHp(NightFoe kind, int tilesFromSpawn);

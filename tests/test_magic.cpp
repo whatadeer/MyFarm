@@ -72,7 +72,8 @@ static void test_seed_drops() {
             kindle = true;
     CHECK(kindle);
     CHECK(rollGlyphSeed(Activity::BossDrop, Climate::Meadow, rng) == core::kItemNone);
-    CHECK(isGlyphSeed(glyphSeedFor(kSpellWither)) && spellOfSeed(glyphSeedFor(kSpellWither)) == kSpellWither);
+    CHECK(isGlyphSeed(glyphSeedFor(kSpellMirrorBind)) &&
+          spellOfSeed(glyphSeedFor(kSpellMirrorBind)) == kSpellMirrorBind);
 }
 
 static void test_planting_gates() {
@@ -124,9 +125,9 @@ static void test_harvests_rank_spells() {
     CHECK(m.harvests[kSpellMend] == 8);
     CHECK(spellRank(m, kSpellMend, 32) == 2);
     CHECK(spellRank(m, kSpellMend, 33) == 3);
-    // Rank requirements cap at 100: Wither (75) rank 3 is reachable.
-    m.harvests[kSpellWither] = 8;
-    CHECK(spellRank(m, kSpellWither, 100) == 3);
+    // Rank requirements cap at 100: Mirror Bind (75) rank 3 is reachable.
+    m.harvests[kSpellMirrorBind] = 8;
+    CHECK(spellRank(m, kSpellMirrorBind, 100) == 3);
 }
 
 static void test_casting() {
@@ -159,6 +160,10 @@ static void test_shrine_restoration() {
     CHECK(!schoolUnlocked(m, School::Frost));
     CHECK(countOf(bag, core::kItemWood) == 5);
     CHECK(countOf(bag, kRpgSapFlask) == 0);
+    // Restoring hands over the school's first glyph seed.
+    CHECK(countOf(bag, glyphSeedFor(kSpellQuicken)) == 1);
+    for (int sc = 0; sc < kSchoolCount; sc++)
+        CHECK(spellDef(firstSpellOf(static_cast<School>(sc))).school == static_cast<School>(sc));
     CHECK(restoreShrine(m, School::Bloom, bag, 5) == RestoreResult::AlreadyRestored);
     // Shrine levels climb Bloom < Frost < Ember < Hollow.
     for (int s = 1; s < kSchoolCount; s++)
@@ -203,6 +208,61 @@ static void test_ancient_heart() {
     CHECK(!awakenHeart(m, bag, 80));
 }
 
+static void test_quicken_never_ripens_instantly() {
+    CHECK(cropGrowthPct(false, false) == 100);
+    CHECK(cropGrowthPct(true, false) == 150);
+    CHECK(cropGrowthPct(false, true) == 200);
+    CHECK(cropGrowthPct(true, true) == 250);
+    // Watered-only matches crop.cpp's existing 1.5x rule.
+    CHECK(boostedCropStage(0, 120, 90, 4, true, false) == 2); // 180 s effective
+    // Only seedlings, once.
+    CHECK(canQuicken(0, false));
+    CHECK(!canQuicken(0, true));
+    CHECK(!canQuicken(1, false));
+    // Worst case: cast at the last second of stage 0, watered too: still
+    // short of ripe at the moment of casting.
+    for (int32_t sps = 45; sps <= 360; sps += 15) {
+        int64_t t = sps - 1;
+        CHECK(boostedCropStage(0, t, sps, 4, true, true) < 3);
+    }
+    // ...and it does ripen sooner afterwards: 2x on its own.
+    CHECK(boostedCropStage(0, 135, 90, 4, false, true) == 3);
+    CHECK(boostedCropStage(0, 135, 90, 4, false, false) == 1);
+}
+
+static void test_stoke_charges_and_mirror() {
+    MagicState m;
+    unlockAll(m);
+    m.harvests[kSpellStoke] = 3;
+    m.sap = 50.0f;
+    CastResult c = castSpell(m, kSpellStoke, 48); // rank 2
+    CHECK(c.ok && c.power == 6 && m.stokeCharges == 6);
+    // The Clone Mirror is the top of the Hollow school.
+    CHECK(!canBuildCloneMirror(m, 100, 100));
+    CHECK(cloneWorkRadius(m, 100) == 0);
+    m.harvests[kSpellMirrorBind] = 1;
+    CHECK(!canBuildCloneMirror(m, 100, 99)); // Building 100 still needed
+    CHECK(canBuildCloneMirror(m, 100, 100));
+    CHECK(cloneWorkRadius(m, 100) == 6);
+    m.harvests[kSpellMirrorBind] = 8;
+    CHECK(cloneWorkRadius(m, 100) == 10); // today's kCloneWorkRadius at full rank
+    CHECK(spellDef(kSpellHollowHelper).school == School::Hollow);
+}
+
+static void test_restored_biomes() {
+    MagicState m;
+    CHECK(!biomeRestored(m, Climate::Meadow));
+    CHECK(rareSpawnPct(m, Climate::Cherry) == 100);
+    m.schoolsUnlocked = 1; // Bloom heals the whole heartland
+    CHECK(biomeRestored(m, Climate::Meadow) && biomeRestored(m, Climate::Birch) &&
+          biomeRestored(m, Climate::Cherry));
+    CHECK(rareSpawnPct(m, Climate::Cherry) == kRestoredRareSpawnPct);
+    CHECK(!biomeRestored(m, Climate::Fall));
+    CHECK(schoolOfClimate(Climate::Snow) == School::Frost);
+    CHECK(schoolOfClimate(Climate::Pine) == School::Ember);
+    CHECK(schoolOfClimate(Climate::Fall) == School::Hollow);
+}
+
 static void test_unlock_pacing_on_the_real_curve() {
     // Sanity on core::levelForXp: the first shrine is an evening's work,
     // the Ancient Heart a long-term goal.
@@ -226,6 +286,9 @@ int main() {
     RUN(test_shrine_restoration);
     RUN(test_bosses_wake_with_their_shrine);
     RUN(test_ancient_heart);
+    RUN(test_quicken_never_ripens_instantly);
+    RUN(test_stoke_charges_and_mirror);
+    RUN(test_restored_biomes);
     RUN(test_unlock_pacing_on_the_real_curve);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;

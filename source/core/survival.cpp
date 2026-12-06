@@ -76,6 +76,10 @@ const Consumable kFoods[] = {
     food(kRpgSeafoodPlatter, 80, 4),
     food(kRpgStarfruitGlaze, 70, 5),
     food(kRpgHearthFeast, 100, 6, 900),
+    food(kRpgTruffleOmelette, 50, 3),
+    food(kRpgSeaChowder, 70, 4, 300),
+    // Raw: the new forage
+    food(kRpgTruffle, 6, 1),
 };
 
 Consumable makePotions(int which) {
@@ -139,6 +143,7 @@ SurvivalTick tickSurvival(SurvivalState& s, const Environment& env, float dt) {
     s.ironskinSec = decay(s.ironskinSec, dt);
     s.swiftSec = decay(s.swiftSec, dt);
     s.nightWardSec = decay(s.nightWardSec, dt);
+    s.preserveSec = decay(s.preserveSec, dt);
     s.wetSec = env.swimming ? kWetLingerSec : decay(s.wetSec, dt);
 
     // Hunger.
@@ -225,19 +230,42 @@ const Consumable* consumableOf(ItemId item) {
     return nullptr;
 }
 
-ConsumeResult consume(SurvivalState& s, ItemId item, int maxHp) {
+namespace {
+bool isDish(ItemId item) {
+    return (item >= kRpgRoastMinnow && item <= kRpgHearthFeast) || item == kRpgTruffleOmelette ||
+           item == kRpgSeaChowder;
+}
+bool isPotion(ItemId item) {
+    return item == kItemPotion || (item >= kRpgStaminaTonic && item <= kRpgPhilosophersSap);
+}
+void extend(float& timer, float sec) {
+    if (sec > timer) timer = sec;
+}
+} // namespace
+
+void castPreserve(SurvivalState& s, int pct) {
+    s.preserveSec = kPreserveWindowSec;
+    s.preservePct = static_cast<uint16_t>(pct < 100 ? 100 : pct);
+}
+
+ConsumeResult consume(SurvivalState& s, ItemId item, int maxHp, ConsumeMods mods) {
     ConsumeResult r;
     const Consumable* c = consumableOf(item);
     if (!c) return r;
     r.ok = true;
-    s.fullness = clampf(s.fullness + c->fullness, 0.0f, kFullnessMax);
+    float fullness = c->fullness;
+    if (mods.heartyMeals && isDish(item)) fullness = fullness * kHeartyFullnessPct / 100.0f;
+    s.fullness = clampf(s.fullness + fullness, 0.0f, kFullnessMax);
     r.heal = c->heal < 0 ? maxHp : c->heal;
-    if (c->warmedSec > s.warmedSec) s.warmedSec = c->warmedSec;
+    float mul = 1.0f;
+    if (mods.distilling && isPotion(item)) mul *= kDistillingBuffPct / 100.0f;
+    if (s.preserveSec > 0.0f) mul *= s.preservePct / 100.0f;
+    if (c->warmedSec > 0) extend(s.warmedSec, c->warmedSec * mul);
     if (c->warmthRefill) s.warmth = kWarmthMax;
-    if (c->staminaTonic) s.staminaTonicSec = kStaminaTonicSec;
-    if (c->ironskin) s.ironskinSec = kIronskinSec;
-    if (c->swiftfoot) s.swiftSec = kSwiftfootSec;
-    if (c->nightWard) s.nightWardSec = kNightWardSec;
+    if (c->staminaTonic) extend(s.staminaTonicSec, kStaminaTonicSec * mul);
+    if (c->ironskin) extend(s.ironskinSec, kIronskinSec * mul);
+    if (c->swiftfoot) extend(s.swiftSec, kSwiftfootSec * mul);
+    if (c->nightWard) extend(s.nightWardSec, kNightWardSec * mul);
     if (c->returnCharm) s.returnCharm = true;
     r.staminaRefill = c->staminaRefill;
     r.sapRestore = c->sapRestore;
@@ -290,16 +318,25 @@ KnockoutResult knockOut(SurvivalState& s, int maxHp, ItemBag& carried, ItemBag* 
 
 const NightFoeDef& nightFoeDef(NightFoe kind) { return kNightFoes[static_cast<int>(kind)]; }
 
-int nightSpawnChancePct(const SurvivalState& s, float darkness, int tilesFromSpawn,
-                        int tilesToLight, int tilesToCamp, int activeFoes) {
+bool inSafeLight(int tilesToLight, int tilesToLantern) {
+    return tilesToLight <= kNightLightSafeRadius || tilesToLantern <= kSpiritLanternSafeRadius;
+}
+
+int nightSpawnChancePct(const SurvivalState& s, const NightSpot& at, float darkness,
+                        int activeFoes) {
     if (darkness < kNightThreatDarkness) return 0;
-    if (s.nightWardSec > 0.0f) return 0;
+    if (s.nightWardSec > 0.0f || at.indoors) return 0;
     if (activeFoes >= kNightMaxFoes) return 0;
-    if (tilesToLight <= kNightLightSafeRadius) return 0;
-    if (tilesToCamp <= kNightCampSafeRadius) return 0;
-    if (tilesFromSpawn < 0) tilesFromSpawn = -tilesFromSpawn;
-    int pct = kNightSpawnBasePct + tilesFromSpawn / kNightSpawnTilesPerPct;
-    return pct > kNightSpawnMaxPct ? kNightSpawnMaxPct : pct;
+    if (inSafeLight(at.tilesToLight, at.tilesToLantern)) return 0;
+    if (at.tilesToCamp <= kNightCampSafeRadius) return 0;
+    int dist = at.tilesFromSpawn < 0 ? -at.tilesFromSpawn : at.tilesFromSpawn;
+    bool heartland = at.climate == Climate::Meadow || at.climate == Climate::Birch ||
+                     at.climate == Climate::Cherry;
+    if (heartland && dist < kNightQuietCoreTiles) return 0;
+    int pct = kNightSpawnBasePct + dist / kNightSpawnTilesPerPct;
+    if (pct > kNightSpawnMaxPct) pct = kNightSpawnMaxPct;
+    if (at.biomeRestored) pct = pct * kRestoredNightSpawnPct / 100;
+    return pct;
 }
 
 NightFoe rollNightFoe(Climate c, uint32_t& rng) {

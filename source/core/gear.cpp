@@ -49,7 +49,7 @@ const BossDef kBosses[kBossCount] = {
     {"Cinderhorn", School::Ember, School::Frost, Climate::Pine, 120, 3, 3, 45, 600,
      kRpgHeartShardEmber, kRpgGlyphSeedFirst + kSpellPhoenixAsh},
     {"The Hollow King", School::Hollow, School::Bloom, Climate::Fall, 160, 4, 4, 60, 800,
-     kRpgHeartShardHollow, kRpgGlyphSeedFirst + kSpellWither},
+     kRpgHeartShardHollow, kRpgGlyphSeedFirst + kSpellMirrorBind},
     {"Heartwood Warden", School::None, School::None, Climate::Meadow, 4 * kWardenPhaseHp, 4,
      0, 75, 2000, kItemNone, kItemNone},
 };

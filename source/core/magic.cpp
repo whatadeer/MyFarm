@@ -10,42 +10,42 @@ namespace {
 constexpr Climate kAny = kAnyClimate;
 
 const SpellDef kSpells[kSpellCount] = {
-    // --- Bloom (meadow) ---
+    // --- Bloom (meadow) --- first seed: restoring the Bloom Shrine
     {kSpellQuicken, "Quicken", School::Bloom, Activity::ForageBloom, Climate::Meadow, 5,
-     6, 120, 5, {1, 2, 3}, "crops within {power} tiles advance one growth stage"},
+     6, 120, 5, {1, 2, 3}, "seedlings within {power} tiles grow 2x for life (once per crop)"},
     {kSpellMend, "Mend", School::Bloom, Activity::ForageBush, Climate::Meadow, 3,
      4, 150, 8, {2, 3, 4}, "heal {power} HP"},
     {kSpellThornwall, "Thornwall", School::Bloom, Activity::ForageBush, Climate::Cherry, 4,
      8, 240, 20, {3, 5, 7}, "a hedge {power} tiles long blocks foes for 60 s"},
     {kSpellVerdantBurst, "Verdant Burst", School::Bloom, Activity::BossDrop, kAny, 100,
      12, 480, 40, {3, 5, 7}, "{power} Bloom damage to every foe within 3 tiles, rooted 2 s"},
-    // --- Frost (Snowlands) ---
+    // --- Frost (Snowlands) --- first seed: restoring the Frost Shrine
     {kSpellFrostbolt, "Frostbolt", School::Frost, Activity::Fish, Climate::Snow, 6,
      4, 150, 20, {2, 3, 4}, "bolt: {power} Frost damage and 2 s slow"},
-    {kSpellIceBridge, "Ice Bridge", School::Frost, Activity::MineRock, Climate::Snow, 4,
-     6, 180, 25, {4, 7, 10}, "freeze {power} water tiles ahead, walkable for 120 s"},
+    {kSpellPreserve, "Preserve", School::Frost, Activity::MineRock, Climate::Snow, 4,
+     6, 180, 25, {150, 175, 200}, "for 10 min, food and potion buffs last {power}% as long"},
     {kSpellChillWard, "Chill Ward", School::Frost, Activity::ChopTree, Climate::Snow, 3,
      8, 300, 30, {180, 300, 480}, "immune to cold for {power} s"},
     {kSpellBlizzard, "Blizzard", School::Frost, Activity::BossDrop, kAny, 100,
      14, 600, 55, {4, 6, 8}, "{power} Frost damage to every foe within 4 tiles, frozen 3 s"},
-    // --- Ember (campfire / pine country) ---
+    // --- Ember (campfire / pine country) --- first seed: the Ember Shrine
     {kSpellKindle, "Kindle", School::Ember, Activity::CookDish, kAny, 5,
-     5, 120, 35, {120, 180, 300}, "a campfire burns where you stand for {power} s"},
-    {kSpellHearthGlow, "Hearth Glow", School::Ember, Activity::MineRock, Climate::Pine, 4,
-     4, 180, 38, {300, 480, 720}, "warmth to full and Warmed for {power} s"},
+     5, 120, 35, {120, 180, 300}, "a campfire burns where you stand for {power} s (a safe zone)"},
+    {kSpellStoke, "Stoke", School::Ember, Activity::MineRock, Climate::Pine, 4,
+     4, 180, 38, {3, 6, 10}, "the next {power} Forge crafts need no Coal"},
     {kSpellFireball, "Fireball", School::Ember, Activity::ChopTree, Climate::Pine, 3,
      7, 300, 42, {3, 5, 7}, "bolt: {power} Ember damage, bursts for half in 1 tile"},
     {kSpellPhoenixAsh, "Phoenix Ash", School::Ember, Activity::BossDrop, kAny, 100,
      18, 720, 65, {50, 75, 100}, "next knockout revives in place at {power}% HP"},
-    // --- Hollow (fall / graves) ---
+    // --- Hollow (fall / graves) --- first seed: the Hollow Shrine
     {kSpellShadeStep, "Shade Step", School::Hollow, Activity::ForageMushroom, Climate::Fall, 4,
-     5, 150, 50, {3, 4, 5}, "dash {power} tiles, untouchable while moving"},
+     5, 150, 50, {2, 3, 4}, "dash 4 tiles, untouchable; {power} Hollow damage to foes passed through"},
     {kSpellGraveSight, "Grave Sight", School::Hollow, Activity::DigHole, Climate::Fall, 5,
      6, 240, 52, {8, 12, 16}, "ore, treasure and graves within {power} tiles glow for 60 s"},
-    {kSpellSoulHarvest, "Soul Harvest", School::Hollow, Activity::KillNightFoe, kAny, 4,
-     10, 360, 56, {5, 8, 12}, "the next {power} kills drop double"},
-    {kSpellWither, "Wither", School::Hollow, Activity::BossDrop, kAny, 100,
-     12, 720, 75, {4, 6, 8}, "1 Hollow damage per second for {power} s"},
+    {kSpellHollowHelper, "Hollow Helper", School::Hollow, Activity::KillNightFoe, kAny, 4,
+     10, 360, 56, {120, 240, 480}, "a shade double works one task (4-tile radius) for {power} s"},
+    {kSpellMirrorBind, "Mirror Bind", School::Hollow, Activity::BossDrop, kAny, 100,
+     20, 720, 75, {6, 8, 10}, "binds a spirit in the Clone Mirror; it works a {power}-tile radius. Cast: call it to you"},
 };
 
 const ShrineDef kShrines[kSchoolCount] = {
@@ -69,6 +69,48 @@ int rankLevelReq(const SpellDef& d, int rank) { // rank 1..3
 } // namespace
 
 const SpellDef& spellDef(SpellId s) { return kSpells[s < kSpellCount ? s : 0]; }
+
+School schoolOfClimate(Climate c) {
+    switch (c) {
+        case Climate::Snow: return School::Frost;
+        case Climate::Pine: return School::Ember;
+        case Climate::Fall: return School::Hollow;
+        default: return School::Bloom;
+    }
+}
+
+bool biomeRestored(const MagicState& m, Climate c) { return schoolUnlocked(m, schoolOfClimate(c)); }
+
+int rareSpawnPct(const MagicState& m, Climate c) {
+    return biomeRestored(m, c) ? kRestoredRareSpawnPct : 100;
+}
+
+int cropGrowthPct(bool watered, bool quickened) {
+    return kGrowthBasePct + (watered ? kGrowthWateredPct : 0) + (quickened ? kGrowthQuickenPct : 0);
+}
+
+int boostedCropStage(int64_t plantedAt, int64_t now, int32_t secPerStage, int numStages,
+                     bool watered, bool quickened) {
+    int64_t elapsed = elapsedSeconds(plantedAt, now) * cropGrowthPct(watered, quickened) / 100;
+    return stageFromElapsed(0, elapsed, secPerStage, numStages);
+}
+
+bool canQuicken(int stageNow, bool alreadyQuickened) { return stageNow == 0 && !alreadyQuickened; }
+
+bool canBuildCloneMirror(const MagicState& m, int spiritLevel, int buildingLevel) {
+    return buildingLevel >= milestone(Unlock::CloneMirror).level &&
+           spellRank(m, kSpellMirrorBind, spiritLevel) >= 1;
+}
+
+int cloneWorkRadius(const MagicState& m, int spiritLevel) {
+    int r = spellRank(m, kSpellMirrorBind, spiritLevel);
+    return r == 0 ? 0 : spellDef(kSpellMirrorBind).power[r - 1];
+}
+
+SpellId firstSpellOf(School s) {
+    int i = static_cast<int>(s);
+    return static_cast<SpellId>((i < kSchoolCount ? i : 0) * 4);
+}
 
 float maxSap(const MagicState& m, int spiritLevel) {
     if (spiritLevel < 1) spiritLevel = 1;
@@ -154,6 +196,7 @@ CastResult castSpell(MagicState& m, SpellId s, int spiritLevel) {
     c.ok = true;
     c.power = d.power[rank - 1];
     c.xp = d.sapCost;
+    if (s == kSpellStoke) m.stokeCharges = static_cast<int16_t>(m.stokeCharges + c.power);
     return c;
 }
 
@@ -170,6 +213,7 @@ RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLev
         if (countOf(bag, d.cost[i].item) < d.cost[i].count) return RestoreResult::MissingOffering;
     for (int i = 0; i < d.costCount; i++) take(bag, d.cost[i].item, d.cost[i].count);
     m.schoolsUnlocked = static_cast<uint8_t>(m.schoolsUnlocked | (1u << static_cast<int>(s)));
+    give(bag, glyphSeedFor(firstSpellOf(s)), 1);
     return RestoreResult::Ok;
 }
 
