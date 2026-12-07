@@ -146,6 +146,27 @@ extern "C" const char* myfarm_dev(const char* cmd) {
                 }
             }
         }
+    } else if (std::strncmp(cmd, "pond", 4) == 0) {
+        // Stand on the shore of the nearest open (unfrozen) water.
+        int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
+        int32_t py = static_cast<int32_t>(std::floor(st->playerPos.y));
+        std::snprintf(buf, sizeof(buf), "no pond within 200 tiles");
+        bool done = false;
+        for (int r = 0; r <= 200 && !done; r++) {
+            for (int32_t ty = py - r; ty <= py + r && !done; ty++) {
+                for (int32_t tx = px - r; tx <= px + r && !done; tx++) {
+                    if (std::abs(tx - px) != r && std::abs(ty - py) != r) continue;
+                    if (st->world.tileAt(tx, ty).terrain != core::Terrain::Water) continue;
+                    if (core::biomeAt(st->worldSeed, tx, ty) == core::Biome::Snow) continue;
+                    if (st->world.tileAt(tx - 1, ty).terrain == core::Terrain::Water) continue;
+                    if (core::blocksMovement(st->world.tileAt(tx - 1, ty))) continue;
+                    st->playerPos.x = static_cast<float>(tx - 1) + 0.5f;
+                    st->playerPos.y = static_cast<float>(ty) + 0.5f;
+                    std::snprintf(buf, sizeof(buf), "shore at %d,%d", tx - 1, ty);
+                    done = true;
+                }
+            }
+        }
     } else if (std::strncmp(cmd, "where", 5) == 0) {
         int32_t tx = static_cast<int32_t>(std::floor(st->playerPos.x));
         int32_t ty = static_cast<int32_t>(std::floor(st->playerPos.y));

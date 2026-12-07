@@ -126,6 +126,7 @@ const ItemDef kItemTable[kItemCount] = {
     /* kItemCandyCane      */ {"Candy Cane", ItemCategory::Material, 99},
     /* kItemGingerbread    */ {"Gingerbread", ItemCategory::Material, 99},
     /* kItemCocoa          */ {"Hot Cocoa", ItemCategory::Material, 99},
+    /* kItemFishingRod2    */ {"Fine Rod", ItemCategory::Tool, 1},
 };
 
 } // namespace core

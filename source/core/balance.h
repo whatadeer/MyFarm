@@ -368,6 +368,14 @@ constexpr int kHealCocoa = 3;
 // that already chose small vs. medium, so the stream is unchanged.
 constexpr int kBigFishOneIn = 12;
 
+// --- Leftover Sprout Lands art: the Fine Rod (fishing_rod_2) -------------
+// Crafted at the Workbench once Fishing reaches kRod2FishingLevel; fish
+// bite faster on it (the bite delay is scaled by kRod2BiteMul, on top of
+// rain's kRainBiteMul). It takes the plain rod's tool-bar slot.
+constexpr int kRod2FishingLevel = 20;
+constexpr float kRod2BiteMul = 0.6f;
+constexpr BuildCost kCostRod2 = {6, 2, kItemOre, 2};
+
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land
 // it trains Athletics (levels grow the pool), in open water it's a fast

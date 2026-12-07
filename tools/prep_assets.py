@@ -106,6 +106,7 @@ PINE = PLANT2 / "Pine Tree Biome.png"
 CAMPFIRE = SORRY / "Early Access/Sprout winter/campfire.png"
 FIRE = SORRY / "Early Access/Sprout winter/fire animation.png"
 ROD = SORRY / "Early Access/Ocean Pack/fishing_rod.png"
+ROD2 = SORRY / "Early Access/Ocean Pack/fishing_rod_2.png"
 FISH = SORRY / "Early Access/Ocean Pack/Fish Sprites.png"
 # Dedicated fishing poses (32 cols x 6 rows of 48x48; row 2 is the
 # rod-out waiting loop) + the bobber/splash frames (16px cells, the
@@ -489,6 +490,8 @@ SPRITES = {
     "tool_watering_can": (PREMIUM_TOOLS, 0, 0, 16, 16),
     "tool_axe":          (PREMIUM_TOOLS, 16, 0, 16, 16),
     "tool_rod":          (ROD, 0, 0, 16, 16),
+    # Leftover art: the Fine Rod (upgraded rod) icon.
+    "tool_rod2":         (ROD2, 0, 0, 16, 16),
 
     # --- Item icons ----------------------------------------------------------
     "item_wood":    (PREMIUM_TOOLS, 32, 16, 16, 16),

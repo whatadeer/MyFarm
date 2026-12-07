@@ -15,6 +15,7 @@
 #include "core/clock.h"
 #include "core/crop.h"
 #include "core/daylight.h"
+#include "core/fishing.h"
 #include "core/growth_timer.h"
 #include "core/interior.h"
 #include "core/mine_decor.h"
@@ -109,7 +110,8 @@ int WorldScene::playerSprite() const {
             case core::kItemAxe: set = kActsAxe; break;
             case core::kItemPickaxe: set = kActsPick; break;
             case core::kItemHammer: set = kActsHammer; break;
-            case core::kItemFishingRod: set = kActsRod; break;
+            case core::kItemFishingRod:
+            case core::kItemFishingRod2: set = kActsRod; break;
             case core::kItemWateringCan:
             case core::kItemWateringCanFull: set = kActsWater; break;
             default: set = kActsBase; break;
@@ -172,6 +174,7 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemWateringCan: return atlas_tool_watering_can_idx;
         case core::kItemWateringCanFull: return atlas_tool_watering_can_full_idx;
         case core::kItemFishingRod: return atlas_tool_rod_idx;
+        case core::kItemFishingRod2: return atlas_tool_rod2_idx;
         case core::kItemWheatSeed: return atlas_crop_wheat_seed_idx;
         case core::kItemWheat: return atlas_crop_wheat_harvested_idx;
         case core::kItemTurnipSeed: return atlas_crop_turnip_seed_idx;
@@ -2991,15 +2994,21 @@ void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
                               platform::rgba(0x50, 0x60, 0x30, 0xFF));
         }
         renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
-        int owned = state_->toolBelt.countOf(r.item);
-        bool affordable = state_->inventory.countOf(core::kItemWood) >= r.cost.wood &&
-                          state_->inventory.countOf(core::kItemStone) >= r.cost.stone;
+        int owned = r.item == core::kItemFishingRod2
+                        ? (state_->toolBelt.holdsExactly(r.item) ? 1 : 0)
+                        : state_->toolBelt.countOf(r.item);
+        bool locked = state_->skillLevel(core::Skill::Fishing) < core::rodUnlockLevel(r.item);
+        bool affordable = !locked && canAffordCost(r.cost);
         uint32_t nameCol = owned ? platform::rgba(0x80, 0x88, 0x70, 0xFF)
                                  : platform::rgba(0xFF, 0xF0, 0xB0, 0xFF);
         renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f, nameCol);
         char costBuf[32];
         if (owned) {
             snprintf(costBuf, sizeof(costBuf), "Owned");
+        } else if (locked) {
+            snprintf(costBuf, sizeof(costBuf), "Fishing Lv %d", core::rodUnlockLevel(r.item));
+        } else if (r.cost.extraCount > 0) {
+            formatBuildCost(r.cost, false, costBuf, sizeof(costBuf));
         } else if (r.cost.stone > 0) {
             snprintf(costBuf, sizeof(costBuf), "%d Wood  %d Stone", r.cost.wood, r.cost.stone);
         } else {

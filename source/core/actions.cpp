@@ -157,6 +157,7 @@ ActionA resolveActionA(const ActionCtxA& c) {
             if (t.terrain == Terrain::Hole && t.placed == Placed::None) return ActionA::PourWater;
             break;
         case kItemFishingRod:
+        case kItemFishingRod2:
             if (t.terrain == Terrain::Water) return ActionA::CastLine;
             break;
         case kItemWood:

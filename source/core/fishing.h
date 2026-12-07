@@ -19,7 +19,15 @@ struct CatchRoll {
 
 // Seconds until the bite after a cast. Consumes one RNG draw; rain makes
 // fish bite faster (kRainBiteMul).
-float castBiteDelay(uint32_t& rngState, bool raining);
+// `rod` is the rod in hand: the Fine Rod scales the delay by kRod2BiteMul
+// (same single RNG draw, so the stream is unchanged).
+float castBiteDelay(uint32_t& rngState, bool raining, ItemId rod = kItemFishingRod);
+
+// Bite-delay multiplier for a rod (1 for the plain rod).
+float rodBiteMul(ItemId rod);
+
+// Fishing level needed to craft `rod` (1 for the plain rod).
+int rodUnlockLevel(ItemId rod);
 
 // What the reel brings up at this Fishing level. Advances the gameplay
 // RNG stream exactly as the old scene code did: a treasure roll only

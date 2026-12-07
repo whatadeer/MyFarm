@@ -173,6 +173,9 @@ enum ItemIdValue : ItemId {
     kItemCandyCane,
     kItemGingerbread,
     kItemCocoa,
+    // Leftover art: the upgraded Fishing Rod (Ocean Pack fishing_rod_2) -
+    // shares the rod's tool-bar slot; crafting it replaces the old rod.
+    kItemFishingRod2,
     kItemCount,
 };
 
