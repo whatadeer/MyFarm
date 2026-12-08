@@ -1,7 +1,7 @@
 """Gathers everything the raylib (web/desktop) build loads at runtime.
 
   OUT_DIR/atlas.h, atlas_rects.inc, assets/atlas.png   (tools/build_atlas.py)
-  OUT_DIR/assets/sfx/*.pcm     the clips tools/prep_assets.py trimmed into romfs/sfx
+  OUT_DIR/assets/sfx/*.pcm     the clips tools/prep_assets.py trimmed into romfs/sfx (or sfx/)
   OUT_DIR/assets/font.ttf      Sprout Lands' pixel font, if the UI pack is in itch/
   OUT_DIR/assets/icons/        PWA / home-screen icons upscaled from meta/icon.png
 
@@ -28,7 +28,11 @@ def main():
     assets = os.path.join(out, "assets")
     subprocess.check_call([sys.executable, os.path.join(ROOT, "tools", "build_atlas.py"), out])
 
+    # romfs/sfx is prep_assets.py's output (gitignored); sfx/ is the committed
+    # copy of the same clips, so fresh checkouts and CI still get sound.
     sfx_src = os.path.join(ROOT, "romfs", "sfx")
+    if not os.path.isdir(sfx_src):
+        sfx_src = os.path.join(ROOT, "sfx")
     sfx_dst = os.path.join(assets, "sfx")
     os.makedirs(sfx_dst, exist_ok=True)
     if os.path.isdir(sfx_src):
