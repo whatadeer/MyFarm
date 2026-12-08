@@ -2986,11 +2986,17 @@ void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
     renderer.fillRect(0.0f, 0.0f, kBottomW, 24.0f, platform::rgba(0x14, 0x1a, 0x0e, 0xFF));
     renderer.drawTextFlat("WORKBENCH", 8.0f, 5.0f, 0.5f, platform::rgba(0xE8, 0xE8, 0xC0, 0xFF));
 
+    // Rows share the band between the title bar and the status line
+    // (y 206), so a sixth recipe (the Fine Rod) squeezes the pitch rather
+    // than running into the footer. Never roomier than the old 34px.
+    constexpr float kListTop = 30.0f, kListBottom = 200.0f;
+    float pitch = (kListBottom - kListTop) / static_cast<float>(kRecipeCount);
+    if (pitch > 34.0f) pitch = 34.0f;
     for (int i = 0; i < kRecipeCount; i++) {
         const Recipe& r = kRecipes[i];
-        float y = 32.0f + static_cast<float>(i) * 34.0f;
+        float y = kListTop + static_cast<float>(i) * pitch;
         if (i == craftSel_) {
-            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, 32.0f,
+            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, pitch - 1.0f,
                               platform::rgba(0x50, 0x60, 0x30, 0xFF));
         }
         renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);

@@ -11,6 +11,7 @@
 //   yard              jump to the nearest graveyard (Fall biome)
 //   spawn KIND [VAR]  a wild critter beside you (12 mouse, 13 ghost, ...)
 //   mine FLOOR        straight down to a mine floor
+//   pond              stand on the nearest open-water shore, facing it
 //   find DECO [TIER] [BIOME]  stand facing the nearest ready node of that
 //                     Decoration number (1 tree, 2 rock, ...), optionally
 //                     of one tier and/or biome number
@@ -162,6 +163,7 @@ extern "C" const char* myfarm_dev(const char* cmd) {
                     if (core::blocksMovement(st->world.tileAt(tx - 1, ty))) continue;
                     st->playerPos.x = static_cast<float>(tx - 1) + 0.5f;
                     st->playerPos.y = static_cast<float>(ty) + 0.5f;
+                    st->facing = core::Facing::Right; // looking out over the water
                     std::snprintf(buf, sizeof(buf), "shore at %d,%d", tx - 1, ty);
                     done = true;
                 }
