@@ -31,7 +31,15 @@ public:
     void update(float dt, const platform::InputState& input) override;
     void draw(const platform::Renderer& renderer) const override;
 
+    // Playtest hooks for the raylib build's dev console (never reached
+    // from the game UI): the live scene, a critter beside the player, and
+    // a jump straight to a mine floor.
+    static WorldScene* devInstance() { return sDev_; }
+    void devSpawnWild(uint8_t kind, uint8_t variant);
+    void devEnterMine(int floor);
+
 private:
+    static WorldScene* sDev_;
     // Wild animals are transient ambience (respawn freely, wander, despawn
     // when left behind) - deliberately not part of the save file; only
     // tamed ones persist, in GameState::animals. The struct, the spawn
@@ -239,7 +247,21 @@ private:
     struct TreePoof {
         int32_t tx, ty;
         float t;
+        // Which fall sheet: 0 oak, 1 birch, 2 cherry, 3 pine (Sorry pack),
+        // 4 the premium pack's classic fall (fruit trees and the giant).
+        uint8_t species;
+        // "With trunk" cut: the art leaves a stump standing, so the tile's
+        // own stump sprite waits until the animation is done.
+        bool trunk;
     };
+    // The fall a tree on (tx,ty) of this tier plays when felled: its
+    // forest's species (the Snowlands' pines fall as pines); tier 1 keeps
+    // its stump (with-trunk cut), tier 0 goes whole and regrows from a
+    // sprout (no-trunk cut); fruit trees and the giant keep the classic.
+    TreePoof makeTreePoof(int32_t tx, int32_t ty, uint8_t decoTier) const;
+    // A with-trunk fall is still playing on this tile (its stump is drawn
+    // by the animation, not the tile).
+    bool trunkFallPlaying(int32_t tx, int32_t ty) const;
     std::vector<TreePoof> poofs_;
 
     // Clone work state (transient - rebuilt from scans after load).

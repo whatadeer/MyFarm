@@ -12,8 +12,25 @@ static uint32_t xorshift32(uint32_t& s) {
 }
 
 void pickWildSpawn(WildAnimal& w, bool nearWater, Biome biome, bool farOut,
-                   uint32_t& rngState) {
+                   uint32_t& rngState, bool night) {
     auto rnd = [&rngState]() { return xorshift32(rngState); };
+
+    // The autumn woods have their own crowd: field mice in three coats
+    // by day and night, ghosts drifting about after dark. Everyone else
+    // falls through to the usual register below.
+    if (biome == Biome::Fall) {
+        uint32_t fallRoll = rnd() % 100;
+        if (night && fallRoll < kGhostNightPct) {
+            w.kind = 13;
+            w.variant = 0;
+            return;
+        }
+        if (fallRoll >= 100 - kMouseFallPct) {
+            w.kind = 12;
+            w.variant = static_cast<uint8_t>(rnd() % 3);
+            return;
+        }
+    }
 
     // Frogs by ponds, wolves in the far pines, foxes anywhere far,
     // slimes and shroomlings as rare oddities, then the barnyard crowd.
@@ -95,6 +112,8 @@ const char* untameableLine(uint8_t kind) {
         case 9: return "Squish! It jiggles contentedly.";
         case 10: return "The shroomling toddles off - not the taming kind.";
         case 11: return "The deer bows its antlers politely, then bounds away.";
+        case 12: return "Squeak! The mouse is gone in a blink.";
+        case 13: return "Boo! The ghost giggles and drifts through you.";
         default: return nullptr;
     }
 }

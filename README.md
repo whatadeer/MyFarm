@@ -87,6 +87,70 @@ as Actions artifacts.
 - **Homebrew Launcher / Citra**: copy `myfarm.3dsx` to `/3ds/` on your SD
   card, or open it directly in [Citra](https://citra-emu.org/).
 
+## 2b. Web, iPhone, and desktop (raylib build)
+
+The same game also builds for the browser as WebAssembly, so it plays on an
+iPhone in Safari and can be added to the home screen as an app. It's the same
+code: `source/core` and `source/scenes` are shared, and only the platform
+layer differs (`source/platform` = 3DS/citro2d, `source/platform_raylib` =
+[raylib](https://www.raylib.com/)). The 3DS `Makefile` never sees the raylib
+code; the raylib build is `CMakeLists.txt`.
+
+**Build and run (web)**. Needs Python + Pillow and Podman. Emscripten runs
+in the official `emscripten/emsdk` image:
+
+```powershell
+python tools/prep_assets.py   # once, if romfs/sfx doesn't exist yet (needs itch/)
+.\build-web.ps1 serve         # builds build-web/out/, serves http://localhost:8080
+```
+
+`build-web.ps1` runs `tools/web_assets.py` (it packs `gfx/` into a PNG atlas
+with the same sprite indices as tex3ds, and copies the sfx, the Sprout Lands
+pixel font and the home-screen icons), then builds with CMake. Any static
+web host works for `build-web/out/`: an iPhone needs HTTPS (GitHub Pages,
+Netlify, ...) to install it. Open the page in Safari, tap Share, then
+**Add to Home Screen**, and it launches full-screen like an app and works
+offline.
+
+**One screen instead of two**: the 3DS bottom screen (inventory, skills,
+chests, crafting) becomes a panel. On a phone held upright it sits under the
+world view, like a DS, with the touch controls below it. In landscape it docks
+to the right of the world, and **Tab** (or the BAG button) hides it. There's
+no stereoscopic 3D. Saves go to the browser's IndexedDB and autosave whenever
+you leave the page.
+
+| Input | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Move | WASD / arrows (hold Shift to sprint) | left stick (rim sprints) / d-pad | virtual stick (rim sprints) |
+| A / B | Z, J, Space / X, K | south / east | A / B buttons |
+| X / Y | C, U / V, I | north / west | X / Y buttons |
+| L / R | Q / E | bumpers | L / R |
+| START / SELECT | Enter, Esc / F2 | start / back | START / SELECT |
+| Bottom-screen taps | click the panel | - | tap the panel |
+
+**Desktop (Windows/macOS/Linux)**: the same CMake project builds a native
+window for fast iteration, given a C++ compiler and CMake:
+
+```
+python tools/web_assets.py build-web/gen
+cmake -S . -B build-desktop -DMYFARM_GEN_DIR=build-web/gen
+cmake --build build-desktop
+```
+
+**Native iOS (later)**: raylib supports iOS, so a native App Store/TestFlight
+build is the same `source/` plus an Xcode project that compiles
+`source/platform_raylib` against raylib's iOS target. Saves would go in the
+app's Documents folder instead of IndexedDB (`saveDir()` in
+`source/platform_raylib/save_io.cpp`). The PWA above covers the iPhone until
+then.
+
+**Playtest console (web build)**: in the browser's developer console,
+`Module.ccall('myfarm_dev', 'string', ['string'], ['where'])` runs a dev
+command against the live game - `tp X Y`, `give NAME [N]`, `skill NAME LVL`,
+`time SECS` (a game day is 2880 s), `where`, `find DECO [TIER] [BIOME]`,
+`yard` (nearest graveyard), `spawn KIND [VARIANT]`, `mine FLOOR`. It is
+never reachable from the game UI.
+
 ## 3. Controls
 
 | Input | Action |
@@ -172,6 +236,27 @@ fishing bites, and in the Snowlands it falls as snow.
 **The Snowlands**: walk far enough north (past roughly y = -180 - the
 tree line is jagged) and the world turns to permanent winter: snow
 ground, snow-covered pines, and frozen ponds you can walk across.
+
+**The Fall woods**: go far enough south instead (past roughly y = 180 -
+that line is jagged too) and it is permanent autumn: orange grass and
+leaf piles, autumn and bare dead trees, wild pumpkin patches, **spider
+nests** to gather **Silk** from (no tool; bigger nests need more
+Foraging), and rare **graveyards** with rows of headstones along a
+stone walk. Field mice scurry about, and after dark ghosts drift
+through the trees (harmless - they giggle and float off at dawn). The
+regions closer to home are unchanged, so older saves keep their maps.
+
+**Halloween**: the Hammer can carve a Pumpkin into a **Jack-o'-Lantern**
+(lit after dusk), make **Candles** (1 wood + 1 honey for the wax, three
+sizes) and **Gravestones** (4 stone, eight styles - A cycles both).
+Hold a Pumpkin and press A at a Campfire to bake **Pumpkin Pie** (needs
+1 Wheat; heals 4 in the mine). Down in the mine, from floor 3 on, **lil
+spiders** in four colors scuttle at you and drop Silk, **ghosts** (floor
+5+) drift through rock and drop **Candy**, and the rare **golden
+spider** runs away - corner it for bonus Ore.
+
+Trees fall properly now too: chop a big tree and it tips over leaving
+its stump; a small one goes entirely. Big trees sway in the wind.
 
 **The Grand Finale**: step into any water and you **swim** (slower, and
 no working with wet hands); the **Watering Can finally waters** - a

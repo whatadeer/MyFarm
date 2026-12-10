@@ -27,6 +27,7 @@
 namespace scenes {
 
 void WorldScene::onEnter() {
+    sDev_ = this;
     selectedSlot_ = -1;
     selectedTool_ = 0; // defaults to the tool bar's first slot (the Axe)
     paused_ = false;
@@ -865,8 +866,8 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
                 snprintf(extra, sizeof(extra), " +1 Sapling");
             }
             platform::playSfx(platform::Sfx::Chop);
-            // The felled tree bursts into leaves (premium fall animation).
-            poofs_.push_back({tx, ty, 0.0f});
+            // The felled tree tips over and bursts into leaves.
+            poofs_.push_back(makeTreePoof(tx, ty, tile.decoTier));
             break;
         case core::Decoration::Rock:
             platform::playSfx(platform::Sfx::Mine);
@@ -1124,6 +1125,25 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
     }
 }
 
+WorldScene::TreePoof WorldScene::makeTreePoof(int32_t tx, int32_t ty, uint8_t decoTier) const {
+    if (decoTier >= 2) return {tx, ty, 0.0f, 4, false}; // fruit trees, the giant
+    uint8_t species = 0;
+    switch (core::biomeAt(state_->worldSeed, tx, ty)) {
+        case core::Biome::Birch: species = 1; break;
+        case core::Biome::Cherry: species = 2; break;
+        case core::Biome::Pine:
+        case core::Biome::Snow: species = 3; break;
+        default: species = 0; break;
+    }
+    return {tx, ty, 0.0f, species, decoTier == 1};
+}
+
+bool WorldScene::trunkFallPlaying(int32_t tx, int32_t ty) const {
+    for (const TreePoof& p : poofs_)
+        if (p.trunk && p.tx == tx && p.ty == ty) return true;
+    return false;
+}
+
 int WorldScene::wildStageAt(const core::Tile& tile, int32_t tx, int32_t ty, int64_t now) const {
     if (!core::nodeReady(tile, now)) {
         // Regrowing after a pick: sprout, then half-grown, on the
@@ -1175,7 +1195,9 @@ bool WorldScene::canPlaceGhost(core::ItemId item, int32_t tx, int32_t ty) const 
 
 bool WorldScene::canAffordCost(const core::BuildCost& cost) const {
     return state_->inventory.countOf(core::kItemWood) >= cost.wood &&
-           state_->inventory.countOf(core::kItemStone) >= cost.stone;
+           state_->inventory.countOf(core::kItemStone) >= cost.stone &&
+           (cost.extraCount <= 0 ||
+            state_->inventory.countOf(cost.extra) >= cost.extraCount);
 }
 
 bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::ItemId item) {
@@ -1208,6 +1230,9 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
             break;
         }
         case core::kItemLamp: tile.placed = core::Placed::Lamp; break;
+        case core::kItemJackOLantern: tile.placed = core::Placed::JackOLantern; break;
+        case core::kItemCandle: tile.placed = core::Placed::Candle; break;
+        case core::kItemGravestone: tile.placed = core::Placed::Gravestone; break;
         case core::kItemChair: tile.placed = core::Placed::Chair; break;
         case core::kItemRug: tile.placed = core::Placed::Rug; break;
         case core::kItemRugLong: tile.placed = core::Placed::RugLong; break;
@@ -1312,11 +1337,14 @@ bool WorldScene::buildFromMaterials(core::Tile& tile, int32_t tx, int32_t ty, co
     if (!applyPlacement(tile, tx, ty, item)) return false;
     if (cost.wood > 0) state_->inventory.remove(core::kItemWood, cost.wood);
     if (cost.stone > 0) state_->inventory.remove(core::kItemStone, cost.stone);
+    if (cost.extraCount > 0) state_->inventory.remove(cost.extra, cost.extraCount);
+    if (item == core::kItemJackOLantern) setStatus("You carve a jack-o'-lantern!");
     if (item == core::kItemClone) {
         for (core::ItemId gem : kGems) state_->inventory.remove(gem, core::kCloneGemCount);
     }
     // Construction teaches construction - bigger builds teach more.
-    awardXp(core::Skill::Building, core::kXpBuildPerMaterial * (cost.wood + cost.stone));
+    awardXp(core::Skill::Building,
+            core::kXpBuildPerMaterial * (cost.wood + cost.stone + cost.extraCount));
     return true;
 }
 
@@ -1577,6 +1605,7 @@ void WorldScene::doContextualAction() {
             int variants = wood ? 4 : 3;
             if (tile.placed == core::Placed::HayBale) variants = 2; // small/long bale
             if (tile.placed == core::Placed::Present) variants = 5; // wrap colors
+            if (tile.placed == core::Placed::Gravestone) variants = core::kGraveVariants;
             // Overworld walls toggle tall facade <-> low interior trim
             // (the 9-slice kit) - open-roof houses look great trimmed.
             if (tile.placed == core::Placed::Wall) variants = 2;
@@ -1666,6 +1695,23 @@ void WorldScene::doContextualAction() {
         case core::ActionA::ForageMushroom:
             gatherAt(tile, tx, ty, core::Decoration::Mushroom, core::kMushroomBalance, now);
             return;
+        case core::ActionA::BakePie:
+            if (state_->inventory.countOf(core::kItemWheat) < core::kPieWheat) {
+                setStatus("A pie needs %d Wheat too", core::kPieWheat);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemPumpkin, 1);
+            state_->inventory.remove(core::kItemWheat, core::kPieWheat);
+            state_->inventory.add(core::kItemPumpkinPie, 1);
+            awardXp(core::Skill::Farming, core::kXpBakePie);
+            setStatus("Baked a Pumpkin Pie!");
+            platform::playSfx(platform::Sfx::Harvest);
+            actionTimer_ = 20;
+            return;
+        case core::ActionA::ForageNest:
+            gatherAt(tile, tx, ty, core::Decoration::SpiderNest, core::kSpiderNestBalance, now);
+            return;
         case core::ActionA::WildPatchGrowing:
             setStatus("Still growing...");
             return;
@@ -1729,11 +1775,9 @@ void WorldScene::doContextualAction() {
             if (buildFromMaterials(tile, tx, ty, ghost, cost)) {
                 actionTimer_ = 20;
             } else if (!canAffordCost(cost)) {
-                if (cost.stone > 0) {
-                    setStatus("Need %d Wood, %d Stone", cost.wood, cost.stone);
-                } else {
-                    setStatus("Need %d Wood", cost.wood);
-                }
+                char costBuf[40];
+                formatBuildCost(cost, false, costBuf, sizeof(costBuf));
+                setStatus("Need %s", costBuf);
             } else {
                 setStatus("Can't place there");
             }
@@ -2098,7 +2142,8 @@ void WorldScene::updateWildAnimals(float dt) {
                 bool farOut = static_cast<int64_t>(sx) * sx + static_cast<int64_t>(sy) * sy >
                               60 * 60;
                 core::pickWildSpawn(w, nearWater, core::biomeAt(state_->worldSeed, sx, sy),
-                                    farOut, rngState_);
+                                    farOut, rngState_,
+                                    core::darkness(core::nowSeconds()) > 0.5f);
                 w.x = w.tx = static_cast<float>(sx) + 0.5f;
                 w.y = w.ty = static_cast<float>(sy) + 0.5f;
                 w.moveTimer = 1.0f + static_cast<float>(nextRand() % 20) / 10.0f;
@@ -2123,6 +2168,7 @@ void WorldScene::updateWildAnimals(float dt) {
             return stepTile.terrain == core::Terrain::Water && !frozenStep &&
                    stepTile.placed == core::Placed::None;
         }
+        if (w.kind == 13) return true; // ghosts drift through anything
         return !core::blocksMovement(stepTile, frozenStep, c->now) &&
                !core::cliffBlocked(c->st->worldSeed, static_cast<int32_t>(std::floor(w.x)),
                                    static_cast<int32_t>(std::floor(w.y)), nx, ny);
@@ -2132,7 +2178,8 @@ void WorldScene::updateWildAnimals(float dt) {
         WildAnimal& w = wild_[i];
         float pdx = w.x - state_->playerPos.x;
         float pdy = w.y - state_->playerPos.y;
-        if (pdx * pdx + pdy * pdy > 18.0f * 18.0f) {
+        if (pdx * pdx + pdy * pdy > 18.0f * 18.0f ||
+            core::ghostFadesAtDawn(w, core::darkness(sc.now) > 0.5f)) {
             wild_.erase(wild_.begin() + static_cast<long>(i));
             continue;
         }
@@ -2270,7 +2317,7 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                 core::GatherYield take =
                     core::rollGatherYield(core::Decoration::Tree, t.decoTier, rngState_);
                 cloneDeposit(take.item, take.count);
-                poofs_.push_back({tx, ty, 0.0f});
+                poofs_.push_back(makeTreePoof(tx, ty, t.decoTier));
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Chop);
             }
@@ -2396,6 +2443,24 @@ int WorldScene::cloneTakeSeed() {
 
 // --- The Mine (Milestone 3) --------------------------------------------------
 
+WorldScene* WorldScene::sDev_ = nullptr;
+
+void WorldScene::devSpawnWild(uint8_t kind, uint8_t variant) {
+    WildAnimal w;
+    w.kind = kind;
+    w.variant = variant;
+    w.x = w.tx = state_->playerPos.x + 1.5f;
+    w.y = w.ty = state_->playerPos.y;
+    w.moveTimer = 1.0f;
+    wild_.push_back(w);
+}
+
+void WorldScene::devEnterMine(int floor) {
+    enterMine();
+    mineFloor_ = floor < 1 ? 1 : floor;
+    generateMineFloor();
+}
+
 void WorldScene::enterMine() {
     // The overworld position stays parked beside the shaft, so saving or
     // exiting from any depth is always safe.
@@ -2493,8 +2558,12 @@ void WorldScene::attackSwing() {
         if (core::applyHit(e, cx, cy, dmg) && e.hp <= 0) {
             core::ItemId drop = core::rollFoeDrop(e.kind, rngState_);
             if (drop != core::kItemNone) state_->inventory.add(drop, 1);
-            awardXp(core::Skill::Mining,
-                    e.kind == 0 ? core::kXpKillSlime : core::kXpKillBat);
+            if (e.kind == 5) {
+                // The golden spider always pays a little extra ore.
+                state_->inventory.add(core::kItemOre, core::kGoldSpiderBonusOre);
+                setStatus("The golden spider! +%d Ore", core::kGoldSpiderBonusOre);
+            }
+            awardXp(core::Skill::Mining, core::foeKillXp(e.kind));
             platform::playSfx(platform::Sfx::Kill);
             foes_.erase(foes_.begin() + static_cast<long>(i));
             continue;

@@ -52,24 +52,24 @@ void TitleScene::continueGame() {
 }
 
 void TitleScene::draw(const platform::Renderer& renderer) const {
-    for (int eye = 0; eye < 2; eye++) {
-        renderer.beginTop(eye, C2D_Color32(0x1a, 0x2a, 0x14, 0xFF));
+    for (int eye = 0; eye < renderer.eyeCount(); eye++) {
+        renderer.beginTop(eye, platform::rgba(0x1a, 0x2a, 0x14, 0xFF));
         renderer.drawSprite(atlas_prop_tree_idx, 40.0f, 30.0f, 0.6f, eye, 3.0f);
         renderer.drawSprite(atlas_crop_wheat_3_idx, 320.0f, 90.0f, 0.4f, eye, 3.0f);
         renderer.drawSprite(atlas_player_down_0_idx, 180.0f, 60.0f, 0.5f, eye, 3.0f);
-        renderer.drawText("MyFarm", 140.0f, 20.0f, 0.2f, eye, 1.0f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
+        renderer.drawText("MyFarm", 140.0f, 20.0f, 0.2f, eye, 1.0f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
 
-        uint32_t newGameColor = selection_ == 0 ? C2D_Color32(0xFF, 0xE8, 0x80, 0xFF) : C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF);
+        uint32_t newGameColor = selection_ == 0 ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF) : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
         renderer.drawText("New Game", 160.0f, 160.0f, 0.2f, eye, 0.7f, newGameColor);
 
         if (hasSave_) {
-            uint32_t continueColor = selection_ == 1 ? C2D_Color32(0xFF, 0xE8, 0x80, 0xFF) : C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF);
+            uint32_t continueColor = selection_ == 1 ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF) : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
             renderer.drawText("Continue", 160.0f, 185.0f, 0.2f, eye, 0.7f, continueColor);
         }
     }
 
-    renderer.beginBottom(C2D_Color32(0x14, 0x1e, 0x10, 0xFF));
-    renderer.drawTextFlat("A: confirm    Up/Down: select", 20.0f, 110.0f, 0.5f, C2D_Color32(0xCC, 0xCC, 0xCC, 0xFF));
+    renderer.beginBottom(platform::rgba(0x14, 0x1e, 0x10, 0xFF));
+    renderer.drawTextFlat("A: confirm    Up/Down: select", 20.0f, 110.0f, 0.5f, platform::rgba(0xCC, 0xCC, 0xCC, 0xFF));
 }
 
 } // namespace scenes

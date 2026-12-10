@@ -37,15 +37,21 @@ constexpr NodeBalance kBushBalance = {
 // own discipline, split out in save v13.
 constexpr NodeBalance kMushroomBalance = {
     Skill::Mycology, {1, 15, 40}, {6, 26, 55}, {1, 2, 3}, {360, 540, 720}};
+// Spider nests (Fall biome): toolless Foraging nodes that give Silk. The
+// tier is the nest's size - a wisp of web, an egg sac, the big nest.
+constexpr NodeBalance kSpiderNestBalance = {
+    Skill::Foraging, {1, 12, 30}, {8, 22, 45}, {1, 2, 3}, {480, 720, 960}};
 
 // Each tree VARIATION is its own unlock: the biome ladder (meadow ->
 // birch -> cherry -> pine -> snow) climbs with distance from home, and
 // the big trees climb it again. Fruit trees top the Logging ladder.
 // Indexed by static_cast<int>(Biome); yield/respawn stay per-tier above.
-constexpr int kTreeReqByBiome[5] = {1, 8, 16, 24, 32};      // slim (tier 0)
-constexpr int kTreeXpByBiome[5] = {10, 18, 26, 36, 48};
-constexpr int kTreeBigReqByBiome[5] = {12, 22, 32, 42, 52}; // big (tier 1)
-constexpr int kTreeBigXpByBiome[5] = {30, 44, 58, 74, 92};
+// The Fall biome (index 5) is as far south as the Snowlands are north,
+// so its trees sit on the same rung as the snowy ones.
+constexpr int kTreeReqByBiome[6] = {1, 8, 16, 24, 32, 32};      // slim (tier 0)
+constexpr int kTreeXpByBiome[6] = {10, 18, 26, 36, 48, 48};
+constexpr int kTreeBigReqByBiome[6] = {12, 22, 32, 42, 52, 52}; // big (tier 1)
+constexpr int kTreeBigXpByBiome[6] = {30, 44, 58, 74, 92, 92};
 constexpr int kTreeFruitReq = 65; // fruit tree (tier 2), any biome
 constexpr int kTreeFruitXp = 120;
 // The ancient giant (tree tier 3): a 3x3-tile monster from the far
@@ -214,6 +220,10 @@ constexpr int32_t kGrassRegrowSec = 1200;
 struct BuildCost {
     int wood;
     int stone;
+    // An optional third ingredient (the Halloween pieces: carving a
+    // jack-o'-lantern takes a Pumpkin, candles take Honey for the wax).
+    ItemId extra = kItemNone;
+    int extraCount = 0;
 };
 constexpr BuildCost kCostWorkbench = {6, 0}; // wood only - buildable bare-handed
 constexpr BuildCost kCostFence = {2, 0};
@@ -232,6 +242,15 @@ constexpr BuildCost kCostWell = {4, 10};
 constexpr BuildCost kCostBeehive = {8, 0};
 constexpr BuildCost kCostCampfire = {4, 2};
 constexpr BuildCost kCostLamp = {4, 2};
+// Halloween decor (Sorry pack). The jack-o'-lantern IS the carving: the
+// Hammer turns one Pumpkin into a lit lantern on the spot.
+constexpr BuildCost kCostJackOLantern = {0, 0, kItemPumpkin, 1};
+constexpr BuildCost kCostCandle = {1, 0, kItemHoney, 1};
+constexpr BuildCost kCostGravestone = {0, 4};
+// Pumpkin Pie: baked at a Campfire with a Pumpkin in hand (+ Wheat).
+constexpr int kPieWheat = 1;
+constexpr int kXpBakePie = 12;          // Farming
+constexpr int kGhostCandyPct = 50;      // mine ghosts drop Candy this often
 constexpr BuildCost kCostChair = {3, 0};
 constexpr BuildCost kCostRug = {2, 0};
 constexpr BuildCost kCostRugLong = {3, 0};
@@ -300,6 +319,25 @@ constexpr float kAttackCooldownSec = 0.4f;
 constexpr float kInvulnSec = 1.0f;
 constexpr int kXpKillSlime = 8;
 constexpr int kXpKillBat = 6;
+// Halloween foes (Sorry pack mobs), from floor 3 down: lil spiders in
+// four colors, ghosts that drift through rock, and the rare golden spider
+// that runs from you and pays out in ore. Mine-gen odds are per-mille-ish
+// shares of the slimes/bats they replace (see mine_gen.cpp).
+constexpr int kXpKillSpider = 9;
+constexpr int kXpKillGhost = 12;
+constexpr int kXpKillGoldSpider = 40;
+constexpr int kSpiderFromFloor = 3;      // slimes may be spiders from here
+constexpr int kSpiderSharePct = 35;      // of slime spawns
+constexpr int kGoldSpiderFromFloor = 4;
+constexpr int kGoldSpiderSharePct = 6;   // of spider spawns
+constexpr int kGhostFromFloor = 5;       // bats may be ghosts from here
+constexpr int kGhostSharePct = 40;       // of bat spawns
+constexpr int kSpiderSilkPct = 55;       // a spider drops Silk this often
+constexpr int kGoldSpiderPotionPct = 35; // else it drops 1 Ore (scene adds 2)
+constexpr int kGoldSpiderBonusOre = 2;
+// Fall-biome overworld critters (core/critters): share of spawns there.
+constexpr int kMouseFallPct = 35;  // harmless field mice, any hour
+constexpr int kGhostNightPct = 30; // harmless drifting ghosts, night only
 
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land

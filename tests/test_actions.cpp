@@ -341,6 +341,39 @@ static void test_b_resolution() {
     CHECK_STREQ(labelB(h), "");
 }
 
+static void test_halloween_pieces() {
+    // Spider nests: toolless "Gather silk".
+    ActionCtxA n;
+    n.tile.decoration = Decoration::SpiderNest;
+    CHECK(core::resolveActionA(n) == ActionA::ForageNest);
+    CHECK_STREQ(labelA(n), "Gather silk");
+    // A Pumpkin in hand at a Campfire bakes a pie; anything else doesn't.
+    ActionCtxA f;
+    f.tile.placed = Placed::Campfire;
+    f.selected = core::kItemPumpkin;
+    CHECK(core::resolveActionA(f) == ActionA::BakePie);
+    CHECK_STREQ(labelA(f), "Bake pie");
+    f.selected = core::kItemWheat;
+    CHECK(core::resolveActionA(f) != ActionA::BakePie);
+    // Candles and gravestones restyle with A; jack-o'-lanterns don't.
+    ActionCtxA d;
+    d.tile.placed = Placed::Candle;
+    CHECK(core::resolveActionA(d) == ActionA::Restyle);
+    d.tile.placed = Placed::Gravestone;
+    CHECK(core::resolveActionA(d) == ActionA::Restyle);
+    d.tile.placed = Placed::JackOLantern;
+    CHECK(core::resolveActionA(d) != ActionA::Restyle);
+    // Balance: carving takes exactly one Pumpkin and nothing else;
+    // candles need beeswax (Honey); gravestones are stonework.
+    CHECK(core::kCostJackOLantern.extra == core::kItemPumpkin);
+    CHECK(core::kCostJackOLantern.extraCount == 1);
+    CHECK(core::kCostJackOLantern.wood == 0 && core::kCostJackOLantern.stone == 0);
+    CHECK(core::kCostCandle.extra == core::kItemHoney);
+    CHECK(core::kCostGravestone.stone > 0 && core::kCostGravestone.extraCount == 0);
+    // Older costs carry no extra ingredient.
+    CHECK(core::kCostLamp.extraCount == 0 && core::kCostLamp.extra == core::kItemNone);
+}
+
 static void test_every_action_has_a_label_path() {
     // Sweep the whole enum with a benign ctx: no label call may read out
     // of bounds or leave the buffer unterminated (it may legitimately be
@@ -376,6 +409,7 @@ int main() {
     RUN(test_seeds_and_placeables);
     RUN(test_bench_label_gated_by_placeability);
     RUN(test_b_resolution);
+    RUN(test_halloween_pieces);
     RUN(test_every_action_has_a_label_path);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;

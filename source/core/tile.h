@@ -49,7 +49,14 @@ enum class Decoration : uint8_t {
     // cousin. Non-blocking, picked up with A for wood; the mossy one
     // grew mushrooms and shares them. Art hash-picked at draw time.
     FallenLog = 9,
+    // The Fall biome (appended, save-safe). A spider nest is a forage
+    // node (no tool) that gives Silk and regrows; decoTier is its size.
+    // A grave is a solid prop like a hedge wall - never gathered;
+    // decoTier picks the headstone art (kGraveVariants of them).
+    SpiderNest = 10,
+    Grave = 11,
 };
+inline constexpr int kGraveVariants = 8;
 
 // Player-built structures occupying a tile. Bridge, Rug, Gate, and
 // GateRight are walkable; everything else blocks movement.
@@ -103,6 +110,12 @@ enum class Placed : uint8_t {
     Boat = 36,      // water-only, like Bridge (but blocks - it's moored)
     Picnic = 37,    // blanket spread; art spills east (48px wide)
     Present = 38,
+    // Halloween decor (appended, save-safe). decoTier as usual: the
+    // jack-o'-lantern has one carving (lit at night), candles come in
+    // three sizes, gravestones in kGraveVariants styles.
+    JackOLantern = 39,
+    Candle = 40,
+    Gravestone = 41,
 };
 
 struct Tile {

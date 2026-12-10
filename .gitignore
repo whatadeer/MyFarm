@@ -15,3 +15,7 @@ itch/
 tests/build/
 tests/build-cov/
 __pycache__/
+
+# raylib (web/desktop) build outputs - see build-web.ps1 / CMakeLists.txt
+build-web/
+build-desktop/

@@ -1698,11 +1698,61 @@ def main():
                      normalize(cell.transpose(Image.FLIP_LEFT_RIGHT), 32, 32))
 
     # Tree-chop leaf-poof: 13 pre-aligned 64x48 frames (tree shakes, tips,
-    # bursts into leaves). Emitted raw - frame-to-frame alignment matters;
-    # the standing tree's trunk base sits at (40,44) in frame space.
+    # bursts into leaves). Frame-to-frame alignment matters, so every
+    # frame of every felling sheet is cut to the SAME box: TREEFALL_BOX,
+    # the union of all their opaque pixels (x 0..53, y 11..47 of the
+    # 64x48 frame). That keeps the 117 frames from overflowing the 3DS's
+    # single 1024x1024 atlas; the game draws them 11px lower to match.
+    # The standing tree's trunk base sits at (40,33) in the cut frame.
+    TREEFALL_BOX = (0, 11, 53, 47)
+
+    def fall_frame(sheet, j):
+        x0, y0, x1, y1 = TREEFALL_BOX
+        return sheet.crop((j * 64 + x0, y0, j * 64 + x1, y1))
+
     tfall = load(TREEFALL)
     for i in range(13):
-        emit(f"treefall_{i}", tfall.crop((i * 64, 0, i * 64 + 64, 48)))
+        emit(f"treefall_{i}", fall_frame(tfall, i))
+
+    # Per-species felling (Sorry pack, Plant update 2), same 64x48 frame
+    # layout and trunk anchor as the premium sheet above. Two cuts each:
+    #   treefall_<sp>_N        "no trunk": the tree goes entirely (a slim
+    #                          tier-0 tree, which regrows from a sprout)
+    #   treefall_<sp>_trunk_N  "with trunk": the stump stays put (a big
+    #                          tier-1 tree, which shows a stump while it
+    #                          regrows)
+    # 13 frames per cut; a shorter sheet (pine's no-trunk has 11) holds its
+    # last, already faded-out frame.
+    fall_dir = SORRY / "Early Access/Plant update 2/tree animaions"
+    for sp, no_trunk, with_trunk in (
+            ("oak", "OAK tree fall no trunk animation.png", "OAK tree fall with trunk animation.png"),
+            ("birch", "BIRCH tree fall to trunk animation.png", "BIRCH tree fall with trunk animation.png"),
+            ("cherry", "Cherry tree fall no trunk animation.png", "Cherry tree fall with trunk animation.png"),
+            ("pine", "PINE tree fall no trunk animation.png", "PINE tree fall with trunk animation.png")):
+        for suffix, fname in (("", no_trunk), ("_trunk", with_trunk)):
+            sheet = load(fall_dir / fname)
+            frames = sheet.width // 64
+            for i in range(13):
+                j = min(i, frames - 1)
+                emit(f"treefall_{sp}{suffix}_{i}", fall_frame(sheet, j))
+
+    # Big-tree wind sway (same sheets' idle rows). Each 48x48 cell holds
+    # the tree at a fixed spot, and the cell's first frame is pixel-for-
+    # pixel our big tree sprite at (ox, oy) - so cropping every frame at
+    # that window gives drop-in 32x32 replacements for tree_<sp>_big.
+    for sp, fname, row, ox, oy in (("oak", "oak tree sprites.png", 3, 8, 12),
+                                   ("birch", "Birch tree animations.png", 2, 9, 13),
+                                   ("cherry", "Cherry tree animations.png", 2, 8, 13),
+                                   ("pine", "Pine tree animations.png", 2, 8, 13)):
+        sheet = load(fall_dir / fname)
+        n = 0
+        for i in range(sheet.width // 48):
+            cell = sheet.crop((i * 48, row * 48, i * 48 + 48, row * 48 + 48))
+            if cell.getbbox() is None:
+                break
+            emit(f"treesway_{sp}_{i}", cell.crop((ox, oy, ox + 32, oy + 32)))
+            n += 1
+        print(f"treesway_{sp}: {n} frames")
 
     # --- Prep-time paperdoll -------------------------------------------------
     # No pack ships toolless ACTION frames (every swing has its tool baked
@@ -1879,6 +1929,86 @@ def main():
     for sp in CROP_SPECIES:
         for stage in range(4):
             emit(f"crop_{sp}_{stage}w", wetten(generated[f"crop_{sp}_{stage}"]))
+
+    # --- Fall biome (Sorry pack "halloween" drop) ---------------------------
+    # The far-south autumn band: its own grass blob + flat fills, fall
+    # trees (slim/big/dead/stump), leaf-pile ground decals, graves,
+    # spider nests and the webbed ground around them, and the stone /
+    # dirt graveyard walks.
+    HALLO = SORRY / "Early Access/halloween"
+    fgrass = load(HALLO / "fall_grass.png")
+    # Palette block 0 (orange), plain blob group at y 80 - same cell
+    # layout as the basic pack's Grass.png, so the standard slicer works.
+    emit_autotile("at_fall", fgrass.crop((0, 80, 176, 192)))
+    emit("tile_fall_0", fgrass.crop((16, 288, 32, 304)))  # near-plain fill
+    for i, (x, y) in enumerate([(0, 208), (48, 208), (128, 208), (144, 240),
+                                (128, 272), (0, 336), (64, 208), (16, 352)]):
+        emit(f"tile_fall_{i + 1}", fgrass.crop((x, y, x + 16, y + 16)))
+    ftrees = load(HALLO / "fall_trees.png")
+    for i in range(3):
+        emit(f"tree_fall_big_{i}", ftrees.crop((i * 48, 0, i * 48 + 48, 48)))
+        emit(f"tree_fall_{i}", ftrees.crop((i * 32, 60, i * 32 + 32, 96)))
+    emit("tree_fall_dead_0", ftrees.crop((144, 0, 176, 48)))
+    emit("tree_fall_dead_1", ftrees.crop((176, 16, 224, 64)))
+    emit("stump_fall", ftrees.crop((96, 48, 128, 64)))
+    for i in range(8):
+        x, y = 176 + (i % 4) * 16, 64 + (i // 4) * 16
+        emit(f"leaves_fall_{i}", ftrees.crop((x, y, x + 16, y + 16)))
+    graves = load(HALLO / "Graves.png")
+    # kGraveVariants (tile.h) = 8: six 16x16 stones/crosses, two tall.
+    for i, (x, y) in enumerate([(0, 0), (16, 0), (32, 0), (64, 0), (128, 0), (144, 0)]):
+        emit(f"grave_{i}", graves.crop((x, y, x + 16, y + 16)))
+    emit("grave_6", graves.crop((80, 0, 96, 32)))
+    emit("grave_7", graves.crop((96, 0, 112, 32)))
+    nest = load(HALLO / "Spider_nest.png")
+    emit("nest_0", nest.crop((48, 0, 80, 32)))    # tier 0: a wispy web
+    emit("nest_1", nest.crop((48, 32, 80, 64)))   # tier 1: egg sac
+    emit("nest_2", nest.crop((0, 0, 48, 48)))     # tier 2: the big nest
+    emit("nest_spent", nest.crop((80, 16, 96, 32)))
+    emit("item_silk", nest.crop((80, 16, 96, 32)))
+    web = load(HALLO / "spider_biom_tiles.png")
+    for r in range(3):
+        for c in range(3):
+            emit(f"web_{r * 3 + c}", web.crop((c * 16, r * 16, c * 16 + 16, r * 16 + 16)))
+    tpath = load(HALLO / "tile_path.png")
+    dpath = load(HALLO / "dirt_path.png")
+    emit("yard_walk_l", tpath.crop((0, 0, 16, 16)))
+    emit("yard_walk_m", tpath.crop((32, 0, 48, 16)))
+    emit("yard_walk_r", tpath.crop((64, 0, 80, 16)))
+    emit("yard_dirt_v", dpath.crop((48, 32, 64, 48)))
+
+    # Halloween decor and treats: the jack-o'-lantern's plain row (unlit,
+    # then three glow frames) plus its outlined lit frame as the icon;
+    # three candle sizes; pumpkin pie and candy corn.
+    pumpkins = load(HALLO / "carved_halloween_pumpkins.png")
+    for i in range(4):
+        emit(f"jack_{i}", pumpkins.crop((i * 16, 16, i * 16 + 16, 32)))
+    emit("jack_icon", pumpkins.crop((48, 0, 64, 16)))
+    candles = load(HALLO / "candels.png")
+    for i in range(3):
+        emit(f"candle_{i}", candles.crop((i * 16, 0, i * 16 + 16, 16)))
+    treats = load(HALLO / "candy_and_pumkinpie.png")
+    emit("treat_pie", treats.crop((0, 0, 16, 16)))
+    emit("treat_candy", treats.crop((32, 0, 48, 16)))
+
+    # Halloween mobs: 16px frames. Spiders and the golden spider (mine
+    # foes) and the ghost take 5 frames of the 15-/10-frame idle rows;
+    # mice take 4 walk frames (row 1) plus one sitting frame (row 2).
+    MOBS = HALLO / "mobs"
+    def cells(img, row, cols):
+        return [img.crop((c * 16, row * 16, c * 16 + 16, row * 16 + 16)) for c in cols]
+    for i, fname in enumerate(["lil_spider_spritesheet.png", "lil_green_spider_spritesheet.png",
+                               "lil_purple_spider_spritesheet.png",
+                               "lil_red_spider_spritesheet-export.png",
+                               "lil_golden_spider_spritesheet.png"]):
+        for f, cell in enumerate(cells(load(MOBS / fname), 0, [0, 3, 6, 9, 12])):
+            emit(f"spider{i}_{f}", cell)
+    for f, cell in enumerate(cells(load(MOBS / "chost_spritesheet.png"), 0, [0, 2, 4, 6, 8])):
+        emit(f"ghost_{f}", cell)
+    for i, coat in enumerate(["black", "grey", "white"]):
+        sheet = load(MOBS / f"little_{coat}_mouse.png")
+        for f, cell in enumerate(cells(sheet, 1, [0, 3, 6, 9]) + cells(sheet, 2, [0])):
+            emit(f"mouse{i}_{f}", cell)
 
     manifest = GFX_DIR / "atlas.t3s"
     # NOTE: the anti-bleed "-b edge" border option lives in the Makefile's

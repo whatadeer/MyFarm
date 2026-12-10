@@ -274,6 +274,12 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemClone: return atlas_player_down_0_idx;
         case core::kItemSunflowerSeed: return atlas_crop_sunflower_seed_idx;
         case core::kItemSunflower: return atlas_crop_sunflower_harvested_idx;
+        case core::kItemSilk: return atlas_item_silk_idx;
+        case core::kItemJackOLantern: return atlas_jack_icon_idx;
+        case core::kItemCandle: return atlas_candle_1_idx;
+        case core::kItemGravestone: return atlas_grave_0_idx;
+        case core::kItemCandy: return atlas_treat_candy_idx;
+        case core::kItemPumpkinPie: return atlas_treat_pie_idx;
         default: return atlas_tile_grass_0_idx;
     }
 }
@@ -409,13 +415,13 @@ void WorldScene::draw(const platform::Renderer& renderer) const {
 
     char aLbl[24], bLbl[24];
     contextPrompts(aLbl, sizeof(aLbl), bLbl, sizeof(bLbl));
-    for (int eye = 0; eye < 2; eye++) {
+    for (int eye = 0; eye < renderer.eyeCount(); eye++) {
         if (mineFloor_ > 0) {
-            renderer.beginTop(eye, C2D_Color32(0x14, 0x0e, 0x0c, 0xFF));
+            renderer.beginTop(eye, platform::rgba(0x14, 0x0e, 0x0c, 0xFF));
             drawMine(renderer, eye);
             drawStaminaBar(renderer, eye, 28.0f); // below the hearts
         } else {
-            renderer.beginTop(eye, C2D_Color32(0x30, 0x40, 0x20, 0xFF));
+            renderer.beginTop(eye, platform::rgba(0x30, 0x40, 0x20, 0xFF));
             drawWorld(renderer, eye);
             if (buildModeActive()) drawBuildGhost(renderer, eye);
             else drawSeedGhost(renderer, eye);
@@ -803,6 +809,29 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
             int f = e.hopping ? 2 : (animFrame_ / 16) % 2;
             static const int kSlime[3] = {atlas_slime_0_idx, atlas_slime_1_idx, atlas_slime_2_idx};
             items[count++] = {e.y + 0.4f, cx - 16.0f, feetY - 32.0f, kSlime[f], 0.6f, e.vx < -0.05f};
+        } else if (e.kind == 3 || e.kind == 5) {
+            // Lil spiders: four colors, and the rare golden one (row 4).
+            static const int kSpider[5][5] = {
+                {atlas_spider0_0_idx, atlas_spider0_1_idx, atlas_spider0_2_idx, atlas_spider0_3_idx,
+                 atlas_spider0_4_idx},
+                {atlas_spider1_0_idx, atlas_spider1_1_idx, atlas_spider1_2_idx, atlas_spider1_3_idx,
+                 atlas_spider1_4_idx},
+                {atlas_spider2_0_idx, atlas_spider2_1_idx, atlas_spider2_2_idx, atlas_spider2_3_idx,
+                 atlas_spider2_4_idx},
+                {atlas_spider3_0_idx, atlas_spider3_1_idx, atlas_spider3_2_idx, atlas_spider3_3_idx,
+                 atlas_spider3_4_idx},
+                {atlas_spider4_0_idx, atlas_spider4_1_idx, atlas_spider4_2_idx, atlas_spider4_3_idx,
+                 atlas_spider4_4_idx}};
+            int c = e.kind == 5 ? 4 : e.variant % 4;
+            int f = (animFrame_ / (e.hopping ? 3 : 8)) % 5;
+            items[count++] = {e.y + 0.4f, cx - 16.0f, feetY - 32.0f, kSpider[c][f], 0.6f,
+                              e.vx < -0.05f};
+        } else if (e.kind == 4) {
+            static const int kGhost[5] = {atlas_ghost_0_idx, atlas_ghost_1_idx, atlas_ghost_2_idx,
+                                          atlas_ghost_3_idx, atlas_ghost_4_idx};
+            float bob = std::sin(e.aiT * 3.0f) * 4.0f;
+            items[count++] = {e.y + 0.4f, cx - 16.0f, feetY - 48.0f + bob,
+                              kGhost[(animFrame_ / 8) % 5], 0.7f, e.vx < -0.05f};
         } else {
             float bob = std::sin(e.aiT * 6.0f) * 4.0f;
             int f = (animFrame_ / (e.kind == 2 ? 4 : 6)) % 2;
@@ -842,18 +871,18 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
 
     // It's dark down here - a heavy tint, pushed back by your torchlight
     // and the exit lantern.
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.0f, kTopScreenW, kTopScreenH, C2D_Color32(6, 4, 12, 120));
+    renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH, platform::rgba(6, 4, 12, 120));
     float pcx = (minePos_.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
     float pcy = (minePos_.y - camY) * kScreenTilePx + kTopScreenH / 2.0f;
-    C2D_DrawCircleSolid(pcx, pcy, 0.0f, 78.0f, C2D_Color32(255, 200, 110, 26));
-    C2D_DrawCircleSolid(pcx, pcy, 0.0f, 44.0f, C2D_Color32(255, 214, 128, 30));
+    renderer.fillCircle(pcx, pcy, 78.0f, platform::rgba(255, 200, 110, 26));
+    renderer.fillCircle(pcx, pcy, 44.0f, platform::rgba(255, 214, 128, 30));
     for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
         for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
             if (tx < 0 || ty < 0 || tx >= kMineW || ty >= kMineH) continue;
             if (mine_[ty][tx] != 3) continue;
             float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float gy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
-            C2D_DrawCircleSolid(gx, gy, 0.0f, 40.0f, C2D_Color32(255, 190, 96, 34));
+            renderer.fillCircle(gx, gy, 40.0f, platform::rgba(255, 190, 96, 34));
         }
     }
 
@@ -892,7 +921,7 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
     }
     char depth[24];
     snprintf(depth, sizeof(depth), "Floor %d", mineFloor_);
-    renderer.drawText(depth, 330.0f, 8.0f, 0.95f, eye, 0.55f, C2D_Color32(0xE8, 0xD8, 0xA0, 0xFF));
+    renderer.drawText(depth, 330.0f, 8.0f, 0.95f, eye, 0.55f, platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
 }
 
 void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
@@ -973,6 +1002,24 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     static const int kAtTillN[16] = MYFARM_NOTCH_SET(at_till);
     static const int kAtHillN[16] = MYFARM_NOTCH_SET(at_hill);
     static const int kAtHedgeN[16] = MYFARM_NOTCH_SET(at_hedge);
+    // Fall biome (far south): its own grass blob, flats and decals.
+    static const int kAtFall[16] = {
+        atlas_at_fall_0_idx,  atlas_at_fall_1_idx,  atlas_at_fall_2_idx,  atlas_at_fall_3_idx,
+        atlas_at_fall_4_idx,  atlas_at_fall_5_idx,  atlas_at_fall_6_idx,  atlas_at_fall_7_idx,
+        atlas_at_fall_8_idx,  atlas_at_fall_9_idx,  atlas_at_fall_10_idx, atlas_at_fall_11_idx,
+        atlas_at_fall_12_idx, atlas_at_fall_13_idx, atlas_at_fall_14_idx, atlas_at_fall_15_idx};
+    static const int kAtFallN[16] = MYFARM_NOTCH_SET(at_fall);
+    static const int kFallVariants[8] = {atlas_tile_fall_1_idx, atlas_tile_fall_2_idx,
+                                         atlas_tile_fall_3_idx, atlas_tile_fall_4_idx,
+                                         atlas_tile_fall_5_idx, atlas_tile_fall_6_idx,
+                                         atlas_tile_fall_7_idx, atlas_tile_fall_8_idx};
+    static const int kFallLeaves[8] = {atlas_leaves_fall_0_idx, atlas_leaves_fall_1_idx,
+                                       atlas_leaves_fall_2_idx, atlas_leaves_fall_3_idx,
+                                       atlas_leaves_fall_4_idx, atlas_leaves_fall_5_idx,
+                                       atlas_leaves_fall_6_idx, atlas_leaves_fall_7_idx};
+    static const int kWebGround[9] = {atlas_web_0_idx, atlas_web_1_idx, atlas_web_2_idx,
+                                      atlas_web_3_idx, atlas_web_4_idx, atlas_web_5_idx,
+                                      atlas_web_6_idx, atlas_web_7_idx, atlas_web_8_idx};
 #undef MYFARM_NOTCH_SET
     // Hedge-maze walls (premium bush blob).
     static const int kAtHedge[16] = {
@@ -998,11 +1045,13 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
             // Interior band: anything outside a stamped room is void.
             if (ty > kInteriorViewY && tile.terrain != core::Terrain::Floor) {
-                C2D_DrawRectSolid(sx, sy, 0.0f, kScreenTilePx, kScreenTilePx,
-                                  C2D_Color32(16, 13, 18, 255));
+                renderer.fillRect(sx, sy, kScreenTilePx, kScreenTilePx,
+                                  platform::rgba(16, 13, 18, 255));
                 continue;
             }
-            bool snowHere = core::biomeAt(state_->worldSeed, tx, ty) == core::Biome::Snow;
+            core::Biome hereBiome = core::biomeAt(state_->worldSeed, tx, ty);
+            bool snowHere = hereBiome == core::Biome::Snow;
+            bool fallHere = hereBiome == core::Biome::Fall;
 
             // Cardinal-neighbor mask for the blob sets above.
             auto maskOf = [&](auto&& pred) {
@@ -1044,6 +1093,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             };
             uint32_t h = visHash(tx, ty) % 100;
             int flatBiome = snowHere ? (h < 72 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 72) % 4])
+                            : fallHere ? (h < 64 ? atlas_tile_fall_0_idx : kFallVariants[(h - 64) % 8])
                                      : (h < 72 ? atlas_tile_grass_0_idx : kGrassVariants[(h - 72) % 6]);
 
             if (tile.tilled) {
@@ -1057,7 +1107,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 int tillSpr = nm ? kAtTillN[nm] : kAtTill[m];
                 if (tile.watered) {
                     renderer.drawSpriteTinted(tillSpr, sx, sy, 0.01f, eye, kSpriteScale,
-                                              C2D_Color32(0x4a, 0x3e, 0x34, 0xFF), 0.4f);
+                                              platform::rgba(0x4a, 0x3e, 0x34, 0xFF), 0.4f);
                 } else {
                     renderer.drawSprite(tillSpr, sx, sy, 0.01f, eye, kSpriteScale);
                 }
@@ -1172,12 +1222,15 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         break;
                     }
                     default: {
-                        if (snowHere) {
-                            // Snow connects to snow-biome ground only, so
-                            // the biome boundary gets a real melt line.
+                        if (snowHere || fallHere) {
+                            // Snow (and autumn grass) connects to its own
+                            // biome's ground only, so the biome boundary
+                            // gets a real melt line / leaf-litter edge.
+                            const int* blob = snowHere ? kAtSnow : kAtFall;
+                            const int* blobN = snowHere ? kAtSnowN : kAtFallN;
                             auto snowy = [&](int32_t x, int32_t y) {
                                 return grassy(x, y) &&
-                                       core::biomeAt(state_->worldSeed, x, y) == core::Biome::Snow;
+                                       core::biomeAt(state_->worldSeed, x, y) == hereBiome;
                             };
                             int m = maskOf(snowy);
                             int nm = m == 15 ? notchOf(snowy) : 0;
@@ -1186,11 +1239,11 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                             } else {
                                 bool meadowNeighbor = maskOf([&](int32_t x, int32_t y) {
                                     return grassy(x, y) &&
-                                           core::biomeAt(state_->worldSeed, x, y) != core::Biome::Snow;
+                                           core::biomeAt(state_->worldSeed, x, y) != hereBiome;
                                 }) != 0;
                                 renderer.drawSprite(meadowNeighbor ? atlas_tile_grass_0_idx : edgeBase(),
                                                     sx, sy, 0.0f, eye, kSpriteScale);
-                                renderer.drawSprite(nm ? kAtSnowN[nm] : kAtSnow[m], sx, sy, 0.01f, eye,
+                                renderer.drawSprite(nm ? blobN[nm] : blob[m], sx, sy, 0.01f, eye,
                                                     kSpriteScale);
                             }
                         } else {
@@ -1234,6 +1287,40 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         renderer.drawSprite(atlas_dirt_nub_se_idx, sx, sy, 0.015f, eye, kSpriteScale);
                     if (!dS && !dW && dirtAt(tx - 1, ty + 1))
                         renderer.drawSprite(atlas_dirt_nub_sw_idx, sx, sy, 0.015f, eye, kSpriteScale);
+                }
+                // Fall-biome ground details on open turf: graveyard walks,
+                // webbed ground around a live spider nest (the 3x3 patch
+                // centered on it), and scattered leaf piles.
+                if (fallHere && tile.terrain == core::Terrain::Grass && !tile.tilled &&
+                    tile.placed == core::Placed::None) {
+                    int yard = core::graveyardAt(state_->worldSeed, tx, ty);
+                    int yardSpr = yard == core::kYardWalkLeft    ? atlas_yard_walk_l_idx
+                                  : yard == core::kYardWalk      ? atlas_yard_walk_m_idx
+                                  : yard == core::kYardWalkRight ? atlas_yard_walk_r_idx
+                                  : yard == core::kYardDirtPath  ? atlas_yard_dirt_v_idx
+                                                                 : -1;
+                    if (yardSpr >= 0) {
+                        renderer.drawSprite(yardSpr, sx, sy, 0.02f, eye, kSpriteScale);
+                    } else {
+                        // Neighboring nests' patches overlap: composite
+                        // every one that reaches this tile.
+                        bool webbed = false;
+                        for (int dy = -1; dy <= 1; dy++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                const core::Tile& nt = state_->world.tileAt(tx + dx, ty + dy);
+                                if (nt.decoration == core::Decoration::SpiderNest && !nt.depleted) {
+                                    renderer.drawSprite(kWebGround[(1 - dy) * 3 + (1 - dx)], sx, sy,
+                                                        0.02f, eye, kSpriteScale);
+                                    webbed = true;
+                                }
+                            }
+                        }
+                        if (webbed) {
+                        } else if (tile.decoration == core::Decoration::None && h >= 92) {
+                            renderer.drawSprite(kFallLeaves[(visHash(tx, ty) >> 8) % 8], sx, sy,
+                                                0.02f, eye, kSpriteScale);
+                        }
+                    }
                 }
             }
 
@@ -1383,6 +1470,14 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         static const int kStumpByBiome[5] = {atlas_prop_stump_idx, atlas_stump_birch_idx,
                                                              atlas_stump_cherry_idx, atlas_stump_pine_idx,
                                                              atlas_stump_pine_idx};
+                        // Fall biome trees: three autumn tones (slim and
+                        // big), with the odd bare dead tree among the big.
+                        static const int kFallSlim[3] = {atlas_tree_fall_0_idx, atlas_tree_fall_1_idx,
+                                                         atlas_tree_fall_2_idx};
+                        static const int kFallBig[3] = {atlas_tree_fall_big_0_idx,
+                                                        atlas_tree_fall_big_1_idx,
+                                                        atlas_tree_fall_big_2_idx};
+                        bool fallBiome = biome == core::Biome::Fall;
                         int b = static_cast<int>(biome);
                         bool snowBiome = biome == core::Biome::Snow;
                         int rawTier = tile.decoTier; // 3 = the ancient giant
@@ -1395,7 +1490,9 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                 tier == 0 ||
                                 core::elapsedSeconds(tile.timestamp, now) * 2 >=
                                     core::kTreeBalance.respawnSec[tier];
-                            if (sprouting) {
+                            if (trunkFallPlaying(tx, ty)) {
+                                // The fall animation draws this stump.
+                            } else if (sprouting) {
                                 items[count++] = {baseY, sx, sy, atlas_prop_sapling_idx, 0.5f};
                             } else if (rawTier >= 3) {
                                 // A giant leaves a giant's stump: the grand
@@ -1422,6 +1519,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                         items[count++] = {baseY, sx, sy, atlas_stump_v2_idx, 0.5f};
                                         break;
                                 }
+                            } else if (fallBiome) {
+                                items[count++] = {baseY, sx - 16.0f, sy, atlas_stump_fall_idx, 0.5f};
                             } else {
                                 items[count++] = {baseY, sx, sy, kStumpByBiome[b], 0.5f};
                             }
@@ -1430,6 +1529,19 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                             // tiles wide and tall, trunk rooted here.
                             items[count++] = {baseY, sx - 32.0f, sy - 64.0f, atlas_tree_ancient_idx,
                                               0.7f};
+                        } else if (fallBiome) {
+                            uint32_t v = visHash(tx, ty);
+                            if (tier == 0) {
+                                items[count++] = {baseY, sx - 16.0f, sy - 40.0f, kFallSlim[v % 3], 0.7f};
+                            } else if (v % 7 == 0) {
+                                items[count++] = {baseY, sx - 16.0f, sy - 64.0f,
+                                                  atlas_tree_fall_dead_0_idx, 0.7f};
+                            } else if (v % 7 == 1) {
+                                items[count++] = {baseY, sx - 32.0f, sy - 64.0f,
+                                                  atlas_tree_fall_dead_1_idx, 0.7f};
+                            } else {
+                                items[count++] = {baseY, sx - 32.0f, sy - 64.0f, kFallBig[v % 3], 0.7f};
+                            }
                         } else if (tier == 0) {
                             items[count++] = {baseY, sx, sy - 32.0f, kSlimByBiome[b], 0.7f};
                         } else if (snowBiome) {
@@ -1437,7 +1549,30 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                             // three tiles wide on screen (tiers 1+2).
                             items[count++] = {baseY, sx - 24.0f, sy - 64.0f, kBigByBiome[4], 0.7f};
                         } else if (tier == 1) {
-                            items[count++] = {baseY, sx - 16.0f, sy - 32.0f, kBigByBiome[b], 0.7f};
+                            // Big trees sway in the wind (Sorry pack idle
+                            // rows), each on its own phase so a forest
+                            // doesn't wave in lockstep.
+                            static const int kSway[4][12] = {
+                                {atlas_treesway_oak_0_idx, atlas_treesway_oak_1_idx, atlas_treesway_oak_2_idx,
+                                 atlas_treesway_oak_3_idx, atlas_treesway_oak_4_idx, atlas_treesway_oak_5_idx,
+                                 atlas_treesway_oak_6_idx, atlas_treesway_oak_7_idx, atlas_treesway_oak_8_idx,
+                                 atlas_treesway_oak_9_idx, atlas_treesway_oak_10_idx, atlas_treesway_oak_11_idx},
+                                {atlas_treesway_birch_0_idx, atlas_treesway_birch_1_idx, atlas_treesway_birch_2_idx,
+                                 atlas_treesway_birch_3_idx, atlas_treesway_birch_4_idx, atlas_treesway_birch_5_idx,
+                                 atlas_treesway_birch_6_idx, atlas_treesway_birch_7_idx},
+                                {atlas_treesway_cherry_0_idx, atlas_treesway_cherry_1_idx, atlas_treesway_cherry_2_idx,
+                                 atlas_treesway_cherry_3_idx, atlas_treesway_cherry_4_idx, atlas_treesway_cherry_5_idx,
+                                 atlas_treesway_cherry_6_idx, atlas_treesway_cherry_7_idx},
+                                {atlas_treesway_pine_0_idx, atlas_treesway_pine_1_idx, atlas_treesway_pine_2_idx,
+                                 atlas_treesway_pine_3_idx, atlas_treesway_pine_4_idx, atlas_treesway_pine_5_idx,
+                                 atlas_treesway_pine_6_idx, atlas_treesway_pine_7_idx}};
+                            static const int kSwayLen[4] = {12, 8, 8, 8};
+                            int sprite = kBigByBiome[b];
+                            if (b < 4) {
+                                uint32_t phase = static_cast<uint32_t>(animFrame_ / 9) + visHash(tx, ty);
+                                sprite = kSway[b][phase % static_cast<uint32_t>(kSwayLen[b])];
+                            }
+                            items[count++] = {baseY, sx - 16.0f, sy - 32.0f, sprite, 0.7f};
                         } else {
                             items[count++] = {baseY, sx - 16.0f, sy - 32.0f,
                                               kFruitTrees[visHash(tx, ty) % 4], 0.7f};
@@ -1472,6 +1607,25 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                         break;
                     case core::Decoration::Pebble:
                         items[count++] = {baseY, sx, sy, atlas_prop_pebble_idx, 0.5f};
+                        break;
+                    case core::Decoration::Grave: {
+                        static const int kGraves[core::kGraveVariants] = {
+                            atlas_grave_0_idx, atlas_grave_1_idx, atlas_grave_2_idx, atlas_grave_3_idx,
+                            atlas_grave_4_idx, atlas_grave_5_idx, atlas_grave_6_idx, atlas_grave_7_idx};
+                        int g = tile.decoTier % core::kGraveVariants;
+                        // The last two are tall crosses (16x32).
+                        items[count++] = {baseY, sx, g >= 6 ? sy - 32.0f : sy, kGraves[g], 0.6f};
+                        break;
+                    }
+                    case core::Decoration::SpiderNest:
+                        if (!ready) {
+                            items[count++] = {baseY, sx, sy, atlas_nest_spent_idx, 0.5f};
+                        } else if (tier == 2) {
+                            items[count++] = {baseY, sx - 32.0f, sy - 52.0f, atlas_nest_2_idx, 0.6f};
+                        } else {
+                            items[count++] = {baseY, sx - 16.0f, sy - (tier ? 28.0f : 32.0f),
+                                              tier ? atlas_nest_1_idx : atlas_nest_0_idx, 0.6f};
+                        }
                         break;
                     case core::Decoration::FallenLog: {
                         // Deadfall, hash-picked: plain log (16px), the
@@ -1585,6 +1739,32 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                     static const int kLamps[3] = {atlas_place_lamp_idx, atlas_lamp_1_idx,
                                                   atlas_lamp_2_idx};
                     items[count++] = {baseY, sx, sy, kLamps[tile.decoTier % 3], 0.6f};
+                    break;
+                }
+                case core::Placed::JackOLantern: {
+                    // Unlit by day; after dusk the carved face flickers
+                    // through the sheet's three glow frames.
+                    static const int kJack[4] = {atlas_jack_0_idx, atlas_jack_1_idx, atlas_jack_2_idx,
+                                                 atlas_jack_3_idx};
+                    int f = 0;
+                    if (core::darkness(now) > 0.2f) {
+                        f = 1 + static_cast<int>((animFrame_ / 10 + visHash(tx, ty)) % 3);
+                    }
+                    items[count++] = {baseY, sx, sy, kJack[f], 0.6f};
+                    break;
+                }
+                case core::Placed::Candle: {
+                    static const int kCandles[3] = {atlas_candle_0_idx, atlas_candle_1_idx,
+                                                    atlas_candle_2_idx};
+                    items[count++] = {baseY, sx, sy, kCandles[tile.decoTier % 3], 0.6f};
+                    break;
+                }
+                case core::Placed::Gravestone: {
+                    static const int kStones[core::kGraveVariants] = {
+                        atlas_grave_0_idx, atlas_grave_1_idx, atlas_grave_2_idx, atlas_grave_3_idx,
+                        atlas_grave_4_idx, atlas_grave_5_idx, atlas_grave_6_idx, atlas_grave_7_idx};
+                    int g = tile.decoTier % core::kGraveVariants;
+                    items[count++] = {baseY, sx, g >= 6 ? sy - 32.0f : sy, kStones[g], 0.6f};
                     break;
                 }
                 case core::Placed::Chair: {
@@ -2066,6 +2246,24 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 items[count++] = {w.y, cx - 16.0f, feetY - 32.0f,
                                   movingNow ? set[2 + fastFrame] : set[slowFrame], 0.65f,
                                   w.faceLeft};
+            } else if (w.kind == 12) { // field mouse: black, grey or white coat
+                static const int kMouse[3][5] = {
+                    {atlas_mouse0_0_idx, atlas_mouse0_1_idx, atlas_mouse0_2_idx, atlas_mouse0_3_idx,
+                     atlas_mouse0_4_idx},
+                    {atlas_mouse1_0_idx, atlas_mouse1_1_idx, atlas_mouse1_2_idx, atlas_mouse1_3_idx,
+                     atlas_mouse1_4_idx},
+                    {atlas_mouse2_0_idx, atlas_mouse2_1_idx, atlas_mouse2_2_idx, atlas_mouse2_3_idx,
+                     atlas_mouse2_4_idx}};
+                const int* set = kMouse[w.variant % 3];
+                int sprite = movingNow ? set[(animFrame_ / 5) % 4] : set[4];
+                items[count++] = {w.y, cx - 16.0f, feetY - 32.0f, sprite, 0.65f, w.faceLeft};
+            } else if (w.kind == 13) { // ghost: floats above the ground, bobbing
+                static const int kGhostW[5] = {atlas_ghost_0_idx, atlas_ghost_1_idx,
+                                               atlas_ghost_2_idx, atlas_ghost_3_idx,
+                                               atlas_ghost_4_idx};
+                float bob = std::sin(static_cast<float>(animFrame_) / 14.0f) * 4.0f;
+                items[count++] = {w.y, cx - 16.0f, feetY - 44.0f + bob, kGhostW[(animFrame_ / 8) % 5],
+                                  0.7f, w.faceLeft};
             } else if (w.kind == 11) { // deer (pale up in the snow)
                 static const int kDeerWild[2][4] = {
                     {atlas_deer_0_idx, atlas_deer_1_idx, atlas_deer_w0_idx, atlas_deer_w1_idx},
@@ -2173,7 +2371,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             float ccx = (cl.pos.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float cFeetY = (cl.pos.y - camY) * kScreenTilePx + kTopScreenH / 2.0f + 16.0f;
             items[count++] = {cl.pos.y + 0.5f, ccx - 24.0f, cFeetY - 48.0f, spr, 0.8f, false,
-                              C2D_Color32(140, 220, 255, 255)};
+                              platform::rgba(140, 220, 255, 255)};
             static const int kTaskIcons[5] = {-1, atlas_tool_axe_idx, atlas_tool_pickaxe_idx,
                                               atlas_item_berries_idx, atlas_crop_wheat_seed_idx};
             if (cl.task != 0 && count < kQueueMax - 1) {
@@ -2184,23 +2382,28 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         }
     }
 
-    // Tree-chop leaf-poofs (13-frame premium fall animation; 64x48 art
-    // whose standing tree's trunk base sits at (40,44) in frame space,
-    // so the frame lands trunk-on-tile).
+    // Tree-chop falls (13-frame animations per species and cut - see
+    // makeTreePoof - plus the premium classic; 64x48 art whose
+    // standing tree's trunk base sits at (40,44) in frame space, so the
+    // frame lands trunk-on-tile).
     {
-        static const int kPoof[13] = {
-            atlas_treefall_0_idx,  atlas_treefall_1_idx,  atlas_treefall_2_idx,
-            atlas_treefall_3_idx,  atlas_treefall_4_idx,  atlas_treefall_5_idx,
-            atlas_treefall_6_idx,  atlas_treefall_7_idx,  atlas_treefall_8_idx,
-            atlas_treefall_9_idx,  atlas_treefall_10_idx, atlas_treefall_11_idx,
-            atlas_treefall_12_idx};
+#define MYFARM_FALL(sp)                                                                              {atlas_treefall##sp##0_idx,  atlas_treefall##sp##1_idx,  atlas_treefall##sp##2_idx,              atlas_treefall##sp##3_idx,  atlas_treefall##sp##4_idx,  atlas_treefall##sp##5_idx,              atlas_treefall##sp##6_idx,  atlas_treefall##sp##7_idx,  atlas_treefall##sp##8_idx,              atlas_treefall##sp##9_idx,  atlas_treefall##sp##10_idx, atlas_treefall##sp##11_idx,             atlas_treefall##sp##12_idx}
+        // [trunk cut][species]: 0 oak, 1 birch, 2 cherry, 3 pine, 4 classic.
+        static const int kPoof[2][5][13] = {
+            {MYFARM_FALL(_oak_), MYFARM_FALL(_birch_), MYFARM_FALL(_cherry_), MYFARM_FALL(_pine_),
+             MYFARM_FALL(_)},
+            {MYFARM_FALL(_oak_trunk_), MYFARM_FALL(_birch_trunk_), MYFARM_FALL(_cherry_trunk_),
+             MYFARM_FALL(_pine_trunk_), MYFARM_FALL(_)}};
+#undef MYFARM_FALL
         for (const TreePoof& p : poofs_) {
             int f = static_cast<int>(p.t / 0.06f);
             if (f > 12 || count >= kQueueMax - 1) continue;
             float psx = (static_cast<float>(p.tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
             float psy = (static_cast<float>(p.ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
-            items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 56.0f,
-                              kPoof[f], 0.75f};
+            // Frames are cut 11px down from the sheet's 64x48 cell (see
+            // TREEFALL_BOX in prep_assets.py), hence -56 + 11*2.
+            items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 34.0f,
+                              kPoof[p.trunk ? 1 : 0][p.species > 4 ? 4 : p.species][f], 0.75f};
         }
     }
 
@@ -2247,25 +2450,47 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     // --- Atmosphere: night tint, warm light glows, weather ------------------
     float dark = core::darkness(now);
     if (dark > 0.01f) {
-        C2D_DrawRectSolid(0.0f, 0.0f, 0.0f, kTopScreenW, kTopScreenH,
-                          C2D_Color32(10, 14, 38, static_cast<uint8_t>(dark * 150.0f)));
+        renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH,
+                          platform::rgba(10, 14, 38, static_cast<uint8_t>(dark * 150.0f)));
         // Lamps, campfires, and Christmas trees push back the dark.
         for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
             for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
                 const core::Tile& tile = state_->world.tileAt(tx, ty);
+                bool small = tile.placed == core::Placed::Candle;
                 if (tile.placed != core::Placed::Lamp && tile.placed != core::Placed::Campfire &&
-                    tile.placed != core::Placed::XmasTree) {
+                    tile.placed != core::Placed::XmasTree &&
+                    tile.placed != core::Placed::JackOLantern && !small) {
                     continue;
                 }
                 float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + kTopScreenW / 2.0f;
                 float gy = (static_cast<float>(ty) + 0.5f - camY) * kScreenTilePx + kTopScreenH / 2.0f;
-                float flicker = tile.placed == core::Placed::Campfire
-                                    ? 3.0f * std::sin(static_cast<float>(animFrame_) * 0.31f)
-                                    : 0.0f;
+                bool flame = tile.placed == core::Placed::Campfire ||
+                             tile.placed == core::Placed::JackOLantern || small;
+                float flicker = flame ? 3.0f * std::sin(static_cast<float>(animFrame_) * 0.31f +
+                                                        static_cast<float>(tx * 7 + ty))
+                                      : 0.0f;
                 uint8_t a1 = static_cast<uint8_t>(dark * 42.0f);
                 uint8_t a2 = static_cast<uint8_t>(dark * 60.0f);
-                C2D_DrawCircleSolid(gx, gy - 16.0f, 0.0f, 46.0f + flicker, C2D_Color32(255, 190, 96, a1));
-                C2D_DrawCircleSolid(gx, gy - 16.0f, 0.0f, 26.0f + flicker, C2D_Color32(255, 214, 128, a2));
+                // Candles cast a smaller pool; the jack-o'-lantern glows
+                // a deeper orange and sits lower (it's on the ground).
+                float r1 = small ? 26.0f : 46.0f, r2 = small ? 14.0f : 26.0f;
+                float lift = small || tile.placed == core::Placed::JackOLantern ? 4.0f : 16.0f;
+                uint8_t g1 = tile.placed == core::Placed::JackOLantern ? 150 : 190;
+                renderer.fillCircle(gx, gy - lift, r1 + flicker, platform::rgba(255, g1, 96, a1));
+                renderer.fillCircle(gx, gy - lift, r2 + flicker, platform::rgba(255, 214, 128, a2));
+                // Flames are their own light: redraw lanterns and candles
+                // over the night tint so the carved face actually glows.
+                float tsx = gx - kScreenTilePx / 2.0f, tsy = gy - kScreenTilePx / 2.0f;
+                if (tile.placed == core::Placed::JackOLantern && dark > 0.2f) {
+                    static const int kLit[3] = {atlas_jack_1_idx, atlas_jack_2_idx, atlas_jack_3_idx};
+                    renderer.drawSprite(kLit[(animFrame_ / 10 + visHash(tx, ty)) % 3], tsx, tsy, 0.62f,
+                                        eye, kSpriteScale);
+                } else if (small) {
+                    static const int kCandleLit[3] = {atlas_candle_0_idx, atlas_candle_1_idx,
+                                                      atlas_candle_2_idx};
+                    renderer.drawSprite(kCandleLit[tile.decoTier % 3], tsx, tsy, 0.62f, eye,
+                                        kSpriteScale);
+                }
             }
         }
     }
@@ -2292,7 +2517,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                                atlas_snowflake_2_idx};
                 renderer.drawSprite(kFlakes[h % 3], x, y, 0.95f, eye, 1.0f);
             } else {
-                C2D_DrawRectSolid(x, y, 0.0f, 1.5f, 7.0f, C2D_Color32(150, 180, 235, 150));
+                renderer.fillRect(x, y, 1.5f, 7.0f, platform::rgba(150, 180, 235, 150));
             }
         }
     }
@@ -2309,12 +2534,12 @@ void WorldScene::drawBuildGhost(const platform::Renderer& renderer, int eye) con
     float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
     float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
 
-    uint32_t rectColor = valid ? C2D_Color32(0x50, 0xE0, 0x50, 0x60) : C2D_Color32(0xE0, 0x50, 0x50, 0x60);
-    C2D_DrawRectSolid(sx + platform::stereoShift(0.02f, eye), sy, 0.0f, kScreenTilePx, kScreenTilePx, rectColor);
+    uint32_t rectColor = valid ? platform::rgba(0x50, 0xE0, 0x50, 0x60) : platform::rgba(0xE0, 0x50, 0x50, 0x60);
+    renderer.fillRect(sx + platform::stereoShift(0.02f, eye), sy, kScreenTilePx, kScreenTilePx, rectColor);
 
     float offX, offY;
     footprintOffsetForItem(item, &offX, &offY);
-    uint32_t tint = valid ? C2D_Color32(0x60, 0xFF, 0x60, 0xFF) : C2D_Color32(0xFF, 0x60, 0x60, 0xFF);
+    uint32_t tint = valid ? platform::rgba(0x60, 0xFF, 0x60, 0xFF) : platform::rgba(0xFF, 0x60, 0x60, 0xFF);
     renderer.drawSpriteTinted(spriteForItem(item), sx + offX, sy + offY, 0.65f, eye, kSpriteScale, tint, 0.4f);
 }
 
@@ -2325,7 +2550,7 @@ void WorldScene::drawPromptBar(const platform::Renderer& renderer, int eye, cons
     // 16px source at 3x scale = 48px so the glyphs are actually legible.
     float x = 6.0f;
     const float y = 188.0f;
-    uint32_t col = C2D_Color32(0xFF, 0xFF, 0xEE, 0xFF);
+    uint32_t col = platform::rgba(0xFF, 0xFF, 0xEE, 0xFF);
     if (aLbl[0]) {
         renderer.drawSprite(atlas_ui_btn_a_idx, x, y, 0.0f, eye, 3.0f);
         renderer.drawText(aLbl, x + 54.0f, y + 18.0f, 0.0f, eye, 0.45f, col);
@@ -2356,10 +2581,10 @@ void WorldScene::drawSeedGhost(const platform::Renderer& renderer, int eye) cons
         float gy = (static_cast<float>(ty) - camY0) * kScreenTilePx + kTopScreenH / 2.0f;
         bool ok = canPlaceTerrain(core::kItemWorkbench, tx, ty) &&
                   canAffordCost(core::kCostWorkbench);
-        uint32_t rc = ok ? C2D_Color32(0x50, 0xE0, 0x50, 0x50) : C2D_Color32(0xE0, 0x50, 0x50, 0x50);
-        C2D_DrawRectSolid(gx + platform::stereoShift(0.02f, eye), gy, 0.0f, kScreenTilePx,
+        uint32_t rc = ok ? platform::rgba(0x50, 0xE0, 0x50, 0x50) : platform::rgba(0xE0, 0x50, 0x50, 0x50);
+        renderer.fillRect(gx + platform::stereoShift(0.02f, eye), gy, kScreenTilePx,
                           kScreenTilePx, rc);
-        uint32_t tc = ok ? C2D_Color32(0x60, 0xFF, 0x60, 0xFF) : C2D_Color32(0xFF, 0x60, 0x60, 0xFF);
+        uint32_t tc = ok ? platform::rgba(0x60, 0xFF, 0x60, 0xFF) : platform::rgba(0xFF, 0x60, 0x60, 0xFF);
         renderer.drawSpriteTinted(atlas_place_workbench_idx, gx, gy - 32.0f, 0.65f, eye,
                                   kSpriteScale, tc, 0.4f);
         return;
@@ -2386,20 +2611,20 @@ void WorldScene::drawSeedGhost(const platform::Renderer& renderer, int eye) cons
     float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
     float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
 
-    uint32_t rectColor = valid ? C2D_Color32(0x50, 0xE0, 0x50, 0x50) : C2D_Color32(0xE0, 0x50, 0x50, 0x50);
-    C2D_DrawRectSolid(sx + platform::stereoShift(0.02f, eye), sy, 0.0f, kScreenTilePx, kScreenTilePx, rectColor);
-    uint32_t tint = valid ? C2D_Color32(0x60, 0xFF, 0x60, 0xFF) : C2D_Color32(0xFF, 0x60, 0x60, 0xFF);
+    uint32_t rectColor = valid ? platform::rgba(0x50, 0xE0, 0x50, 0x50) : platform::rgba(0xE0, 0x50, 0x50, 0x50);
+    renderer.fillRect(sx + platform::stereoShift(0.02f, eye), sy, kScreenTilePx, kScreenTilePx, rectColor);
+    uint32_t tint = valid ? platform::rgba(0x60, 0xFF, 0x60, 0xFF) : platform::rgba(0xFF, 0x60, 0x60, 0xFF);
     renderer.drawSpriteTinted(spr, sx, sy, 0.65f, eye, kSpriteScale, tint, 0.4f);
 }
 
 void WorldScene::drawTabHeader(const platform::Renderer& renderer) const {
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.0f, kBottomW, kTabHeaderH, C2D_Color32(0x14, 0x1a, 0x0e, 0xFF));
+    renderer.fillRect(0.0f, 0.0f, kBottomW, kTabHeaderH, platform::rgba(0x14, 0x1a, 0x0e, 0xFF));
     const char* name = hudTab_ == HudTab::Inventory ? "INVENTORY" : "SKILLS";
     char label[32];
     // Real button glyphs (Vryell pack) flanking the tab name: L < name > R.
     // 16px source at 2x scale = 32px, exactly filling the header's height.
     renderer.drawSpriteFlat(atlas_ui_btn_l_idx, 0.0f, 0.0f, 2.0f);
-    renderer.drawTextFlat(name, 36.0f, 10.0f, 0.42f, C2D_Color32(0xE8, 0xE8, 0xC0, 0xFF));
+    renderer.drawTextFlat(name, 36.0f, 10.0f, 0.42f, platform::rgba(0xE8, 0xE8, 0xC0, 0xFF));
     renderer.drawSpriteFlat(atlas_ui_btn_r_idx, 100.0f, 0.0f, 2.0f);
 
     // What's currently equipped/selected - its own full-width line right
@@ -2408,22 +2633,19 @@ void WorldScene::drawTabHeader(const platform::Renderer& renderer) const {
     // entire build UI now, no separate tab. Skills tab only: Inventory
     // folds this same info into its tool bar row instead (drawInventoryTab).
     if (hudTab_ == HudTab::Skills) {
-        char heldBuf[48];
+        char heldBuf[80];
         if (buildModeActive()) {
             const Buildable& b = kBuildables[buildGhostIdx_];
-            if (b.cost.stone > 0) {
-                snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%d Wood %d Stone)",
-                         core::kItemTable[b.item].name, b.cost.wood, b.cost.stone);
-            } else {
-                snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%d Wood)", core::kItemTable[b.item].name,
-                         b.cost.wood);
-            }
+            char costBuf[40];
+            formatBuildCost(b.cost, false, costBuf, sizeof(costBuf));
+            snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%s)", core::kItemTable[b.item].name,
+                     costBuf);
         } else {
             const core::ItemStack& held = selectedStack();
             snprintf(heldBuf, sizeof(heldBuf), "%s",
                      held.item != core::kItemNone ? core::kItemTable[held.item].name : "-empty hands-");
         }
-        renderer.drawTextFlat(heldBuf, 4.0f, kHeldLineY, 0.45f, C2D_Color32(0xFF, 0xF0, 0xB0, 0xFF));
+        renderer.drawTextFlat(heldBuf, 4.0f, kHeldLineY, 0.45f, platform::rgba(0xFF, 0xF0, 0xB0, 0xFF));
     }
 
     // In-game clock + a real weather icon (sun/moon/rain/snow), sized to
@@ -2441,13 +2663,13 @@ void WorldScene::drawTabHeader(const platform::Renderer& renderer) const {
     int weatherSprite = rain ? (inSnow ? atlas_weather_snow_idx : atlas_weather_rain_idx)
                              : (isNight ? atlas_weather_moon_idx : atlas_weather_sun_idx);
     snprintf(label, sizeof(label), "%02d:%02d", hh, mm);
-    renderer.drawTextFlat(label, 206.0f, 9.0f, 0.42f, C2D_Color32(0xC8, 0xC8, 0xA8, 0xFF));
+    renderer.drawTextFlat(label, 206.0f, 9.0f, 0.42f, platform::rgba(0xC8, 0xC8, 0xA8, 0xFF));
     // 32px source; scale .85 -> ~27px, pinned to the top-right corner.
     renderer.drawSpriteFlat(weatherSprite, kBottomW - 30.0f, 2.0f, 0.85f);
 }
 
 void WorldScene::drawHud(const platform::Renderer& renderer) const {
-    renderer.beginBottom(C2D_Color32(0x20, 0x28, 0x18, 0xFF));
+    renderer.beginBottom(platform::rgba(0x20, 0x28, 0x18, 0xFF));
     drawTabHeader(renderer);
     switch (hudTab_) {
         case HudTab::Inventory: drawInventoryTab(renderer); break;
@@ -2483,23 +2705,20 @@ void WorldScene::drawInventoryTab(const platform::Renderer& renderer) const {
     // separate tab), otherwise just the held item's name. A tool's own
     // highlighted slot already shows which one is equipped, so this reads
     // mostly for non-tool selections (seeds, sapling, produce to plant).
-    char heldBuf[48];
+    char heldBuf[80];
     if (buildModeActive()) {
         const Buildable& b = kBuildables[buildGhostIdx_];
-        if (b.cost.stone > 0) {
-            snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%dW %dS)", core::kItemTable[b.item].name,
-                     b.cost.wood, b.cost.stone);
-        } else {
-            snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%dW)", core::kItemTable[b.item].name,
-                     b.cost.wood);
-        }
+        char costBuf[40];
+        formatBuildCost(b.cost, true, costBuf, sizeof(costBuf));
+        snprintf(heldBuf, sizeof(heldBuf), "Build: %s (%s)", core::kItemTable[b.item].name,
+                 costBuf);
     } else {
         const core::ItemStack& held = selectedStack();
         snprintf(heldBuf, sizeof(heldBuf), "%s",
                  held.item != core::kItemNone ? core::kItemTable[held.item].name : "-empty hands-");
     }
     renderer.drawTextFlat(heldBuf, kToolBarLabelX, kToolBarY + 8.0f, 0.36f,
-                          C2D_Color32(0xFF, 0xF0, 0xB0, 0xFF));
+                          platform::rgba(0xFF, 0xF0, 0xB0, 0xFF));
 
     for (int i = 0; i < core::Inventory::slotCount(); i++) {
         const core::ItemStack& stack = state_->inventory.slot(i);
@@ -2521,26 +2740,26 @@ void WorldScene::drawInventoryTab(const platform::Renderer& renderer) const {
         if (stack.count > 1) {
             char buf[8];
             snprintf(buf, sizeof(buf), "%u", stack.count);
-            renderer.drawTextFlat(buf, x + 18.0f, y + 18.0f, 0.45f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
+            renderer.drawTextFlat(buf, x + 18.0f, y + 18.0f, 0.45f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
         }
     }
 
     if (statusFrames_ > 0) {
-        renderer.drawTextFlat(statusMsg_, 12.0f, kStatusY, 0.5f, C2D_Color32(0xFF, 0xE8, 0x80, 0xFF));
+        renderer.drawTextFlat(statusMsg_, 12.0f, kStatusY, 0.5f, platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
     }
 
     // Drop/Trash act on the equipped slot; both dim when hands are empty.
     bool hasHeld = selectedStack().item != core::kItemNone;
-    uint32_t btnBg = hasHeld ? C2D_Color32(0x3a, 0x44, 0x28, 0xFF) : C2D_Color32(0x24, 0x28, 0x1c, 0xFF);
-    uint32_t btnText = hasHeld ? C2D_Color32(0xE8, 0xE8, 0xD0, 0xFF) : C2D_Color32(0x70, 0x74, 0x64, 0xFF);
-    C2D_DrawRectSolid(kDropBtnX, kDropBtnY, 0.0f, kDropBtnW, kDropBtnH, btnBg);
-    C2D_DrawRectSolid(kTrashBtnX, kDropBtnY, 0.0f, kTrashBtnW, kDropBtnH, btnBg);
+    uint32_t btnBg = hasHeld ? platform::rgba(0x3a, 0x44, 0x28, 0xFF) : platform::rgba(0x24, 0x28, 0x1c, 0xFF);
+    uint32_t btnText = hasHeld ? platform::rgba(0xE8, 0xE8, 0xD0, 0xFF) : platform::rgba(0x70, 0x74, 0x64, 0xFF);
+    renderer.fillRect(kDropBtnX, kDropBtnY, kDropBtnW, kDropBtnH, btnBg);
+    renderer.fillRect(kTrashBtnX, kDropBtnY, kTrashBtnW, kDropBtnH, btnBg);
     renderer.drawTextFlat("DROP", kDropBtnX + 14.0f, kDropBtnY + 5.0f, 0.4f, btnText);
     renderer.drawTextFlat("TRASH", kTrashBtnX + 8.0f, kDropBtnY + 5.0f, 0.4f, btnText);
 
     // Control hints with real button glyphs - 32px (2x scale) so they're
     // actually legible, text vertically centered against them.
-    uint32_t hintCol = C2D_Color32(0x90, 0x98, 0x80, 0xFF);
+    uint32_t hintCol = platform::rgba(0x90, 0x98, 0x80, 0xFF);
     if (buildModeActive()) {
         renderer.drawSpriteFlat(atlas_ui_btn_x_idx, 12.0f, kHintY, 2.0f);
         renderer.drawSpriteFlat(atlas_ui_btn_y_idx, 48.0f, kHintY, 2.0f);
@@ -2579,16 +2798,16 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
         // mastery stars. Ten discovered skills fill the frame exactly.
         char label[40];
         snprintf(label, sizeof(label), "%s", core::kSkillNames[i]);
-        renderer.drawTextFlat(label, 12.0f, y + 2.0f, 0.34f, C2D_Color32(0xD8, 0xE8, 0xC0, 0xFF));
+        renderer.drawTextFlat(label, 12.0f, y + 2.0f, 0.34f, platform::rgba(0xD8, 0xE8, 0xC0, 0xFF));
         snprintf(label, sizeof(label), "Lv %d", level);
-        renderer.drawTextFlat(label, 96.0f, y + 2.0f, 0.34f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
+        renderer.drawTextFlat(label, 96.0f, y + 2.0f, 0.34f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
 
         float barH = 10.0f;
-        C2D_DrawRectSolid(kSkillBarX, y + 3.0f, 0.0f, kSkillBarW, barH, C2D_Color32(0x14, 0x18, 0x10, 0xFF));
+        renderer.fillRect(kSkillBarX, y + 3.0f, kSkillBarW, barH, platform::rgba(0x14, 0x18, 0x10, 0xFF));
         float fill = span > 0 ? static_cast<float>(into) / static_cast<float>(span) : 0.0f;
-        C2D_DrawRectSolid(kSkillBarX, y + 3.0f, 0.0f, kSkillBarW * fill, barH, C2D_Color32(0x88, 0xC8, 0x40, 0xFF));
+        renderer.fillRect(kSkillBarX, y + 3.0f, kSkillBarW * fill, barH, platform::rgba(0x88, 0xC8, 0x40, 0xFF));
         snprintf(label, sizeof(label), "%d / %d", into, span);
-        renderer.drawTextFlat(label, kSkillBarX + 6.0f, y + 4.0f, 0.26f, C2D_Color32(0xE8, 0xF0, 0xD8, 0xFF));
+        renderer.drawTextFlat(label, kSkillBarX + 6.0f, y + 4.0f, 0.26f, platform::rgba(0xE8, 0xF0, 0xD8, 0xFF));
 
         // A gold star every 5 levels, a half star at +2 or more toward
         // the next (premium UI star icons) - glanceable mastery.
@@ -2604,7 +2823,7 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
 }
 
 void WorldScene::drawChestUi(const platform::Renderer& renderer) const {
-    renderer.beginBottom(C2D_Color32(0x1a, 0x16, 0x0e, 0xFF));
+    renderer.beginBottom(platform::rgba(0x1a, 0x16, 0x0e, 0xFF));
 
     const core::ChestData* chest = nullptr;
     for (const core::ChestData& c : state_->chests) {
@@ -2616,7 +2835,7 @@ void WorldScene::drawChestUi(const platform::Renderer& renderer) const {
     if (!chest) return;
 
     renderer.drawTextFlat("Chest (tap to move, B: close)", 16.0f, 2.0f, 0.42f,
-                          C2D_Color32(0xE8, 0xD8, 0xA0, 0xFF));
+                          platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
 
     auto drawGrid = [&](const core::Inventory& inv, float startY, bool highlightSelected) {
         for (int i = 0; i < core::Inventory::slotCount(); i++) {
@@ -2637,7 +2856,7 @@ void WorldScene::drawChestUi(const platform::Renderer& renderer) const {
             if (s.count > 1) {
                 char buf[8];
                 snprintf(buf, sizeof(buf), "%u", s.count);
-                renderer.drawTextFlat(buf, x + 19.0f, y + 19.0f, 0.42f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
+                renderer.drawTextFlat(buf, x + 19.0f, y + 19.0f, 0.42f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
             }
         }
     };
@@ -2646,15 +2865,15 @@ void WorldScene::drawChestUi(const platform::Renderer& renderer) const {
 }
 
 void WorldScene::drawPauseMenu(const platform::Renderer& renderer) const {
-    for (int eye = 0; eye < 2; eye++) {
-        renderer.beginTop(eye, C2D_Color32(0x10, 0x10, 0x18, 0xFF));
+    for (int eye = 0; eye < renderer.eyeCount(); eye++) {
+        renderer.beginTop(eye, platform::rgba(0x10, 0x10, 0x18, 0xFF));
         for (int i = 0; i < kPauseOptionCount; i++) {
-            uint32_t color = i == pauseSelection_ ? C2D_Color32(0xFF, 0xE8, 0x80, 0xFF)
-                                                  : C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF);
+            uint32_t color = i == pauseSelection_ ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF)
+                                                  : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
             renderer.drawText(kPauseOptions[i], 150.0f, 80.0f + i * 24.0f, 0.3f, eye, 0.6f, color);
         }
     }
-    renderer.beginBottom(C2D_Color32(0x10, 0x10, 0x18, 0xFF));
+    renderer.beginBottom(platform::rgba(0x10, 0x10, 0x18, 0xFF));
 }
 
 void WorldScene::drawChestPeek(const platform::Renderer& renderer, int eye) const {
@@ -2677,9 +2896,9 @@ void WorldScene::drawChestPeek(const platform::Renderer& renderer, int eye) cons
     float x0 = (kTopScreenW - panelW) / 2.0f;
     float y0 = 6.0f;
     // Tan pixel frame around a dark well, echoing the HUD dialog boxes.
-    C2D_DrawRectSolid(x0 - 3.0f, y0 - 3.0f, 0.88f, panelW + 6.0f, panelH + 6.0f,
-                      C2D_Color32(0xE8, 0xD8, 0xA0, 0xFF));
-    C2D_DrawRectSolid(x0, y0, 0.885f, panelW, panelH, C2D_Color32(0x2a, 0x22, 0x14, 0xF0));
+    renderer.fillRect(x0 - 3.0f, y0 - 3.0f, panelW + 6.0f, panelH + 6.0f,
+                      platform::rgba(0xE8, 0xD8, 0xA0, 0xFF), 0.88f);
+    renderer.fillRect(x0, y0, panelW, panelH, platform::rgba(0x2a, 0x22, 0x14, 0xF0), 0.885f);
     for (int i = 0; i < core::Inventory::slotCount(); i++) {
         int colI = i % kCols;
         int rowI = i / kCols;
@@ -2696,7 +2915,7 @@ void WorldScene::drawChestPeek(const platform::Renderer& renderer, int eye) cons
             char buf[8];
             snprintf(buf, sizeof(buf), "%u", s.count);
             renderer.drawText(buf, x + kCell - 8.0f, y + kCell - 10.0f, 0.91f, eye, 0.38f,
-                              C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
+                              platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
         }
     }
 }
@@ -2708,31 +2927,31 @@ void WorldScene::drawStaminaBar(const platform::Renderer& renderer, int eye, flo
     if (state_->stamina >= maxSt - 0.5f) return; // full = hidden, clean HUD
     float frac = state_->stamina / maxSt;
     if (frac < 0.0f) frac = 0.0f;
-    C2D_DrawRectSolid(7.0f, y - 1.0f, 0.9f, 58.0f, 7.0f, C2D_Color32(0x14, 0x18, 0x10, 0xFF));
+    renderer.fillRect(7.0f, y - 1.0f, 58.0f, 7.0f, platform::rgba(0x14, 0x18, 0x10, 0xFF), 0.9f);
     // Green while usable, angry red while winded.
-    C2D_DrawRectSolid(8.0f, y, 0.91f, 56.0f * frac, 5.0f,
-                      exhausted_ ? C2D_Color32(0xC8, 0x50, 0x38, 0xFF)
-                                 : C2D_Color32(0x88, 0xC8, 0x40, 0xFF));
+    renderer.fillRect(8.0f, y, 56.0f * frac, 5.0f,
+                      exhausted_ ? platform::rgba(0xC8, 0x50, 0x38, 0xFF)
+                                 : platform::rgba(0x88, 0xC8, 0x40, 0xFF), 0.91f);
 }
 
 void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
-    renderer.beginBottom(C2D_Color32(0x20, 0x28, 0x18, 0xFF));
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.0f, kBottomW, 24.0f, C2D_Color32(0x14, 0x1a, 0x0e, 0xFF));
-    renderer.drawTextFlat("WORKBENCH", 8.0f, 5.0f, 0.5f, C2D_Color32(0xE8, 0xE8, 0xC0, 0xFF));
+    renderer.beginBottom(platform::rgba(0x20, 0x28, 0x18, 0xFF));
+    renderer.fillRect(0.0f, 0.0f, kBottomW, 24.0f, platform::rgba(0x14, 0x1a, 0x0e, 0xFF));
+    renderer.drawTextFlat("WORKBENCH", 8.0f, 5.0f, 0.5f, platform::rgba(0xE8, 0xE8, 0xC0, 0xFF));
 
     for (int i = 0; i < kRecipeCount; i++) {
         const Recipe& r = kRecipes[i];
         float y = 32.0f + static_cast<float>(i) * 34.0f;
         if (i == craftSel_) {
-            C2D_DrawRectSolid(2.0f, y - 2.0f, 0.0f, kBottomW - 4.0f, 32.0f,
-                              C2D_Color32(0x50, 0x60, 0x30, 0xFF));
+            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, 32.0f,
+                              platform::rgba(0x50, 0x60, 0x30, 0xFF));
         }
         renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
         int owned = state_->toolBelt.countOf(r.item);
         bool affordable = state_->inventory.countOf(core::kItemWood) >= r.cost.wood &&
                           state_->inventory.countOf(core::kItemStone) >= r.cost.stone;
-        uint32_t nameCol = owned ? C2D_Color32(0x80, 0x88, 0x70, 0xFF)
-                                 : C2D_Color32(0xFF, 0xF0, 0xB0, 0xFF);
+        uint32_t nameCol = owned ? platform::rgba(0x80, 0x88, 0x70, 0xFF)
+                                 : platform::rgba(0xFF, 0xF0, 0xB0, 0xFF);
         renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f, nameCol);
         char costBuf[32];
         if (owned) {
@@ -2743,16 +2962,16 @@ void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
             snprintf(costBuf, sizeof(costBuf), "%d Wood", r.cost.wood);
         }
         renderer.drawTextFlat(costBuf, 40.0f, y + 17.0f, 0.36f,
-                              owned ? C2D_Color32(0x80, 0x88, 0x70, 0xFF)
-                              : affordable ? C2D_Color32(0xB8, 0xE0, 0x90, 0xFF)
-                                           : C2D_Color32(0xC8, 0x70, 0x70, 0xFF));
+                              owned ? platform::rgba(0x80, 0x88, 0x70, 0xFF)
+                              : affordable ? platform::rgba(0xB8, 0xE0, 0x90, 0xFF)
+                                           : platform::rgba(0xC8, 0x70, 0x70, 0xFF));
     }
 
     if (statusFrames_ > 0) {
-        renderer.drawTextFlat(statusMsg_, 8.0f, 206.0f, 0.4f, C2D_Color32(0xFF, 0xE8, 0x80, 0xFF));
+        renderer.drawTextFlat(statusMsg_, 8.0f, 206.0f, 0.4f, platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
     }
     renderer.drawTextFlat("UP/DOWN choose   A craft   B close", 8.0f, 224.0f, 0.38f,
-                          C2D_Color32(0x90, 0x98, 0x80, 0xFF));
+                          platform::rgba(0x90, 0x98, 0x80, 0xFF));
 }
 
 } // namespace scenes

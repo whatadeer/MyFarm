@@ -1,0 +1,85 @@
+name: Web and desktop
+
+# The raylib build (CMakeLists.txt): the WebAssembly version, published to
+# GitHub Pages from main, plus a native Linux desktop build so a broken
+# desktop compile is caught too. The 3DS build stays in build.yml.
+#
+# One-time setup for Pages: repo Settings -> Pages -> Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate assets
+        run: |
+          sudo apt-get update && sudo apt-get install -y python3-pil
+          python3 tools/web_assets.py build-web/gen
+
+      # Same image build-web.ps1 uses locally, so CI matches a local build.
+      - name: Build (Emscripten)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src docker.io/emscripten/emsdk:latest sh -c \
+            "emcmake cmake -S . -B build-web/out -DMYFARM_GEN_DIR=build-web/gen -DCMAKE_BUILD_TYPE=Release && cmake --build build-web/out -j"
+
+      - name: Collect site
+        run: |
+          mkdir -p site
+          cp build-web/out/index.html build-web/out/index.js build-web/out/index.wasm \
+             build-web/out/index.data build-web/out/manifest.webmanifest build-web/out/sw.js site/
+          cp -r build-web/out/icons site/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  desktop-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libasound2-dev python3-pil
+
+      - name: Build (native)
+        run: |
+          python3 tools/web_assets.py build-web/gen
+          cmake -S . -B build-desktop -DMYFARM_GEN_DIR=build-web/gen
+          cmake --build build-desktop -j
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: myfarm-linux
+          path: |
+            build-desktop/myfarm
+            build-desktop/assets
+          if-no-files-found: error

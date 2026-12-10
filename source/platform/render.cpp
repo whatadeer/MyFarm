@@ -139,4 +139,16 @@ void Renderer::drawTextFlat(const char* text, float x, float y, float scale, uin
     C2D_DrawText(&t, C2D_WithColor, x, y, 0.0f, scale, scale, color);
 }
 
+void Renderer::fillRect(float x, float y, float w, float h, uint32_t color, float z) const {
+    C2D_DrawRectSolid(x, y, z, w, h, color);
+}
+
+void Renderer::fillCircle(float cx, float cy, float radius, uint32_t color, float z) const {
+    C2D_DrawCircleSolid(cx, cy, z, radius, color);
+}
+
+int Renderer::eyeCount() const { return 2; }
+
+bool Renderer::ready() const { return atlas_ != nullptr; }
+
 } // namespace platform

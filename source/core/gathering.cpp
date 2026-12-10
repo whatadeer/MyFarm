@@ -34,6 +34,8 @@ GatherYield rollGatherYield(Decoration kind, uint8_t decoTier, uint32_t& rngStat
             return {kItemMushroom, kMushroomBalance.baseYield[tier], false, kItemNone};
         case Decoration::WildPumpkin:
             return {kItemPumpkin, kWildPatchBalance.baseYield[tier], false, kItemNone};
+        case Decoration::SpiderNest:
+            return {kItemSilk, kSpiderNestBalance.baseYield[tier], false, kItemNone};
         case Decoration::WildSunflower:
             return {kItemSunflower, kWildPatchBalance.baseYield[tier], false, kItemNone};
         default:
