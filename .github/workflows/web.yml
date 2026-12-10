@@ -47,7 +47,9 @@ jobs:
           path: site
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Off until GitHub Pages is set up (Settings -> Pages -> Source: GitHub Actions).
+    # To turn it on, add a repository variable PAGES_DEPLOY = true (Settings -> Secrets and variables -> Actions -> Variables).
+    if: vars.PAGES_DEPLOY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: web
     runs-on: ubuntu-latest
     permissions:
