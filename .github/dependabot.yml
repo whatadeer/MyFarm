@@ -1,0 +1,36 @@
+# Weekly dependency updates. Minor/patch bumps are grouped into one PR per
+# ecosystem; majors still arrive as their own PRs so they get a real look.
+#
+# Not covered by Dependabot (bump these by hand - see the Containerfile):
+#   - makerom (profi200/Project_CTR tag) and bannertool
+#     (carstene1ns/3ds-bannertool tag), git-cloned at a fixed tag
+#   - devkitARM / libctru / citro2d / citro3d, which come with the
+#     devkitpro/devkitarm base image (Dependabot bumps that image tag)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    # Containerfile: devkitpro/devkitarm is tagged by build date
+    # (e.g. 20260610), which Dependabot orders as a plain version number.
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    # tools/requirements.txt: Pillow for the asset/art generator scripts.
+    directory: /tools
+    schedule:
+      interval: weekly
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
