@@ -61,7 +61,7 @@ inline bool isToolItem(ItemId item) {
 // Which kToolBarOrder slot `item` belongs in, or -1 if it isn't one of the
 // fixed tool kinds. The Watering Can's empty/full forms share a slot.
 inline int toolBarIndexFor(ItemId item) {
-    ItemId key = item == kItemWateringCanFull ? kItemWateringCan : item;
+    ItemId key = item == kItemWateringCanFull ? static_cast<ItemId>(kItemWateringCan) : item;
     for (int i = 0; i < kToolSlots; i++) {
         if (kToolBarOrder[i] == key) return i;
     }

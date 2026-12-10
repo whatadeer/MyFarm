@@ -8,7 +8,7 @@
 #        make -C tests coverage   (build + run with gcov line coverage)
 #        make -C tests clean
 CXX      := g++
-CXXFLAGS := -std=c++17 -Wall -Wextra -I../source -g
+CXXFLAGS := -std=c++23 -Wall -Wextra -I../source -g
 
 CORE := ../source/core
 
@@ -108,7 +108,7 @@ clean:
 # once (core files are shared across several tests, so this avoids
 # recompiling e.g. chunk.cpp three times over), then linked per test.
 COV_BUILD := build-cov
-COVFLAGS  := -std=c++17 -Wall -Wextra -I../source -g -O0 --coverage
+COVFLAGS  := -std=c++23 -Wall -Wextra -I../source -g -O0 --coverage
 
 $(COV_BUILD):
 	@mkdir -p $(COV_BUILD)

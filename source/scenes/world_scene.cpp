@@ -765,14 +765,14 @@ void WorldScene::handleChestInput(const platform::InputState& input) {
         const core::ItemStack& s = chest->items.slot(idx);
         if (s.item == core::kItemNone) return;
         int moved = state_->inventory.add(s.item, s.count);
-        chest->items.setSlot(idx, moved == s.count ? core::kItemNone : s.item,
+        chest->items.setSlot(idx, moved == s.count ? core::ItemId{core::kItemNone} : s.item,
                              static_cast<uint16_t>(s.count - moved));
     } else if (invRow >= 0) {
         int idx = invRow * kInvCols + col;
         const core::ItemStack& s = state_->inventory.slot(idx);
         if (s.item == core::kItemNone) return;
         int moved = chest->items.add(s.item, s.count);
-        state_->inventory.setSlot(idx, moved == s.count ? core::kItemNone : s.item,
+        state_->inventory.setSlot(idx, moved == s.count ? core::ItemId{core::kItemNone} : s.item,
                                   static_cast<uint16_t>(s.count - moved));
     }
 }
@@ -1537,7 +1537,7 @@ void WorldScene::doContextualAction() {
             if (core::elapsedAtLeast(tile.timestamp, now, core::kDayLengthSec)) {
                 tile.timestamp = now;
                 core::ItemId gift = (nextRand() % 2)
-                                        ? core::kItemBerries
+                                        ? core::ItemId{core::kItemBerries}
                                         : core::kSeedPoolT0[nextRand() % 4];
                 state_->inventory.add(gift, 1);
                 state_->world.markDirty(tx, ty);

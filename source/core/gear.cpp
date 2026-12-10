@@ -43,13 +43,13 @@ const ArmourDef kArmour[] = {
 
 const BossDef kBosses[kBossCount] = {
     {"Thornmother", School::Bloom, School::Ember, Climate::Meadow, 60, 2, 0, 15, 300,
-     kRpgHeartShardBloom, kRpgGlyphSeedFirst + kSpellVerdantBurst},
+     kRpgHeartShardBloom, glyphSeedFor(kSpellVerdantBurst)},
     {"Rimefang", School::Frost, School::Ember, Climate::Snow, 90, 3, 2, 30, 450,
-     kRpgHeartShardFrost, kRpgGlyphSeedFirst + kSpellBlizzard},
+     kRpgHeartShardFrost, glyphSeedFor(kSpellBlizzard)},
     {"Cinderhorn", School::Ember, School::Frost, Climate::Pine, 120, 3, 3, 45, 600,
-     kRpgHeartShardEmber, kRpgGlyphSeedFirst + kSpellPhoenixAsh},
+     kRpgHeartShardEmber, glyphSeedFor(kSpellPhoenixAsh)},
     {"The Hollow King", School::Hollow, School::Bloom, Climate::Fall, 160, 4, 4, 60, 800,
-     kRpgHeartShardHollow, kRpgGlyphSeedFirst + kSpellMirrorBind},
+     kRpgHeartShardHollow, glyphSeedFor(kSpellMirrorBind)},
     {"Heartwood Warden", School::None, School::None, Climate::Meadow, 4 * kWardenPhaseHp, 4,
      0, 75, 2000, kItemNone, kItemNone},
 };

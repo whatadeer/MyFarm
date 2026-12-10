@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -164,7 +165,9 @@ enum RpgItemId : ItemId {
 constexpr int kRpgItemCount = kRpgItemEnd - kRpgItemBase;
 
 inline bool isRpgItem(ItemId id) { return id >= kRpgItemBase && id < kRpgItemEnd; }
-inline ItemId glyphSeedFor(SpellId s) { return static_cast<ItemId>(kRpgGlyphSeedFirst + s); }
+constexpr ItemId glyphSeedFor(SpellId s) {
+    return static_cast<ItemId>(kRpgGlyphSeedFirst + static_cast<int>(s));
+}
 inline bool isGlyphSeed(ItemId id) {
     return id >= kRpgGlyphSeedFirst && id < kRpgItemEnd;
 }

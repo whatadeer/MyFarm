@@ -18,7 +18,7 @@ them after that merge: every existing file that changes, and every new field in
 the save.
 
 The top-level Makefile globs `source/core/*.cpp`, so these modules already
-compile into the 3DS binary as unused code. They are plain C++17 with no
+compile into the 3DS binary as unused code. They are plain C++23 with no
 exceptions or RTTI. A web build that globs `core/` will pick them up the same
 way.
 
