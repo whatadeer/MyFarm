@@ -15,7 +15,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(MyFarm C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
@@ -34,7 +34,7 @@ if(EMSCRIPTEN)
     set(PLATFORM Web CACHE STRING "" FORCE)
 endif()
 FetchContent_Declare(raylib
-    URL https://github.com/raysan5/raylib/archive/refs/tags/5.5.tar.gz
+    URL https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(raylib)
 
@@ -46,7 +46,7 @@ add_executable(myfarm ${MYFARM_CORE} ${MYFARM_SCENES} ${MYFARM_PLATFORM})
 target_include_directories(myfarm PRIVATE source "${MYFARM_GEN_DIR}")
 target_link_libraries(myfarm PRIVATE raylib)
 if(NOT MSVC)
-    target_compile_options(myfarm PRIVATE -Wall)
+    target_compile_options(myfarm PRIVATE -Wall -Wextra)
 endif()
 
 if(EMSCRIPTEN)
