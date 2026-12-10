@@ -21,7 +21,7 @@ tile are all generated PROCEDURALLY from base sprites via the recolor
 helpers below - the pack's license explicitly allows modifying the assets.
 
 Re-run with: python tools/prep_assets.py
-Requires: Pillow (`pip install pillow`)
+Requires: Pillow (`pip install -r tools/requirements.txt`)
 """
 import colorsys
 import struct

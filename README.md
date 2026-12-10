@@ -303,7 +303,7 @@ python tools/prep_assets.py
 `meta/audio.wav` (silent - bannertool needs *some* audio file even though
 the game has no sound yet).
 
-Both scripts need Pillow (`pip install pillow`).
+Both scripts need Pillow (`pip install -r tools/requirements.txt`).
 
 ## Notes / things worth knowing
 
