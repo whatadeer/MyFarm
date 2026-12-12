@@ -6,8 +6,10 @@
 #include "core/balance.h"
 #include "core/cart.h"
 #include "core/clock.h"
+#include "core/clone_brain.h"
 #include "core/critters.h"
 #include "core/game_state.h"
+#include "core/job_board.h"
 #include "core/mine_combat.h"
 #include "core/mine_gen.h"
 #include "scenes/scene.h"
@@ -116,10 +118,13 @@ private:
     core::InteriorData* roomContaining(int32_t tx, int32_t ty) const;
 
     // --- The Clone Mirror -----------------------------------------------------
-    // A crystal double of the player (at most one). Persistent state
-    // (position/task) lives in GameState::clone; the transient work
-    // state below re-derives after load.
-    void updateClone(float dt);
+    // Crystal doubles of the player, one per mirror (up to kMaxClones).
+    // Persistent state (position/task/work spot) lives in
+    // GameState::clones; the transient work state below re-derives after
+    // load. The job board shares scans and hands out claims so a crowd
+    // spreads over the work (core/job_board.h).
+    void updateClones(float dt);
+    void updateClone(float dt); // clone cloneCur_
     void cloneAct(int32_t tx, int32_t ty);
     // Deposit into a chest within kCloneChestRadius, else drop on the
     // ground at/near the clone.
@@ -127,14 +132,21 @@ private:
     // Pull one seed of any species from a nearby chest; returns the
     // species id or -1.
     int cloneTakeSeed();
-    // Its job hunt: the nearest tile within kCloneWorkRadius of its work
-    // spot that its task wants (core/clone_brain decides what counts).
+    // Its job hunt: the nearest unclaimed job within kCloneWorkRadius of
+    // its work spot (core/clone_brain decides what counts). Claims it.
     bool cloneFindJob(int32_t* outX, int32_t* outY);
+    core::CloneJobCtx cloneJobCtx(uint8_t task, int64_t now) const;
+    bool cloneTileWanted(core::CloneJobCtx jc, const core::Tile& t, int32_t x, int32_t y,
+                         uint8_t biome, int64_t now);
+    const std::vector<core::JobSpot>* cloneChunkJobs(int32_t cx, int32_t cy, uint8_t task,
+                                                     int64_t now);
+    bool pileAtCloneSpot(int32_t x, int32_t y) const;
+    int cloneAt(int32_t tx, int32_t ty) const;
     bool cloneHasSeed();
     bool cloneProduceReady(const core::Tile& t, int32_t x, int32_t y, int64_t now);
     bool isShore(int32_t x, int32_t y);
-    bool cloneChestRoom(core::ItemId item); // a seed it may plant in a chest near its spot
-    // Replays up to `actions` jobs for time spent away - see updateClone.
+    bool cloneChestRoom(core::ItemId item); // room for it in a chest near its spot
+    // Replays up to `actions` jobs for time spent away - see updateClones.
     int cloneCatchUp(int actions);
     bool cloneSilent_ = false; // catch-up: no sounds or leaf poofs
 
@@ -319,7 +331,23 @@ private:
         int32_t tx = 0, ty = 0;
         int dir = 0; // Facing index for the walk anim
         bool moving = false;
-    } cloneWork_;
+    };
+    std::vector<CloneWork> cloneWork_; // parallel to GameState::clones
+    size_t cloneCur_ = 0;              // the clone being updated
+    core::JobBoard jobBoard_;
+    double boardClock_ = 0.0;          // seconds of play, the board's clock
+    bool cloneScanPending_ = false;    // last find ran out of scan budget
+    // Clones further than this from you (either axis) skip walking.
+    static constexpr float kCloneLodTiles = 28.0f;
+
+public:
+    // Dev console: average/peak ms per frame spent on clones.
+    double clonePerfMs_ = 0.0;
+    double clonePerfPeakMs_ = 0.0;
+    int cloneLastCatchUp_ = 0;      // jobs in the last catch-up pass
+    double cloneLastCatchUpMs_ = 0.0; // and how long it took
+
+private:
 
     // --- The Mine (Milestone 3) ---------------------------------------------
     // Underground floors are transient roguelike rooms: regenerated fresh

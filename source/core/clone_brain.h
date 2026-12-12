@@ -37,11 +37,12 @@ struct CloneJobCtx {
 bool cloneWants(const CloneJobCtx& c, const Tile& t);
 
 // Hauler: is the ground pile (dx, dy) from its work spot worth carrying?
-// Piles out in the field always are. Piles at the spot itself (within
-// kCloneHomePileRing, where clones drop their haul when no chest has
-// room) only when a chest near the spot has room for them - otherwise it
-// would pick the pile up and put it straight back down forever.
-bool cloneWantsPile(int dxHome, int dyHome, int radius, bool chestHasRoom);
+// Piles out in the field always are. Piles at ANY clone's work spot
+// (within kCloneHomePileRing of it, where clones drop their haul when no
+// chest has room) only when a chest near this hauler's spot has room -
+// otherwise it would put the pile straight back down, or two haulers
+// would carry each other's haul back and forth forever.
+bool cloneWantsPile(int dxHome, int dyHome, int radius, bool atCloneSpot, bool chestHasRoom);
 
 // How many actions `awaySec` seconds of absence is worth (0 when the gap
 // is short enough that live updates already covered it).

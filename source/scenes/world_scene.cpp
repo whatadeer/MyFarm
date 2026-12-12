@@ -1,6 +1,7 @@
 #include "scenes/world_scene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -420,13 +421,13 @@ void WorldScene::update(float dt, const platform::InputState& rawInput) {
     if (fishing_.state != 0) {
         updateFishing(dt, input);
         updateWildAnimals(dt);
-        updateClone(dt);
+        updateClones(dt);
         return;
     }
 
     handleFieldInput(dt, input);
     updateWildAnimals(dt);
-    updateClone(dt);
+    updateClones(dt);
 }
 
 void WorldScene::updateFishing(float dt, const platform::InputState& input) {
@@ -1566,13 +1567,19 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
         case core::kItemClone:
             // Not a tile at all: the mirror shatters and the clone steps
             // out as a living entity on this spot.
-            state_->clone.exists = true;
-            state_->clone.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
-            state_->clone.task = 0;
-            state_->clone.home = state_->clone.pos;
-            state_->clone.lastTick = core::nowSeconds();
-            cloneWork_.hasTarget = false;
-            setStatus("The mirror shatters - your clone steps out!");
+        {
+            core::CloneData born;
+            born.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
+            born.home = born.pos;
+            born.lastTick = core::nowSeconds();
+            state_->clones.push_back(born);
+            if (state_->clones.size() == 1) {
+                setStatus("The mirror shatters - your clone steps out!");
+            } else {
+                setStatus("The mirror shatters - clone #%d steps out!",
+                          static_cast<int>(state_->clones.size()));
+            }
+        }
             platform::playSfx(platform::Sfx::LevelUp);
             return true;
         case core::kItemTrough: tile.placed = core::Placed::Trough; break;
@@ -1612,13 +1619,13 @@ bool WorldScene::placeSelected(core::Tile& tile, int32_t tx, int32_t ty, core::I
 
 bool WorldScene::buildFromMaterials(core::Tile& tile, int32_t tx, int32_t ty, core::ItemId item,
                                      const core::BuildCost& cost) {
-    // The Clone Mirror also demands its specialty crystals (and there
-    // can only ever be one clone).
+    // The Clone Mirror also demands its specialty crystals (and a town
+    // has room for kMaxClones clones).
     static const core::ItemId kGems[4] = {core::kItemRuby, core::kItemDiamond,
                                           core::kItemEmerald, core::kItemAmethyst};
     if (item == core::kItemClone) {
-        if (state_->clone.exists) {
-            setStatus("Your clone already exists!");
+        if (static_cast<int>(state_->clones.size()) >= core::kMaxClones) {
+            setStatus("No more clones - you have %d!", core::kMaxClones);
             platform::playSfx(platform::Sfx::Deny);
             return false;
         }
@@ -1653,11 +1660,7 @@ core::ActionCtxA WorldScene::buildActionCtxA(int32_t tx, int32_t ty, int64_t now
     c.now = now;
     c.selected = selectedStack().item;
     c.groundItem = state_->groundItemAt(tx, ty) != nullptr;
-    if (state_->clone.exists) {
-        float cdx = state_->clone.pos.x - (static_cast<float>(tx) + 0.5f);
-        float cdy = state_->clone.pos.y - (static_cast<float>(ty) + 0.5f);
-        c.cloneNear = cdx * cdx + cdy * cdy < 1.4f;
-    }
+    c.cloneNear = cloneAt(tx, ty) >= 0;
     // First wild animal near the faced tile; ambient fish never count
     // (they'd swallow the cast when facing water).
     for (size_t i = 0; i < wild_.size(); i++) {
@@ -1918,15 +1921,26 @@ void WorldScene::doContextualAction() {
 
         // 1.9 The clone on/next to the faced tile: cycle its orders.
         case core::ActionA::InstructClone: {
-            state_->clone.task =
-                static_cast<uint8_t>((state_->clone.task + 1) % core::kCloneTaskCount);
+            int ci = cloneAt(tx, ty);
+            if (ci < 0) return;
+            core::CloneData& cl = state_->clones[static_cast<size_t>(ci)];
+            cl.task = static_cast<uint8_t>((cl.task + 1) % core::kCloneTaskCount);
             // It works around wherever you give it orders.
-            state_->clone.home = state_->clone.pos;
-            state_->clone.lastTick = core::nowSeconds();
-            cloneWork_.hasTarget = false;
+            cl.home = cl.pos;
+            cl.lastTick = core::nowSeconds();
+            if (static_cast<size_t>(ci) < cloneWork_.size()) {
+                CloneWork& cw = cloneWork_[static_cast<size_t>(ci)];
+                if (cw.hasTarget) jobBoard_.release(cw.tx, cw.ty, static_cast<uint32_t>(ci));
+                cw.hasTarget = false;
+                cw.scanT = 0.0f;
+            }
             static const char* kTaskNames[core::kCloneTaskCount] = {
                 "Resting", "Lumberjack", "Miner", "Forager", "Farmer", "Rancher", "Fisher", "Hauler"};
-            setStatus("Clone: %s", kTaskNames[state_->clone.task]);
+            if (state_->clones.size() == 1) {
+                setStatus("Clone: %s", kTaskNames[cl.task]);
+            } else {
+                setStatus("Clone #%d: %s", ci + 1, kTaskNames[cl.task]);
+            }
             platform::playSfx(platform::Sfx::Chime);
             return;
         }
@@ -2495,65 +2509,160 @@ void WorldScene::updateWildAnimals(float dt) {
 
 // --- The Clone Mirror ---------------------------------------------------------
 
-bool WorldScene::cloneFindJob(int32_t* outX, int32_t* outY) {
-    const core::CloneData& cl = state_->clone;
-    int64_t now = core::nowSeconds();
-    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
-    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
-    float px = cl.pos.x, py = cl.pos.y;
-    // WHAT each task hunts for is core/clone_brain's call - the same
-    // predicate cloneAct honors on arrival, so the clone never walks to a
-    // job it then refuses.
+// The clone standing on/next to (tx, ty) - the nearest one - or -1.
+int WorldScene::cloneAt(int32_t tx, int32_t ty) const {
+    int best = -1;
+    float bestD = 1.4f;
+    for (size_t i = 0; i < state_->clones.size(); i++) {
+        float dx = state_->clones[i].pos.x - (static_cast<float>(tx) + 0.5f);
+        float dy = state_->clones[i].pos.y - (static_cast<float>(ty) + 0.5f);
+        float d = dx * dx + dy * dy;
+        if (d < bestD) {
+            bestD = d;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
+// What counts as a job for this trade right now (skill levels and the
+// clock; per-tile facts are filled in by cloneTileWanted).
+core::CloneJobCtx WorldScene::cloneJobCtx(uint8_t task, int64_t now) const {
     core::CloneJobCtx jc;
-    jc.task = cl.task;
+    jc.task = task;
     jc.loggingLv = state_->skillLevel(core::Skill::Logging);
     jc.miningLv = state_->skillLevel(core::Skill::Mining);
     jc.foragingLv = state_->skillLevel(core::Skill::Foraging);
     jc.now = now;
-    jc.hasSeed = cl.task == 4 && cloneHasSeed();
+    return jc;
+}
+
+// core/clone_brain's verdict on one live tile, with the facts only the
+// scene can look up (ripeness of wild patches, produce due, shoreline).
+bool WorldScene::cloneTileWanted(core::CloneJobCtx jc, const core::Tile& t, int32_t x, int32_t y,
+                                 uint8_t biome, int64_t now) {
+    jc.biome = biome;
+    if (t.decoration == core::Decoration::WildPumpkin ||
+        t.decoration == core::Decoration::WildSunflower) {
+        jc.wildStage = wildStageAt(t, x, y, now);
+    }
+    if (jc.task == 5) jc.produceReady = cloneProduceReady(t, x, y, now);
+    if (jc.task == 6) jc.shore = t.terrain == core::Terrain::Water && isShore(x, y);
+    return core::cloneWants(jc, t);
+}
+
+// One chunk's jobs for a trade, from the job board: scanned at most once
+// per kJobBoardTtl and shared by every clone of that trade nearby.
+// nullptr when this frame's scan budget is spent (try again next frame).
+const std::vector<core::JobSpot>* WorldScene::cloneChunkJobs(int32_t cx, int32_t cy, uint8_t task,
+                                                             int64_t now) {
+    if (const auto* hit = jobBoard_.cached(cx, cy, task, boardClock_)) return hit;
+    if (!jobBoard_.takeScan()) return nullptr;
+    core::CloneJobCtx jc = cloneJobCtx(task, now);
+    jc.hasSeed = true; // farmers without seed skip bare soil on re-check
+    std::vector<core::JobSpot> jobs;
+    for (int ly = 0; ly < core::kChunkSize; ly++) {
+        for (int lx = 0; lx < core::kChunkSize; lx++) {
+            int32_t x = cx * core::kChunkSize + lx;
+            int32_t y = cy * core::kChunkSize + ly;
+            const core::Tile& t = state_->world.tileAt(x, y);
+            // The biome noise only matters for tree level gates.
+            uint8_t biome = t.decoration == core::Decoration::Tree
+                                ? static_cast<uint8_t>(core::biomeAt(state_->worldSeed, x, y))
+                                : 0;
+            if (cloneTileWanted(jc, t, x, y, biome, now)) jobs.push_back({x, y, biome});
+        }
+    }
+    jobBoard_.store(cx, cy, task, boardClock_, std::move(jobs));
+    return jobBoard_.cached(cx, cy, task, boardClock_);
+}
+
+// A pile within the drop rings of ANY clone's work spot: haulers leave
+// those alone unless a chest has room, or two haulers would carry each
+// other's haul back and forth forever.
+bool WorldScene::pileAtCloneSpot(int32_t x, int32_t y) const {
+    for (const core::CloneData& c : state_->clones) {
+        int32_t hx = static_cast<int32_t>(std::floor(c.home.x));
+        int32_t hy = static_cast<int32_t>(std::floor(c.home.y));
+        if (std::max(std::abs(x - hx), std::abs(y - hy)) <= core::kCloneHomePileRing) return true;
+    }
+    return false;
+}
+
+static int32_t floorDivChunk(int32_t v) {
+    return v >= 0 ? v / core::kChunkSize : -((-v + core::kChunkSize - 1) / core::kChunkSize);
+}
+
+bool WorldScene::cloneFindJob(int32_t* outX, int32_t* outY) {
+    const core::CloneData& cl = state_->clones[cloneCur_];
+    const uint32_t me = static_cast<uint32_t>(cloneCur_);
+    int64_t now = core::nowSeconds();
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    float px = cl.pos.x, py = cl.pos.y;
     constexpr int R = core::kCloneWorkRadius;
     float bestD = 1e30f;
     bool found = false;
+    cloneScanPending_ = false;
+
     // Hauler: its jobs are the ground piles, not tiles - walk the list.
     if (cl.task == 7) {
         for (const core::GroundItem& g : state_->groundItems) {
-            if (!core::cloneWantsPile(g.x - hx, g.y - hy, R, cloneChestRoom(g.item))) continue;
+            if (std::abs(g.x - hx) > R || std::abs(g.y - hy) > R) continue;
+            if (jobBoard_.takenByOther(g.x, g.y, me)) continue;
             float dx = static_cast<float>(g.x) + 0.5f - px, dy = static_cast<float>(g.y) + 0.5f - py;
             float d = dx * dx + dy * dy;
-            if (d < bestD) {
-                bestD = d;
-                *outX = g.x;
-                *outY = g.y;
-                found = true;
+            if (d >= bestD) continue;
+            bool atSpot = pileAtCloneSpot(g.x, g.y);
+            if (!core::cloneWantsPile(g.x - hx, g.y - hy, R, atSpot,
+                                      atSpot && cloneChestRoom(g.item))) {
+                continue;
             }
+            bestD = d;
+            *outX = g.x;
+            *outY = g.y;
+            found = true;
         }
+        if (found) jobBoard_.claim(*outX, *outY, me);
         return found;
     }
-    // Jobs around its work spot, not around wherever it happens to stand,
-    // so it never wanders off across the map; nearest to it wins.
-    for (int32_t sy = hy - R; sy <= hy + R; sy++) {
-        for (int32_t sx = hx - R; sx <= hx + R; sx++) {
-            const core::Tile& t = state_->world.tileAt(sx, sy);
-            jc.biome = static_cast<int>(core::biomeAt(state_->worldSeed, sx, sy));
-            jc.wildStage = wildStageAt(t, sx, sy, now);
-            if (cl.task == 5) jc.produceReady = cloneProduceReady(t, sx, sy, now);
-            if (cl.task == 6) jc.shore = t.terrain == core::Terrain::Water && isShore(sx, sy);
-            if (!core::cloneWants(jc, t)) continue;
-            float dx = static_cast<float>(sx) + 0.5f - px, dy = static_cast<float>(sy) + 0.5f - py;
-            float d = dx * dx + dy * dy;
-            if (d < bestD) {
+
+    // Everyone else reads the job board for the chunks under its patch,
+    // skips what another clone has claimed, and re-checks the live tile
+    // (lists can be up to kJobBoardTtl old) only for spots that would
+    // beat the best so far.
+    core::CloneJobCtx jc = cloneJobCtx(cl.task, now);
+    jc.hasSeed = cl.task == 4 && cloneHasSeed();
+    for (int32_t cy = floorDivChunk(hy - R); cy <= floorDivChunk(hy + R); cy++) {
+        for (int32_t cx = floorDivChunk(hx - R); cx <= floorDivChunk(hx + R); cx++) {
+            const std::vector<core::JobSpot>* jobs = cloneChunkJobs(cx, cy, cl.task, now);
+            if (!jobs) {
+                cloneScanPending_ = true;
+                continue;
+            }
+            for (const core::JobSpot& j : *jobs) {
+                if (std::abs(j.x - hx) > R || std::abs(j.y - hy) > R) continue;
+                float dx = static_cast<float>(j.x) + 0.5f - px, dy = static_cast<float>(j.y) + 0.5f - py;
+                float d = dx * dx + dy * dy;
+                if (d >= bestD) continue;
+                if (jobBoard_.takenByOther(j.x, j.y, me)) continue;
+                if (!cloneTileWanted(jc, state_->world.tileAt(j.x, j.y), j.x, j.y, j.biome, now)) continue;
                 bestD = d;
-                *outX = sx;
-                *outY = sy;
+                *outX = j.x;
+                *outY = j.y;
                 found = true;
             }
         }
     }
+    if (found) jobBoard_.claim(*outX, *outY, me);
     return found;
 }
 
 int WorldScene::cloneCatchUp(int actions) {
-    core::CloneData& cl = state_->clone;
+    core::CloneData& cl = state_->clones[cloneCur_];
+    CloneWork& cw = cloneWork_[cloneCur_];
+    const uint32_t me = static_cast<uint32_t>(cloneCur_);
+    if (cw.hasTarget) jobBoard_.release(cw.tx, cw.ty, me);
     cloneSilent_ = true;
     int done = 0;
     for (int i = 0; i < actions; i++) {
@@ -2561,64 +2670,124 @@ int WorldScene::cloneCatchUp(int actions) {
         if (!cloneFindJob(&tx, &ty)) break; // nothing left until things regrow
         cl.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
         cloneAct(tx, ty);
+        jobBoard_.release(tx, ty, me);
         done++;
     }
     cloneSilent_ = false;
     cl.pos = cl.home;
-    cloneWork_.hasTarget = false;
+    cw.hasTarget = false;
     return done;
 }
 
-void WorldScene::updateClone(float dt) {
-    core::CloneData& cl = state_->clone;
-    if (!cl.exists) return;
+// Every clone, once per frame: first any catch-up owed for time away
+// (all of them, one status line), then the live work.
+void WorldScene::updateClones(float dt) {
+    if (state_->clones.empty()) return;
+    auto t0 = std::chrono::steady_clock::now();
+    size_t n = state_->clones.size();
+    if (cloneWork_.size() != n) {
+        size_t old = cloneWork_.size();
+        cloneWork_.resize(n);
+        // Stagger first scans across ~1 s so a crowd doesn't wake at once.
+        for (size_t i = old; i < n; i++) cloneWork_[i].scanT = static_cast<float>(i % 32) / 32.0f;
+    }
+    boardClock_ += static_cast<double>(dt);
     int64_t now = core::nowSeconds();
 
-    // Time it wasn't updated live (app closed, paused, down the mine, a
-    // night's sleep): do that work now, like crops catch up on load.
-    if (cl.task != 0 && cl.lastTick > 0) {
+    int caught = 0;
+    for (size_t i = 0; i < n; i++) {
+        core::CloneData& cl = state_->clones[i];
+        if (cl.task == 0 || cl.lastTick <= 0) continue;
         int owed = core::cloneCatchUpActions(now - cl.lastTick);
         if (cl.task == 6) owed /= 2; // every catch waits on a bite
-        if (owed > 0) {
-            int done = cloneCatchUp(owed);
-            if (done > 0) setStatus("Clone caught up: %d jobs", done);
-        }
+        if (owed <= 0) continue;
+        jobBoard_.beginFrame(1 << 30); // a one-off pass: no per-frame budget
+        cloneCur_ = i;
+        caught += cloneCatchUp(owed);
     }
-    cl.lastTick = now;
+    if (caught > 0) {
+        setStatus(n == 1 ? "Clone caught up: %d jobs" : "Clones caught up: %d jobs", caught);
+        cloneLastCatchUp_ = caught;
+        cloneLastCatchUpMs_ =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    for (core::CloneData& cl : state_->clones) cl.lastTick = now;
 
-    if (cloneWork_.cd > 0.0f) cloneWork_.cd -= dt;
-    cloneWork_.moving = false;
+    jobBoard_.beginFrame(core::kJobBoardScanBudget);
+    for (size_t i = 0; i < n; i++) {
+        cloneCur_ = i;
+        updateClone(dt);
+    }
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    clonePerfMs_ = clonePerfMs_ * 0.95 + ms * 0.05;
+    if (ms > clonePerfPeakMs_) clonePerfPeakMs_ = ms;
+}
+
+void WorldScene::updateClone(float dt) {
+    core::CloneData& cl = state_->clones[cloneCur_];
+    CloneWork& cw = cloneWork_[cloneCur_];
+    const uint32_t me = static_cast<uint32_t>(cloneCur_);
+    int64_t now = core::nowSeconds();
+
+    if (cw.cd > 0.0f) cw.cd -= dt;
+    cw.moving = false;
     if (cl.task == 0) return; // resting
 
-    // Periodically scan for the nearest job around its work spot.
-    cloneWork_.scanT -= dt;
-    if (!cloneWork_.hasTarget && cloneWork_.scanT <= 0.0f) {
-        cloneWork_.scanT = 1.0f;
-        cloneWork_.hasTarget = cloneFindJob(&cloneWork_.tx, &cloneWork_.ty);
+    // Periodically ask the job board for the nearest job around its work
+    // spot. If this frame's scan budget ran out first, try again soon.
+    cw.scanT -= dt;
+    if (!cw.hasTarget && cw.scanT <= 0.0f) {
+        cw.hasTarget = cloneFindJob(&cw.tx, &cw.ty);
+        cw.scanT = cloneScanPending_ && !cw.hasTarget ? 0.05f : 1.0f;
+    }
+
+    // Out of sight (well past the edge of any view): no walking, no
+    // collisions - it just gets on with the job, like catch-up does.
+    // Nobody sees the shortcut, and a whole town costs next to nothing.
+    float pdx = cl.pos.x - state_->playerPos.x, pdy = cl.pos.y - state_->playerPos.y;
+    if (std::fabs(pdx) > kCloneLodTiles || std::fabs(pdy) > kCloneLodTiles) {
+        if (!cw.hasTarget) {
+            cl.pos = cl.home;
+            return;
+        }
+        if (cw.cd > 0.0f) return;
+        cw.cd = core::kCloneWorkSec + core::kCloneCatchUpTravelSec;
+        if (cl.task == 6) {
+            cw.cd += core::castBiteDelay(
+                rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
+        }
+        cl.pos = {static_cast<float>(cw.tx) + 0.5f, static_cast<float>(cw.ty) + 0.5f};
+        cloneSilent_ = true;
+        cloneAct(cw.tx, cw.ty);
+        cloneSilent_ = false;
+        jobBoard_.release(cw.tx, cw.ty, me);
+        cw.hasTarget = false;
+        return;
     }
 
     // Close enough: act (on the work cooldown). Otherwise walk toward the
     // job - or, with nothing to do, back to its spot.
-    float gx = cloneWork_.hasTarget ? static_cast<float>(cloneWork_.tx) + 0.5f : cl.home.x;
-    float gy = cloneWork_.hasTarget ? static_cast<float>(cloneWork_.ty) + 0.5f : cl.home.y;
+    float gx = cw.hasTarget ? static_cast<float>(cw.tx) + 0.5f : cl.home.x;
+    float gy = cw.hasTarget ? static_cast<float>(cw.ty) + 0.5f : cl.home.y;
     float tdx = gx - cl.pos.x;
     float tdy = gy - cl.pos.y;
     float dist2 = tdx * tdx + tdy * tdy;
-    if (cloneWork_.hasTarget && dist2 < 1.3f) {
-        cloneWork_.stuckT = 0.0f;
-        if (cloneWork_.cd <= 0.0f) {
-            cloneWork_.cd = core::kCloneWorkSec;
+    if (cw.hasTarget && dist2 < 1.3f) {
+        cw.stuckT = 0.0f;
+        if (cw.cd <= 0.0f) {
+            cw.cd = core::kCloneWorkSec;
             // A fisher waits on the bite like you do.
             if (cl.task == 6) {
-                cloneWork_.cd += core::castBiteDelay(
+                cw.cd += core::castBiteDelay(
                     rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
             }
-            cloneAct(cloneWork_.tx, cloneWork_.ty);
-            cloneWork_.hasTarget = false;
+            cloneAct(cw.tx, cw.ty);
+            jobBoard_.release(cw.tx, cw.ty, me);
+            cw.hasTarget = false;
         }
         return;
     }
-    if (!cloneWork_.hasTarget && dist2 < 0.25f) return; // home, idle
+    if (!cw.hasTarget && dist2 < 0.25f) return; // home, idle
 
     // Greedy per-axis walk (same rules as everyone else: no water, no
     // cliff-hopping). If blocked too long, give up on this target.
@@ -2643,20 +2812,21 @@ void WorldScene::updateClone(float dt) {
     };
     bool movedX = std::fabs(tdx) > 0.05f && tryStep(tdx / len * step, 0.0f);
     bool movedY = std::fabs(tdy) > 0.05f && tryStep(0.0f, tdy / len * step);
-    cloneWork_.moving = movedX || movedY;
-    if (cloneWork_.moving) {
-        cloneWork_.stuckT = 0.0f;
+    cw.moving = movedX || movedY;
+    if (cw.moving) {
+        cw.stuckT = 0.0f;
         if (std::fabs(tdx) > std::fabs(tdy)) {
-            cloneWork_.dir = tdx > 0 ? 3 : 2; // right / left
+            cw.dir = tdx > 0 ? 3 : 2; // right / left
         } else {
-            cloneWork_.dir = tdy > 0 ? 0 : 1; // down / up
+            cw.dir = tdy > 0 ? 0 : 1; // down / up
         }
     } else {
-        cloneWork_.stuckT += dt;
-        if (cloneWork_.stuckT > 3.0f) {
-            cloneWork_.stuckT = 0.0f;
-            if (cloneWork_.hasTarget) {
-                cloneWork_.hasTarget = false; // path's no good - pick another job
+        cw.stuckT += dt;
+        if (cw.stuckT > 3.0f) {
+            cw.stuckT = 0.0f;
+            if (cw.hasTarget) {
+                jobBoard_.release(cw.tx, cw.ty, me);
+                cw.hasTarget = false; // path's no good - pick another job
             } else {
                 cl.pos = cl.home; // walled off from its spot: it's magic, it blinks back
             }
@@ -2667,7 +2837,7 @@ void WorldScene::updateClone(float dt) {
 void WorldScene::cloneAct(int32_t tx, int32_t ty) {
     core::Tile& t = state_->world.tileAt(tx, ty);
     int64_t now = core::nowSeconds();
-    core::CloneData& cl = state_->clone;
+    core::CloneData& cl = state_->clones[cloneCur_];
     int tier = clampTier(t.decoTier);
     bool nearPlayer =
         !cloneSilent_ &&
@@ -2827,7 +2997,7 @@ bool WorldScene::isShore(int32_t x, int32_t y) {
 }
 
 bool WorldScene::cloneChestRoom(core::ItemId item) {
-    const core::CloneData& cl = state_->clone;
+    const core::CloneData& cl = state_->clones[cloneCur_];
     int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
     int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
     for (const core::ChestData& c : state_->chests) {
@@ -2841,7 +3011,7 @@ bool WorldScene::cloneChestRoom(core::ItemId item) {
 
 void WorldScene::cloneDeposit(core::ItemId item, int count) {
     if (count <= 0) return;
-    const core::CloneData& cl = state_->clone;
+    const core::CloneData& cl = state_->clones[cloneCur_];
     int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
     int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
     // Nearest chest to its work spot with room wins.
@@ -2899,7 +3069,7 @@ void WorldScene::cloneDeposit(core::ItemId item, int count) {
 }
 
 bool WorldScene::cloneHasSeed() {
-    const core::CloneData& cl = state_->clone;
+    const core::CloneData& cl = state_->clones[cloneCur_];
     int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
     int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
     int farming = state_->skillLevel(core::Skill::Farming);
@@ -2915,7 +3085,7 @@ bool WorldScene::cloneHasSeed() {
 }
 
 int WorldScene::cloneTakeSeed() {
-    const core::CloneData& cl = state_->clone;
+    const core::CloneData& cl = state_->clones[cloneCur_];
     int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
     int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
     int farming = state_->skillLevel(core::Skill::Farming);
