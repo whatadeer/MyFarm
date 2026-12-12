@@ -2016,6 +2016,9 @@ def main():
     lines = ["--atlas -f rgba8888 -z auto"] + [f"{name}.png" for name in generated]
     manifest.write_text("\n".join(lines) + "\n")
     print(f"wrote gfx/atlas.t3s ({len(generated)} sprites)")
+    # The survival-RPG art (art/rpg, committed) appends its own frames.
+    import rpg_sprites
+    rpg_sprites.main()
 
     convert_audio()
 

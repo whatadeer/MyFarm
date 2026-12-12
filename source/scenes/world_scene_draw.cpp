@@ -282,7 +282,10 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemGravestone: return atlas_grave_0_idx;
         case core::kItemCandy: return atlas_treat_candy_idx;
         case core::kItemPumpkinPie: return atlas_treat_pie_idx;
-        default: return atlas_tile_grass_0_idx;
+        default: {
+            int rpg = rpgSpriteForItem(item);
+            return rpg >= 0 ? rpg : atlas_tile_grass_0_idx;
+        }
     }
 }
 
@@ -2789,6 +2792,12 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
     // 9-slice at 2x -> 320x194 spanning y46..240, below the held line).
     renderer.drawSpriteFlat(atlas_ui_frame_skills_idx, 0.0f, kFrameSkillsY, 2.0f);
 
+    // Ten rows fill the frame; with more discovered (up to 15) the rows
+    // pack tighter instead of spilling out of it.
+    int discovered = 0;
+    for (int i = 0; i < core::kSkillCount; i++)
+        if (state_->skillXp[i] > 0) discovered++;
+    float rowH = discovered > 10 ? kSkillRowH * 10.0f / static_cast<float>(discovered) : kSkillRowH;
     int row = 0;
     for (int i = 0; i < core::kSkillCount; i++) {
         uint32_t xp = state_->skillXp[i];
@@ -2796,7 +2805,7 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
         // so the list is exactly what the player has actually done, and
         // rows compact upward as things get found.
         if (xp == 0) continue;
-        float y = kTabContentY + row++ * kSkillRowH;
+        float y = kTabContentY + row++ * rowH;
         int level = core::levelForXp(xp);
         int into, span;
         core::xpProgress(xp, &into, &span);
@@ -2809,7 +2818,7 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
         snprintf(label, sizeof(label), "Lv %d", level);
         renderer.drawTextFlat(label, 96.0f, y + 2.0f, 0.34f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
 
-        float barH = 10.0f;
+        float barH = rowH - 3.0f < 10.0f ? rowH - 3.0f : 10.0f;
         renderer.fillRect(kSkillBarX, y + 3.0f, kSkillBarW, barH, platform::rgba(0x14, 0x18, 0x10, 0xFF));
         float fill = span > 0 ? static_cast<float>(into) / static_cast<float>(span) : 0.0f;
         renderer.fillRect(kSkillBarX, y + 3.0f, kSkillBarW * fill, barH, platform::rgba(0x88, 0xC8, 0x40, 0xFF));

@@ -18,6 +18,9 @@ namespace scenes {
 
 constexpr float kScreenTilePx = 32.0f; // 16px source sprite * 2x on-screen scale
 constexpr float kSpriteScale = 2.0f;
+
+// Atlas sprite for an RPG item (world_scene_rpg.cpp), or -1.
+int rpgSpriteForItem(core::ItemId item);
 // The world view's size follows the window - use platform::topW()/topH().
 
 // How many tiles either side of the camera can show this frame (one spare

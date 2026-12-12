@@ -20,6 +20,87 @@
 
 namespace scenes {
 
+// Inventory icons for the RPG items (art/rpg, sliced by tools/rpg_sprites.py).
+// Several share a sprite until they get art of their own: the dishes use
+// three meal icons, most potions four bottles, and tiers are recolours.
+int rpgSpriteForItem(core::ItemId item) {
+    using namespace core::rpg;
+    if (isGlyphSeed(item)) {
+        static const int kSeeds[4] = {atlas_rpg_seed_bloom_idx, atlas_rpg_seed_frost_idx,
+                                      atlas_rpg_seed_ember_idx, atlas_rpg_seed_hollow_idx};
+        return kSeeds[(static_cast<int>(spellOfSeed(item)) / 4) & 3];
+    }
+    switch (item) {
+        case kRpgCopperBar: return atlas_rpg_bar_copper_idx;
+        case kRpgGoldOre: return atlas_rpg_ore_gold_idx;
+        case kRpgGoldBar: return atlas_rpg_bar_gold_idx;
+        case kRpgWool: return atlas_rpg_warm_scarf_idx;
+        case kRpgSapFlask: return atlas_rpg_icon_sap_idx;
+        case kRpgHeartShardBloom: return atlas_rpg_ingr_bloom_moss_idx;
+        case kRpgHeartShardFrost: return atlas_rpg_ingr_frost_petal_idx;
+        case kRpgHeartShardEmber: return atlas_rpg_ingr_ember_ash_idx;
+        case kRpgHeartShardHollow: return atlas_rpg_ingr_hollow_dust_idx;
+        case kRpgTruffle: return atlas_prop_mushroom3_idx;
+        case kRpgGlowcap: return atlas_prop_mushroom2_idx;
+        case kRpgSkullcap: return atlas_decal_skull_idx;
+        case kRpgWoodSword: return atlas_rpg_weapon_sword_wood_idx;
+        case kRpgStoneSword: return atlas_rpg_weapon_sword_stone_idx;
+        case kRpgCopperSword: return atlas_rpg_weapon_sword_copper_idx;
+        case kRpgGoldSword: return atlas_rpg_weapon_sword_gold_idx;
+        case kRpgEmeraldBlade: return atlas_rpg_blade_bloom_idx;
+        case kRpgDiamondBlade: return atlas_rpg_blade_frost_idx;
+        case kRpgRubyBlade: return atlas_rpg_blade_ember_idx;
+        case kRpgAmethystBlade: return atlas_rpg_blade_hollow_idx;
+        case kRpgWoolHood: return atlas_rpg_warm_hat_idx;
+        case kRpgWoolCoat: return atlas_rpg_warm_coat_idx;
+        case kRpgWoolBoots: return atlas_rpg_warm_mittens_idx;
+        case kRpgCopperHelm: return atlas_rpg_armor_helmet_copper_idx;
+        case kRpgCopperMail: return atlas_rpg_armor_chest_copper_idx;
+        case kRpgCopperBoots: return atlas_rpg_armor_boots_copper_idx;
+        case kRpgGoldHelm: return atlas_rpg_armor_helmet_gold_idx;
+        case kRpgGoldPlate: return atlas_rpg_armor_chest_gold_idx;
+        case kRpgGoldBoots: return atlas_rpg_armor_boots_gold_idx;
+        case kRpgCrystalHelm: return atlas_rpg_armor_helmet_crystal_idx;
+        case kRpgCrystalPlate: return atlas_rpg_armor_chest_crystal_idx;
+        case kRpgCrystalBoots: return atlas_rpg_armor_boots_crystal_idx;
+        case kRpgRoastMinnow:
+        case kRpgToastedMushroom:
+        case kRpgFriedEgg:
+        case kRpgSeafoodPlatter: return atlas_rpg_food_skewer_idx;
+        case kRpgBerryTart:
+        case kRpgBread:
+        case kRpgPancakes:
+        case kRpgStarfruitGlaze:
+        case kRpgFruitBowl:
+        case kRpgTruffleOmelette: return atlas_rpg_food_pie_idx;
+        case kRpgHoneyTea:
+        case kRpgVeggieSoup:
+        case kRpgFishStew:
+        case kRpgGardenSalad:
+        case kRpgPumpkinSoup:
+        case kRpgCauliflowerGratin:
+        case kRpgHearthFeast:
+        case kRpgSeaChowder: return atlas_rpg_food_stew_idx;
+        case kRpgStaminaTonic:
+        case kRpgSwiftfootDraught: return atlas_rpg_potion_spirit_idx;
+        case kRpgWarmingBrew:
+        case kRpgNightWard: return atlas_rpg_potion_frost_idx;
+        case kRpgSapTincture:
+        case kRpgPhilosophersSap:
+        case kRpgGlyphFertilizer: return atlas_rpg_potion_sap_idx;
+        case kRpgIronskinElixir:
+        case kRpgGreaterHealing:
+        case kRpgElixirOfReturn: return atlas_rpg_potion_health_idx;
+        case kRpgForge: return atlas_rpg_station_forge_idx;
+        case kRpgCauldron: return atlas_rpg_station_alchemy_idx;
+        case kRpgSapTap: return atlas_rpg_icon_sap_idx;
+        case kRpgGreenhouse: return atlas_rpg_plant_bloom_3_idx;
+        case kRpgSpiritLantern: return atlas_rpg_spirit_wisp_0_idx;
+        case kRpgHotSpring: return atlas_rpg_status_burning_idx;
+        default: return -1;
+    }
+}
+
 int WorldScene::maxHp() const {
     return core::rpg::maxHpFor(state_->skillLevel(core::Skill::Combat));
 }

@@ -118,6 +118,11 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
             emote_.extra = atlas_player_right_1_idx;
         } else if (skill == core::Skill::Swimming) {
             emote_.extra = atlas_swim_right_0_idx;
+        } else if (static_cast<int>(skill) >= static_cast<int>(core::Skill::Cooking)) {
+            static const int kRpgSkillIcon[5] = {atlas_rpg_skill_cooking_idx, atlas_rpg_skill_smithing_idx,
+                                                 atlas_rpg_skill_alchemy_idx, atlas_rpg_skill_combat_idx,
+                                                 atlas_rpg_skill_spiritcraft_idx};
+            emote_.extra = kRpgSkillIcon[static_cast<int>(skill) - static_cast<int>(core::Skill::Cooking)];
         } else {
             emote_.extra = spriteForItem(kSkillIcon[static_cast<int>(skill)]);
         }
