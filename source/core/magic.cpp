@@ -205,7 +205,7 @@ const ShrineDef& shrineDef(School s) {
     return kShrines[i < kSchoolCount ? i : 0];
 }
 
-RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLevel) {
+RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLevel, int* overflow) {
     if (schoolUnlocked(m, s)) return RestoreResult::AlreadyRestored;
     const ShrineDef& d = shrineDef(s);
     if (spiritLevel < d.spiritReq) return RestoreResult::LevelTooLow;
@@ -213,7 +213,8 @@ RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLev
         if (countOf(bag, d.cost[i].item) < d.cost[i].count) return RestoreResult::MissingOffering;
     for (int i = 0; i < d.costCount; i++) take(bag, d.cost[i].item, d.cost[i].count);
     m.schoolsUnlocked = static_cast<uint8_t>(m.schoolsUnlocked | (1u << static_cast<int>(s)));
-    give(bag, glyphSeedFor(firstSpellOf(s)), 1);
+    int lost = give(bag, glyphSeedFor(firstSpellOf(s)), 1);
+    if (overflow) *overflow = lost;
     return RestoreResult::Ok;
 }
 

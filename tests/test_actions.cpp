@@ -374,12 +374,58 @@ static void test_halloween_pieces() {
     CHECK(core::kCostLamp.extraCount == 0 && core::kCostLamp.extra == core::kItemNone);
 }
 
+static void test_eat_is_the_last_resort() {
+    ActionCtxA c;
+    c.canEat = true;
+    CHECK(core::resolveActionA(c) == ActionA::Eat);
+    CHECK_STREQ(labelA(c), "Eat");
+    // Anything the faced tile wants comes first, a rail underfoot too.
+    c.standingOnRail = true;
+    CHECK(core::resolveActionA(c) == ActionA::RideRail);
+    c.standingOnRail = false;
+    c.groundItem = true;
+    CHECK(core::resolveActionA(c) == ActionA::PickUpGround);
+}
+
+static void test_rpg_stations_and_spirits() {
+    ActionCtxA c;
+    c.tile.placed = Placed::Campfire;
+    CHECK(core::resolveActionA(c) == ActionA::OpenStation);
+    CHECK_STREQ(labelA(c), "Cook");
+    c.selected = core::kItemPumpkin;
+    CHECK(core::resolveActionA(c) == ActionA::BakePie);
+    c.selected = core::kItemNone;
+    c.tile.placed = Placed::Forge;
+    CHECK_STREQ(labelA(c), "Smith");
+    c.tile.placed = Placed::Cauldron;
+    CHECK_STREQ(labelA(c), "Brew");
+    c.tile.placed = Placed::SapTap;
+    CHECK(core::resolveActionA(c) == ActionA::CollectSap);
+    c.tile.placed = Placed::Shrine;
+    CHECK(core::resolveActionA(c) == ActionA::OfferShrine);
+    c.shrineRestored = true;
+    CHECK(core::resolveActionA(c) == ActionA::None);
+    c.bossReady = true;
+    CHECK(core::resolveActionA(c) == ActionA::SummonBoss);
+    ActionCtxA g;
+    g.ghostNear = true;
+    g.spiritNear = true;
+    g.cloneNear = true;
+    CHECK(core::resolveActionA(g) == ActionA::CalmSpirit);
+    g.ghostNear = false;
+    CHECK(core::resolveActionA(g) == ActionA::TalkSpirit);
+    // A foe in reach beats even a ground item.
+    g.foeNear = true;
+    g.groundItem = true;
+    CHECK(core::resolveActionA(g) == ActionA::Attack);
+}
+
 static void test_every_action_has_a_label_path() {
     // Sweep the whole enum with a benign ctx: no label call may read out
     // of bounds or leave the buffer unterminated (it may legitimately be
     // empty).
     ActionCtxA c;
-    for (int a = 0; a <= static_cast<int>(ActionA::RideRail); a++) {
+    for (int a = 0; a <= static_cast<int>(ActionA::Attack); a++) {
         char buf[24];
         memset(buf, 0x7f, sizeof(buf));
         core::actionLabelA(static_cast<ActionA>(a), c, buf, sizeof(buf));
@@ -396,6 +442,8 @@ static void test_every_action_has_a_label_path() {
 int main() {
     printf("test_actions:\n");
     RUN(test_ground_item_trumps_everything);
+    RUN(test_eat_is_the_last_resort);
+    RUN(test_rpg_stations_and_spirits);
     RUN(test_harvest_outranks_hammer);
     RUN(test_tool_falls_through_to_rail);
     RUN(test_placed_interactions);

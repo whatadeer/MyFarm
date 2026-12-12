@@ -116,6 +116,15 @@ enum class Placed : uint8_t {
     JackOLantern = 39,
     Candle = 40,
     Gravestone = 41,
+    // The survival RPG (appended, save-safe). Shrine's decoTier is its
+    // School (0-3); restored is MagicState's bit, not the tile.
+    Forge = 42,
+    Cauldron = 43,
+    SapTap = 44,     // must stand next to a tree
+    Greenhouse = 45,
+    SpiritLantern = 46,
+    HotSpring = 47,
+    Shrine = 48,
 };
 
 struct Tile {
@@ -125,6 +134,11 @@ struct Tile {
     // Watered crops grow 1.5x faster (see cropStageOf); cleared on
     // plant/harvest.
     bool watered = false;
+    // Glyph soil (Spiritcraft): survives harvest, cleared by un-tilling.
+    bool enchanted = false;
+    // Bloom's Quicken landed on this crop: set once, cleared on plant and
+    // harvest like `watered`.
+    bool quickened = false;
     uint8_t cropSpeciesId = 0;
     // Shared real-time anchor (unix seconds). A tile is never a crop AND a
     // node at once, so one field serves both: with hasCrop it's planted-at;

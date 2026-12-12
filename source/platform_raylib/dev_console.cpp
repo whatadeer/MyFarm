@@ -22,6 +22,7 @@
 #include <cstring>
 #include <string>
 
+#include "core/shrine_sites.h"
 #include "core/balance.h"
 #include "core/chunk.h"
 #include "core/clock.h"
@@ -119,6 +120,47 @@ extern "C" const char* myfarm_dev(const char* cmd) {
     } else if (std::sscanf(cmd, "mine %d", &n) == 1 && scenes::WorldScene::devInstance()) {
         scenes::WorldScene::devInstance()->devEnterMine(n);
         std::snprintf(buf, sizeof(buf), "mine floor %d", n);
+    } else if (std::sscanf(cmd, "shrine %d", &n) == 1) {
+        // Stand in front of a school's shrine (0 Bloom, 1 Frost, 2 Ember, 3 Hollow).
+        core::rpg::ShrineSite s = core::rpg::shrineSite(st->worldSeed, static_cast<core::rpg::School>(n & 3));
+        if (scenes::WorldScene::devInstance()) scenes::WorldScene::devInstance()->devStampShrines();
+        st->playerPos.x = static_cast<float>(s.x) + 0.5f;
+        st->playerPos.y = static_cast<float>(s.y + 1) + 0.5f;
+        st->facing = core::Facing::Up;
+        std::snprintf(buf, sizeof(buf), "facing shrine %d at %d,%d", n & 3, s.x, s.y);
+    } else if (std::sscanf(cmd, "ghost %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devSpawnNight(true, n);
+        std::snprintf(buf, sizeof(buf), "ghost kind %d", n);
+    } else if (std::sscanf(cmd, "foe %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devSpawnNight(false, n);
+        std::snprintf(buf, sizeof(buf), "night foe kind %d", n);
+    } else if (std::sscanf(cmd, "vitals %d %lf %lf", &n, &x, &y) == 3) {
+        // Set hp, fullness and warmth directly (test setups).
+        st->hp = static_cast<uint8_t>(n < 0 ? 0 : n);
+        st->survival.fullness = static_cast<float>(x);
+        st->survival.warmth = static_cast<float>(y);
+        std::snprintf(buf, sizeof(buf), "hp %d fullness %.0f warmth %.0f", n, x, y);
+    } else if (std::strncmp(cmd, "rpg", 3) == 0) {
+        std::snprintf(buf, sizeof(buf), "hp %d fullness %.1f warmth %.1f sap %.1f spirits %d schools %d bosses %d recipes %llx",
+                      st->hp, st->survival.fullness, st->survival.warmth, st->magic.sap,
+                      static_cast<int>(st->village.spirits.size()), st->magic.schoolsUnlocked,
+                      st->magic.bossesDefeated, static_cast<unsigned long long>(st->village.taughtRecipes));
+    } else if (std::sscanf(cmd, "clear %d", &n) == 1) {
+        // Wipe decorations and placed things around the player (test setups).
+        int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
+        int32_t py = static_cast<int32_t>(std::floor(st->playerPos.y));
+        if (n < 1) n = 1;
+        if (n > 20) n = 20;
+        for (int32_t ty = py - n; ty <= py + n; ty++) {
+            for (int32_t tx = px - n; tx <= px + n; tx++) {
+                core::Tile& t = st->world.tileAt(tx, ty);
+                t.decoration = core::Decoration::None;
+                t.placed = core::Placed::None;
+                if (t.terrain == core::Terrain::Water) t.terrain = core::Terrain::Grass;
+                st->world.markDirty(tx, ty);
+            }
+        }
+        std::snprintf(buf, sizeof(buf), "cleared radius %d", n);
     } else if (std::strncmp(cmd, "yard", 4) == 0) {
         // Jump to the nearest graveyard's walkway (Fall biome).
         int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
@@ -235,7 +277,7 @@ extern "C" const char* myfarm_dev(const char* cmd) {
         int b = static_cast<int>(core::biomeAt(st->worldSeed, tx, ty));
         std::snprintf(buf, sizeof(buf), "tile %d,%d biome %d (%s)", tx, ty, b, kBiomeNames[b]);
     } else {
-        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B] | spawn K [V] | mine F | clone T | clones N T [G] | perf | lake | piles | ranch");
+        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B] | spawn K [V] | mine F | clone T | clones N T [G] | perf | lake | piles | ranch | clear R | vitals HP FULL WARM | shrine N | ghost K | foe K | rpg");
     }
     gReply = buf;
     return gReply.c_str();

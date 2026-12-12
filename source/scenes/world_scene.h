@@ -16,6 +16,8 @@
 
 namespace scenes {
 
+struct Buildable; // world_scene_internal.h
+
 // The one gameplay scene: an open, chunked world the player walks in any
 // direction - farming, gathering (axe/pickaxe/hands), terrain editing
 // (toolless dig/fill via B, watering can for ponds), building (hammer +
@@ -50,6 +52,18 @@ public:
     }
     void devSpawnWild(uint8_t kind, uint8_t variant);
     void devEnterMine(int floor);
+    // Dev console: a night actor right in front of you (it may wander).
+    void devSpawnNight(bool ghost, int kind) {
+        size_t before = night_.size();
+        spawnNightActor(ghost, static_cast<uint8_t>(kind));
+        if (night_.size() > before) {
+            core::Vec2f off = facingOffset();
+            night_.back().x = state_->playerPos.x + off.x * 1.5f;
+            night_.back().y = state_->playerPos.y + off.y * 1.5f;
+            night_.back().wanderT = 30.0f; // hold still for the test
+        }
+    }
+    void devStampShrines() { stampShrines(); }
 
 private:
     static WorldScene* sDev_;
@@ -363,7 +377,6 @@ private:
     uint8_t mine_[kMineH][kMineW] = {};
     std::vector<MineEnemy> foes_;
     core::Vec2f minePos_;
-    int hp_ = core::kMaxHp;
     float invulnT_ = 0.0f;
     float atkT_ = 0.0f;
     float pKnockX_ = 0.0f, pKnockY_ = 0.0f;
@@ -375,9 +388,84 @@ private:
     void updateMine(float dt, const platform::InputState& input);
     void doMineAction();
     void attackSwing();
-    bool tryEat();
-    void hurtPlayer(float fromX, float fromY);
+    void hurtPlayer(float fromX, float fromY, int raw = 1);
     void drawMine(const platform::Renderer& renderer, int eye) const;
+
+    // --- The survival RPG (world_scene_rpg.cpp) -----------------------------
+    int maxHp() const;
+    void updateSurvival(float dt);       // Fullness, Warmth, buffs, Sap; every unpaused frame
+    void damagePlayer(int amount);       // HP loss from any source; knocks out at 0
+    void knockOutPlayer();               // the one knockout rule, mine and overworld
+    bool canEatSelected() const;         // food/drink in hand that would do something
+    bool tryEat();
+    void dropNear(int32_t x, int32_t y, core::ItemId item, int count); // spill onto free tiles
+    // Hearts and low meters, top-left; returns the y below them.
+    float drawVitals(const platform::Renderer& renderer, int eye, bool always) const;
+    bool buildableUnlocked(const Buildable& b) const;
+    void collectSap(int32_t tx, int32_t ty, int64_t now);
+    // Station menus: Workbench (tools + bench recipes), Campfire, Forge,
+    // Cauldron. Only recipes you know and have the level for are listed.
+    struct CraftRow {
+        int legacy = -1;                        // index into kRecipes (Workbench tools)
+        const core::rpg::Recipe* rpg = nullptr; // or an RPG recipe
+    };
+    static constexpr int kMaxCraftRows = 48;
+    int craftRows(CraftRow* out) const;
+    void openStation(core::rpg::Station s);
+    void spiritAction(core::ActionA a, int32_t tx, int32_t ty, int64_t now);
+    core::rpg::Station craftStation_ = core::rpg::Station::Workbench;
+    int craftScroll_ = 0;
+    // Night: foes and wandering ghosts (transient), housed spirits, the
+    // shrines and their bosses.
+    struct NightActor {
+        bool ghost = false;   // a calmable wandering spirit, not a foe
+        uint8_t kind = 0;     // rpg::NightFoe or rpg::SpiritKind
+        float x = 0.0f, y = 0.0f;
+        int hp = 1;
+        int xp = 0;
+        float hurtT = 0.0f;   // flash after a hit
+        float wanderT = 0.0f; // ghosts: seconds until a new drift heading
+        float vx = 0.0f, vy = 0.0f;
+        bool faceLeft = false;
+    };
+    struct BossFight {
+        bool active = false;
+        int boss = 0;         // rpg::Boss
+        float x = 0.0f, y = 0.0f;
+        float homeX = 0.0f, homeY = 0.0f; // the shrine it guards
+        int hp = 0;
+        float atkT = 0.0f;    // charge cycle
+        float hurtT = 0.0f;
+        bool charging = false;
+        float cx = 0.0f, cy = 0.0f; // charge heading
+    };
+    struct LightSpot {
+        int32_t x, y;
+        bool lantern;
+    };
+    std::vector<NightActor> night_;
+    std::vector<LightSpot> lights_;
+    BossFight boss_;
+    float nightCheckT_ = 0.0f;
+    float knockX_ = 0.0f, knockY_ = 0.0f; // overworld shove from a hit
+    float lightScanT_ = 0.0f;
+    bool shrinesStamped_ = false;
+    void updateNight(float dt);
+    void scanLights();
+    int tilesToLight(float x, float y, bool* lantern) const;
+    bool foeBlockedAt(float x, float y) const;
+    void spawnNightActor(bool ghost, uint8_t kind);
+    void stampShrines();
+    int nightActorNear(int32_t tx, int32_t ty, bool ghost) const; // index or -1
+    int spiritNear(int32_t tx, int32_t ty) const;                 // village index or -1
+    void spiritPos(int index, float* x, float* y) const;
+    int spiritCapacityNow() const;
+    bool homeWithRoom(int32_t* hx, int32_t* hy) const;
+    void overworldAttack();
+    void updateBoss(float dt);
+    void drawNight(const platform::Renderer& renderer, int eye) const;
+    core::rpg::SurvivalTick survivalTick_;
+    bool sprintingNow_ = false;
 };
 
 } // namespace scenes

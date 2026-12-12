@@ -6,6 +6,7 @@
 
 #include "core/skills.h"
 #include "minitest.h"
+#include "bag_helper.h"
 
 using namespace core::rpg;
 
@@ -147,10 +148,10 @@ static void test_casting() {
 
 static void test_shrine_restoration() {
     MagicState m;
-    ItemBag bag = {{core::kItemWood, 25},
+    ItemBag bag = bagOf({{core::kItemWood, 25},
                    {core::kItemBerries, 10},
                    {core::kItemHoney, 5},
-                   {kRpgSapFlask, 2}};
+                   {kRpgSapFlask, 2}});
     CHECK(restoreShrine(m, School::Bloom, bag, 4) == RestoreResult::LevelTooLow);
     CHECK(restoreShrine(m, School::Bloom, bag, 5) == RestoreResult::MissingOffering);
     CHECK(countOf(bag, core::kItemWood) == 25);
@@ -187,8 +188,8 @@ static void test_bosses_wake_with_their_shrine() {
 static void test_ancient_heart() {
     MagicState m;
     unlockAll(m);
-    ItemBag bag = {{kRpgHeartShardBloom, 1}, {kRpgHeartShardFrost, 1},
-                   {kRpgHeartShardEmber, 1}};
+    ItemBag bag = bagOf({{kRpgHeartShardBloom, 1}, {kRpgHeartShardFrost, 1},
+                   {kRpgHeartShardEmber, 1}});
     // A rank-2 spell in each school.
     m.harvests[kSpellMend] = 3;
     m.harvests[kSpellFrostbolt] = 3;

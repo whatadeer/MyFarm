@@ -70,6 +70,7 @@ ShovelResult shovelPreview(const Tile& tile) {
     // Demolish a placed object first (bridge included - shovel it away to
     // get the water back). The scene layer refuses this for non-empty
     // chests before calling.
+    if (tile.placed == Placed::Shrine) return ShovelResult::Blocked; // part of the land
     if (tile.placed != Placed::None) return ShovelResult::Removed;
     if (tile.tilled) return tile.hasCrop ? ShovelResult::Blocked : ShovelResult::Untilled;
     if (tile.terrain == Terrain::Hole) return ShovelResult::Filled;
@@ -94,6 +95,7 @@ ShovelResult useShovel(Tile& tile) {
             break;
         case ShovelResult::Untilled:
             tile.tilled = false;
+            tile.enchanted = false; // glyph soil goes with the bed
             tile.terrain = Terrain::Dirt;
             break;
         case ShovelResult::Filled:

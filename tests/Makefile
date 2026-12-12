@@ -43,15 +43,16 @@ SRCS_test_save      := test_save.cpp $(CORE)/save.cpp $(CORE)/game_state.cpp \
                        $(CORE)/inventory.cpp $(CORE)/item_db.cpp $(CORE)/tile.cpp \
                        $(CORE)/skills.cpp
 # The survival-RPG rules (docs/design/rpg.md) - not wired into any scene yet.
-SRCS_test_survival  := test_survival.cpp $(CORE)/survival.cpp $(CORE)/item_db.cpp
+SRCS_test_survival  := test_survival.cpp $(CORE)/survival.cpp $(CORE)/item_db.cpp $(CORE)/inventory.cpp
 SRCS_test_gear      := test_gear.cpp $(CORE)/gear.cpp $(CORE)/item_db.cpp
 SRCS_test_recipes   := test_recipes.cpp $(CORE)/recipes.cpp $(CORE)/survival.cpp \
-                       $(CORE)/gear.cpp $(CORE)/item_db.cpp
-SRCS_test_magic     := test_magic.cpp $(CORE)/magic.cpp $(CORE)/skills.cpp $(CORE)/item_db.cpp
-SRCS_test_spirits   := test_spirits.cpp $(CORE)/spirits.cpp $(CORE)/recipes.cpp $(CORE)/item_db.cpp
+                       $(CORE)/gear.cpp $(CORE)/item_db.cpp $(CORE)/inventory.cpp
+SRCS_test_magic     := test_magic.cpp $(CORE)/magic.cpp $(CORE)/skills.cpp $(CORE)/item_db.cpp $(CORE)/inventory.cpp
+SRCS_test_shrine_sites := test_shrine_sites.cpp $(CORE)/shrine_sites.cpp $(CORE)/chunk.cpp $(CORE)/tile.cpp
+SRCS_test_spirits   := test_spirits.cpp $(CORE)/spirits.cpp $(CORE)/recipes.cpp $(CORE)/item_db.cpp $(CORE)/inventory.cpp
 
 TESTS := test_tile test_crop test_chunk test_world test_inventory test_skills test_daylight test_save test_wall_autotile test_music test_chip_synth test_mine_gen test_interior test_actions test_fishing test_critters test_mine_combat test_clone_brain test_gathering test_cart \
-         test_survival test_gear test_recipes test_magic test_spirits test_clock
+         test_survival test_gear test_recipes test_magic test_spirits test_shrine_sites test_clock
 BUILD := build
 BINS  := $(addprefix $(BUILD)/,$(TESTS))
 
@@ -62,7 +63,10 @@ all: run js
 $(BUILD):
 	@mkdir -p $(BUILD)
 
-$(BUILD)/%: $(SRCS_$*) | $(BUILD)
+# Second expansion lets each binary depend on its own SRCS_<name> list, so
+# a changed test or core file rebuilds it (headers rebuild everything).
+.SECONDEXPANSION:
+$(BUILD)/%: $$(SRCS_$$*) $(wildcard $(CORE)/*.h) bag_helper.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ $(SRCS_$*)
 
 run: $(BINS)
