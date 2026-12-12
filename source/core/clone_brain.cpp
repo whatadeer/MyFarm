@@ -33,10 +33,33 @@ bool cloneWants(const CloneJobCtx& c, const Tile& t) {
                                         : kWildPatchBalance.levelReq[tier]);
         case 4: // farmer: harvest > water > plant
             return (t.hasCrop && (canHarvest(t, c.now) || !t.watered)) ||
-                   (t.tilled && !t.hasCrop && t.placed == Placed::None);
+                   (c.hasSeed && t.tilled && !t.hasCrop && t.placed == Placed::None);
+        case 5: // rancher: coops, barns and hives with produce due
+            return (t.placed == Placed::Coop || t.placed == Placed::Barn ||
+                    t.placed == Placed::Beehive) &&
+                   c.produceReady;
+        case 6: // fisher: open water at the shore
+            return t.terrain == Terrain::Water && t.placed == Placed::None && c.shore;
         default:
-            return false;
+            return false; // hauler works ground piles (cloneWantsPile), not tiles
     }
+}
+
+bool cloneWantsPile(int dxHome, int dyHome, int radius, bool atCloneSpot, bool chestHasRoom) {
+    int ax = dxHome < 0 ? -dxHome : dxHome;
+    int ay = dyHome < 0 ? -dyHome : dyHome;
+    int cheb = ax > ay ? ax : ay;
+    if (cheb > radius) return false;
+    if (atCloneSpot || cheb <= kCloneHomePileRing) return chestHasRoom;
+    return true;
+}
+
+int cloneCatchUpActions(int64_t awaySec) {
+    if (awaySec <= 5) return 0;
+    if (awaySec > kCloneCatchUpMaxSec) awaySec = kCloneCatchUpMaxSec;
+    double perAction = static_cast<double>(kCloneWorkSec) + static_cast<double>(kCloneCatchUpTravelSec);
+    int n = static_cast<int>(static_cast<double>(awaySec) / perAction);
+    return n > kCloneCatchUpMaxActions ? kCloneCatchUpMaxActions : n;
 }
 
 } // namespace core

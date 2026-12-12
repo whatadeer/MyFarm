@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "atlas.h"
+#include "core/clone_brain.h"
 #include "core/balance.h"
 #include "core/clock.h"
 #include "core/crop.h"
@@ -2351,35 +2352,42 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         }
     }
 
-    // The crystal clone: your own walk frames with a gem-blue tint, plus
-    // a bobbing tool icon showing its current orders.
-    if (state_->clone.exists && count < kQueueMax - 2) {
-        const core::CloneData& cl = state_->clone;
-        if (cl.pos.x > tileMinX && cl.pos.x < tileMaxX + 1 && cl.pos.y > tileMinY &&
-            cl.pos.y < tileMaxY + 1) {
-            static const int kCloneWalk[4][4] = {
-                {atlas_player_down_0_idx, atlas_player_down_1_idx, atlas_player_down_2_idx,
-                 atlas_player_down_3_idx},
-                {atlas_player_up_0_idx, atlas_player_up_1_idx, atlas_player_up_2_idx,
-                 atlas_player_up_3_idx},
-                {atlas_player_left_0_idx, atlas_player_left_1_idx, atlas_player_left_2_idx,
-                 atlas_player_left_3_idx},
-                {atlas_player_right_0_idx, atlas_player_right_1_idx, atlas_player_right_2_idx,
-                 atlas_player_right_3_idx},
-            };
-            int spr = cloneWork_.moving ? kCloneWalk[cloneWork_.dir][2 + (animFrame_ / 8) % 2]
-                                   : kCloneWalk[cloneWork_.dir][(animFrame_ / 32) % 2];
-            float ccx = (cl.pos.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
-            float cFeetY = (cl.pos.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 16.0f;
-            items[count++] = {cl.pos.y + 0.5f, ccx - 24.0f, cFeetY - 48.0f, spr, 0.8f, false,
-                              platform::rgba(140, 220, 255, 255)};
-            static const int kTaskIcons[5] = {-1, atlas_tool_axe_idx, atlas_tool_pickaxe_idx,
-                                              atlas_item_berries_idx, atlas_crop_wheat_seed_idx};
-            if (cl.task != 0 && count < kQueueMax - 1) {
-                float ibob = std::sin(static_cast<float>(animFrame_) / 10.0f) * 2.0f;
-                items[count++] = {cl.pos.y + 0.51f, ccx - 16.0f, cFeetY - 84.0f + ibob,
-                                  kTaskIcons[cl.task], 0.9f};
-            }
+    // The crystal clones: your own walk frames with a gem-blue tint, plus
+    // a bobbing tool icon showing each one's orders.
+    static const int kCloneWalk[4][4] = {
+        {atlas_player_down_0_idx, atlas_player_down_1_idx, atlas_player_down_2_idx,
+         atlas_player_down_3_idx},
+        {atlas_player_up_0_idx, atlas_player_up_1_idx, atlas_player_up_2_idx,
+         atlas_player_up_3_idx},
+        {atlas_player_left_0_idx, atlas_player_left_1_idx, atlas_player_left_2_idx,
+         atlas_player_left_3_idx},
+        {atlas_player_right_0_idx, atlas_player_right_1_idx, atlas_player_right_2_idx,
+         atlas_player_right_3_idx},
+    };
+    static const int kTaskIcons[core::kCloneTaskCount] = {
+        -1, atlas_tool_axe_idx, atlas_tool_pickaxe_idx, atlas_item_berries_idx,
+        atlas_crop_wheat_seed_idx, atlas_item_egg_idx, atlas_tool_rod_idx,
+        atlas_chest_oak_idx};
+    for (size_t ci = 0; ci < state_->clones.size() && count < kQueueMax - 2; ci++) {
+        const core::CloneData& cl = state_->clones[ci];
+        if (!(cl.pos.x > tileMinX && cl.pos.x < tileMaxX + 1 && cl.pos.y > tileMinY &&
+              cl.pos.y < tileMaxY + 1)) {
+            continue;
+        }
+        bool moving = ci < cloneWork_.size() && cloneWork_[ci].moving;
+        int dir = ci < cloneWork_.size() ? cloneWork_[ci].dir : 0;
+        // Each clone's idle/walk cycle is offset a little so a crew
+        // doesn't bob in lockstep.
+        int frame = animFrame_ + static_cast<int>(ci) * 7;
+        int spr = moving ? kCloneWalk[dir][2 + (frame / 8) % 2] : kCloneWalk[dir][(frame / 32) % 2];
+        float ccx = (cl.pos.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float cFeetY = (cl.pos.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 16.0f;
+        items[count++] = {cl.pos.y + 0.5f, ccx - 24.0f, cFeetY - 48.0f, spr, 0.8f, false,
+                          platform::rgba(140, 220, 255, 255)};
+        if (cl.task != 0) {
+            float ibob = std::sin(static_cast<float>(frame) / 10.0f) * 2.0f;
+            items[count++] = {cl.pos.y + 0.51f, ccx - 16.0f, cFeetY - 84.0f + ibob,
+                              kTaskIcons[cl.task], 0.9f};
         }
     }
 

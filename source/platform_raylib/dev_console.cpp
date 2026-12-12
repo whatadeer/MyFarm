@@ -22,6 +22,7 @@
 #include <cstring>
 #include <string>
 
+#include "core/balance.h"
 #include "core/chunk.h"
 #include "core/clock.h"
 #include "core/game_state.h"
@@ -53,7 +54,7 @@ extern "C" const char* myfarm_dev(const char* cmd) {
     char verb[16] = {0}, arg[64] = {0};
     int n = 0, v = 0;
     double x = 0, y = 0;
-    char buf[160];
+    char buf[512];
 
     if (std::sscanf(cmd, "tp %lf %lf", &x, &y) == 2) {
         st->playerPos.x = static_cast<float>(x) + 0.5f;
@@ -136,6 +137,96 @@ extern "C" const char* myfarm_dev(const char* cmd) {
                 }
             }
         }
+    } else if (std::strncmp(cmd, "ranch", 5) == 0) {
+        // A coop with two grown hens and a full beehive, 4 tiles east.
+        int32_t x = static_cast<int32_t>(std::floor(st->playerPos.x)) + 4;
+        int32_t y = static_cast<int32_t>(std::floor(st->playerPos.y));
+        st->world.tileAt(x, y).placed = core::Placed::Coop;
+        st->world.markDirty(x, y);
+        for (int i = 0; i < 2; i++) {
+            core::TamedAnimal a;
+            a.homeX = x;
+            a.homeY = y;
+            st->animals.push_back(a); // tamedAt/lastCollectedAt 0: grown, due
+        }
+        st->world.tileAt(x, y + 3).placed = core::Placed::Beehive;
+        st->world.markDirty(x, y + 3);
+        core::HiveData h;
+        h.x = x;
+        h.y = y + 3;
+        st->hives.push_back(h);
+        std::snprintf(buf, sizeof(buf), "coop at %d,%d, hive at %d,%d", x, y, x, y + 3);
+    } else if (std::strncmp(cmd, "piles", 5) == 0) {
+        // Ground piles within 12 tiles of you: "item x count @dx,dy".
+        std::string out;
+        for (const core::GroundItem& g : st->groundItems) {
+            float dx = static_cast<float>(g.x) + 0.5f - st->playerPos.x;
+            float dy = static_cast<float>(g.y) + 0.5f - st->playerPos.y;
+            if (std::fabs(dx) > 12.0f || std::fabs(dy) > 12.0f) continue;
+            char one[96];
+            std::snprintf(one, sizeof(one), "%s x%d @%d,%d; ", core::kItemTable[g.item].name,
+                          g.count, g.x, g.y);
+            out += one;
+        }
+        std::snprintf(buf, sizeof(buf), "%s", out.empty() ? "no piles nearby" : out.c_str());
+    } else if (std::sscanf(cmd, "clones %d %d", &n, &v) == 2) {
+        // A crew of N clones on task V, spread over a grid around you
+        // (every G tiles, default 6), each with its own work spot - for
+        // benchmarking towns.
+        int gap = 6;
+        std::sscanf(cmd, "clones %*d %*d %d", &gap);
+        if (gap < 1) gap = 1;
+        int side = 1;
+        while (side * side < n) side++;
+        int made = 0;
+        for (int i = 0; i < n && static_cast<int>(st->clones.size()) < core::kMaxClones; i++) {
+            core::CloneData c;
+            c.pos = {st->playerPos.x + static_cast<float>((i % side) * gap - side * gap / 2),
+                     st->playerPos.y + static_cast<float>((i / side) * gap - side * gap / 2)};
+            c.home = c.pos;
+            c.task = static_cast<uint8_t>(v < 0 || v > 7 ? 0 : v);
+            c.lastTick = core::nowSeconds();
+            st->clones.push_back(c);
+            made++;
+        }
+        std::snprintf(buf, sizeof(buf), "+%d clones on task %d (%d total)", made, v,
+                      static_cast<int>(st->clones.size()));
+    } else if (std::sscanf(cmd, "clone %d", &n) == 1) {
+        // A clone right beside you, on task N, working around here.
+        core::CloneData c;
+        c.pos = {st->playerPos.x + 1.0f, st->playerPos.y};
+        c.home = c.pos;
+        c.task = static_cast<uint8_t>(n < 0 || n > 7 ? 0 : n);
+        c.lastTick = core::nowSeconds();
+        st->clones.push_back(c);
+        std::snprintf(buf, sizeof(buf), "clone #%d on task %d", static_cast<int>(st->clones.size()), c.task);
+    } else if (std::strncmp(cmd, "perf", 4) == 0 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene* ws = scenes::WorldScene::devInstance();
+        std::snprintf(buf, sizeof(buf),
+                      "%d clones: %.3f ms/frame avg, %.3f ms peak; last catch-up %d jobs in %.1f ms",
+                      static_cast<int>(st->clones.size()), ws->clonePerfMs_, ws->clonePerfPeakMs_,
+                      ws->cloneLastCatchUp_, ws->cloneLastCatchUpMs_);
+        ws->clonePerfPeakMs_ = 0.0;
+    } else if (std::strncmp(cmd, "lake", 4) == 0) {
+        // Stand on the nearest dry tile beside open water.
+        int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
+        int32_t py = static_cast<int32_t>(std::floor(st->playerPos.y));
+        std::snprintf(buf, sizeof(buf), "no water within 200 tiles");
+        bool done = false;
+        for (int r = 1; r <= 200 && !done; r++) {
+            for (int32_t ty = py - r; ty <= py + r && !done; ty++) {
+                for (int32_t tx = px - r; tx <= px + r && !done; tx++) {
+                    if (std::abs(tx - px) != r && std::abs(ty - py) != r) continue;
+                    if (st->world.tileAt(tx, ty).terrain != core::Terrain::Water) continue;
+                    const core::Tile& land = st->world.tileAt(tx, ty + 1);
+                    if (land.terrain == core::Terrain::Water || land.decoration != core::Decoration::None) continue;
+                    st->playerPos.x = static_cast<float>(tx) + 0.5f;
+                    st->playerPos.y = static_cast<float>(ty + 1) + 0.5f;
+                    std::snprintf(buf, sizeof(buf), "shore at %d,%d", tx, ty + 1);
+                    done = true;
+                }
+            }
+        }
     } else if (std::strncmp(cmd, "where", 5) == 0) {
         int32_t tx = static_cast<int32_t>(std::floor(st->playerPos.x));
         int32_t ty = static_cast<int32_t>(std::floor(st->playerPos.y));
@@ -144,7 +235,7 @@ extern "C" const char* myfarm_dev(const char* cmd) {
         int b = static_cast<int>(core::biomeAt(st->worldSeed, tx, ty));
         std::snprintf(buf, sizeof(buf), "tile %d,%d biome %d (%s)", tx, ty, b, kBiomeNames[b]);
     } else {
-        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B] | spawn K [V] | mine F");
+        std::snprintf(buf, sizeof(buf), "commands: tp X Y | give NAME [N] | skill NAME LVL | time SECS | where | yard | find D [T] [B] | spawn K [V] | mine F | clone T | clones N T [G] | perf | lake | piles | ranch");
     }
     gReply = buf;
     return gReply.c_str();
