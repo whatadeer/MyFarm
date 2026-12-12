@@ -1,8 +1,8 @@
 # MyFarm - raylib build (web via Emscripten, or native desktop).
 #
-# The 3DS build is the Makefile next to this file and is untouched by it:
-# both compile the SAME source/core and source/scenes, and differ only in
-# the platform backend (source/platform for 3DS, source/platform_raylib here).
+# Compiles source/core and source/scenes against the raylib backend in
+# source/platform_raylib (source/platform holds the interface headers).
+# The 3DS build was frozen at tag v1.6.0.
 #
 # Generated inputs come from the asset step (tools/web_assets.py, run by
 # build-web.ps1): MYFARM_GEN_DIR must hold atlas.h, atlas_rects.inc and an
@@ -56,7 +56,7 @@ if(EMSCRIPTEN)
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1048576
         -sFORCE_FILESYSTEM=1
-        -sEXPORTED_FUNCTIONS=_main,_myfarm_autosave,_myfarm_dev
+        -sEXPORTED_FUNCTIONS=_main,_myfarm_autosave,_myfarm_dev,_myfarm_import_check
         -sEXPORTED_RUNTIME_METHODS=ccall,HEAPF32
         -lidbfs.js
         "--preload-file=${MYFARM_GEN_DIR}/assets@/assets"

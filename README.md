@@ -1,6 +1,6 @@
 # MyFarm
 
-A homebrew 3DS survival/farming game. No NPCs, no shops - you spawn into an
+A survival/farming game for the browser (installable on iPhone as a web app) and desktop, originally a homebrew 3DS game. No NPCs, no shops - you spawn into an
 open, procedurally generated world with **just five tools**, and everything
 else is earned from the world itself: forage bushes for seeds and berries,
 chop trees for wood and saplings, hammer rocks for stone and ore, dig holes
@@ -23,8 +23,7 @@ cycle runs every 48 real minutes (lamps and campfires glow at night),
 fish bite faster, and you can build a house tile-by-tile from Walls,
 Floors, and Doors. Crops, tree regrowth,
 node respawns, eggs, and milk all run on **real wall-clock time** - close
-the app, come back later, the world moved on. The top screen renders in
-real stereoscopic 3D via the console's depth slider.
+the app, come back later, the world moved on.
 
 Milestones 1 (open world + farm loop), 2 (gathering, taming, terrain
 editing, building, skills), 3 (the multi-floor mine with combat), and the
@@ -33,68 +32,26 @@ life + sunken treasure, village homes, emotes, hatching eggs, gates and
 doors that swing open) are all complete; see [`CREDITS.md`](CREDITS.md)
 for art attribution.
 
-## 1. Get a toolchain
+## 1. Platforms
 
-### Option A: container (recommended, nothing installed locally)
+MyFarm runs in the browser (WebAssembly, installable on iPhone as a web
+app) and as a native desktop app, both built from `CMakeLists.txt` with
+[raylib](https://www.raylib.com/). Every push to `main` builds both in CI
+(`.github/workflows/web.yml`).
 
-[Containerfile](Containerfile) builds on the official `devkitpro/devkitarm`
-image (which already ships devkitARM, libctru, and citro2d/citro3d), adding
-`makerom`/`bannertool` (built from source - devkitPro doesn't package
-prebuilt ones compatible with this image). All you need on the host is
-Podman.
+**The 3DS version is frozen at [v1.6.0](https://github.com/whatadeer/MyFarm/releases/tag/v1.6.0).**
+That release's `.cia`/`.3dsx` still install and play, but the 3DS build
+(devkitARM Makefile, Containerfile, citro2d backend) was removed from
+`main` so the game can use the whole window instead of two fixed 3DS
+screens. To build the 3DS version, check out the `v1.6.0` tag.
 
-```powershell
-.\build.ps1          # make cia   -> myfarm.cia
-.\build.ps1 3dsx     # make       -> myfarm.3dsx
-.\build.ps1 clean
-```
+## 2. Build and run (web, iPhone, desktop)
 
-The first run builds the image (a few minutes); later runs reuse it.
-
-Equivalent raw commands, if you'd rather not use the script:
-
-```
-podman build -t myfarm-builder -f Containerfile .
-podman run --rm -v ${PWD}:/project myfarm-builder make cia
-```
-
-### Option B: native devkitPro install
-
-Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) (its
-installer sets `DEVKITPRO`/`DEVKITARM` for you), then:
-
-```
-(dkp-)pacman -S 3ds-dev general-tools 3ds-citro2d 3ds-citro3d
-```
-
-- `3ds-dev` - devkitARM + libctru
-- `general-tools` - `makerom` + `bannertool`, needed to produce the `.cia`
-- `3ds-citro2d` / `3ds-citro3d` - the 2D rendering this game uses
-
-Then `make` (→ `myfarm.3dsx`) or `make cia` (→ `myfarm.cia`).
-
-## 2. Install and run
-
-Prebuilt binaries live on the
-[Releases page](https://github.com/whatadeer/MyFarm/releases) - every
-release includes a QR code: scan it with FBI (Remote Install → Scan QR
-Code) and the console downloads and installs `myfarm.cia` straight from
-GitHub, no SD card shuffling. Pushes to `main` also upload fresh builds
-as Actions artifacts.
-
-- **Sideload on real hardware (CFW/Luma3DS)**: copy `myfarm.cia` to your SD
-  card and install it with [FBI](https://github.com/Steveice10/FBI).
-- **Homebrew Launcher / Citra**: copy `myfarm.3dsx` to `/3ds/` on your SD
-  card, or open it directly in [Citra](https://citra-emu.org/).
-
-## 2b. Web, iPhone, and desktop (raylib build)
-
-The same game also builds for the browser as WebAssembly, so it plays on an
-iPhone in Safari and can be added to the home screen as an app. It's the same
-code: `source/core` and `source/scenes` are shared, and only the platform
-layer differs (`source/platform` = 3DS/citro2d, `source/platform_raylib` =
-[raylib](https://www.raylib.com/)). The 3DS `Makefile` never sees the raylib
-code; the raylib build is `CMakeLists.txt`.
+The game builds for the browser as WebAssembly, so it plays on an iPhone in
+Safari and can be added to the home screen as an app. Game logic lives in
+`source/core` and `source/scenes`; `source/platform` holds the platform
+interface headers and `source/platform_raylib` implements them with
+[raylib](https://www.raylib.com/).
 
 **Build and run (web)**. Needs Python + Pillow and Podman. Emscripten runs
 in the official `emscripten/emsdk` image:
@@ -105,28 +62,54 @@ python tools/prep_assets.py   # once, if romfs/sfx doesn't exist yet (needs itch
 ```
 
 `build-web.ps1` runs `tools/web_assets.py` (it packs `gfx/` into a PNG atlas
-with the same sprite indices as tex3ds, and copies the sfx, the Sprout Lands
+with the same sprite indices as tex3ds, and copies the sfx, the Jersey 10
 pixel font and the home-screen icons), then builds with CMake. Any static
 web host works for `build-web/out/`: an iPhone needs HTTPS (GitHub Pages,
 Netlify, ...) to install it. Open the page in Safari, tap Share, then
 **Add to Home Screen**, and it launches full-screen like an app and works
 offline.
 
-**One screen instead of two**: the 3DS bottom screen (inventory, skills,
-chests, crafting) becomes a panel. On a phone held upright it sits under the
-world view, like a DS, with the touch controls below it. In landscape it docks
-to the right of the world, and **Tab** (or the BAG button) hides it. There's
-no stereoscopic 3D. Saves go to the browser's IndexedDB and autosave whenever
-you leave the page.
+**Layout**: the world view follows the window, so a bigger or wider window
+shows more of the world (between 400x240 and 640x480 logical pixels) rather
+than just scaling one picture up. The inventory/skills/chest/crafting panel
+(the 3DS's old bottom screen) sits under the world view on a phone held
+upright, with the touch controls below it. In landscape it docks to the
+right of the world, and **Tab** (or the BAG button) hides it. On a phone
+held sideways the right-hand column holds SELECT/START/BAG, the panel and
+the A/B/X/Y buttons, so no button covers the panel or the middle of the
+world.
 
-| Input | Keyboard | Gamepad | Touch |
+**Saves** go to the browser's IndexedDB (desktop: `saves/` next to the
+game). The game autosaves every minute, after sleeping, on Save & Quit to
+Title, and whenever you leave the page. The first save of each session
+(and the first one after starting a New Game) keeps the previous file as
+`save.bak`, and a damaged `save.dat` falls back to it. New Game asks
+before replacing an existing farm. **Settings** in the pause menu has
+music and sound volume, fullscreen, and on the web **Download save file**
+/ **Load save file...** to back a farm up or move it between devices (a
+loaded file is only used if it is a valid MyFarm save).
+
+| Input | Keyboard + mouse (defaults) | Gamepad | Touch |
 |---|---|---|---|
 | Move | WASD / arrows (hold Shift to sprint) | left stick (rim sprints) / d-pad | virtual stick (rim sprints) |
-| A / B | Z, J, Space / X, K | south / east | A / B buttons |
-| X / Y | C, U / V, I | north / west | X / Y buttons |
-| L / R | Q / E | bumpers | L / R |
+| A (use, interact) | Space, or left-click toward a tile | south | A button |
+| B (dig, demolish, back) | F, or right-click toward a tile | east | B button |
+| X / Y (Hammer: build previous/next) | C / V | north / west | X / Y buttons |
+| Panel tabs (L / R) | Tab / Shift+Tab | bumpers | L / R |
+| Show/hide the panel | E | - | BAG |
+| What you're holding | 1-6 tool bar, 7/8/9/0 first four bag slots, mouse wheel steps through everything | triggers step through everything | tap a slot |
+| Drop one of the held item | Q | - | DROP on the panel |
 | START / SELECT | Enter, Esc / F2 | start / back | START / SELECT |
-| Bottom-screen taps | click the panel | - | tap the panel |
+| Fullscreen | F11 | - | - |
+| Panel and menus | click | - | tap |
+
+Every keyboard action except the arrows, Enter/Esc, the number keys and
+F11 can be rebound in **Settings > Controls** (picking a key another
+action uses swaps the two; Reset to defaults puts them back). Bindings
+live in `settings.txt` beside the save.
+
+Button prompts follow whatever you last used: key caps (E, F, ...) on a
+keyboard, A/B/X/Y on a gamepad or touch screen.
 
 **Desktop (Windows/macOS/Linux)**: the same CMake project builds a native
 window for fast iteration, given a C++ compiler and CMake:
@@ -153,6 +136,9 @@ never reachable from the game UI.
 
 ## 3. Controls
 
+Buttons below use the original 3DS names; the table in section 2 maps each
+one to keyboard, gamepad and touch. "Bottom screen" means the side panel.
+
 | Input | Action |
 |---|---|
 | Circle Pad / D-Pad | Move (paths and rails are faster). Push the Circle Pad all the way to its rim to **sprint** - or swim hard in open water - burning stamina (the D-Pad always walks) |
@@ -162,8 +148,8 @@ mirrors its contents on the top screen). With a tool selected: Axe chops trees, 
 | L / R | Cycle the bottom-screen tab (Inventory / Skills) |
 | X / Y | With the Hammer equipped: cycle which building the ghost preview is loaded with |
 | Touch: Inventory tab | Tap a slot to select it; tap the selected slot again (or any empty slot) to unequip to empty hands. DROP/TRASH buttons act on whatever's equipped - Drop places it on the ground in front of you (pick it back up later), Trash destroys it |
-| SELECT | Screenshot to `sdmc:/3ds/myfarm/screenshots/` (BMP). With the 3D slider up it saves a side-by-side **stereoscopic pair** |
-| START | Pause menu: Save, Teleport Home, Resume |
+| SELECT | Screenshot (desktop: saved next to the save file) |
+| START | Pause menu: Resume, Save, Teleport Home, Settings (volume, fullscreen, save files), Save & Quit to Title |
 
 The top screen shows **contextual button prompts** (bottom-left): what A
 and B would do right now - Harvest, Chop, Open, Sleep, Ride, Dig, and so
@@ -201,10 +187,7 @@ Fishing Rod and a Beehive → level up → unlock the boulders, fruit trees,
 and skull mushrooms you've spotted out past the 50-tile mark, and wander
 into birch, cherry-blossom, and pine country beyond that.
 
-**Sound**: every action has a Sprout Lands sound effect. On real hardware
-this needs the DSP firmware dump most CFW setups already have
-(`sdmc:/3ds/dspfirm.cdc`, created by running the DSP1 homebrew once) - if
-it's missing the game simply plays silently.
+**Sound**: every action has a Sprout Lands sound effect.
 
 **Running & stamina**: push the Circle Pad to its rim and you sprint
 (1.55x on land; in open water it's a hard swim). Sprinting burns the
@@ -351,18 +334,14 @@ back up one floor at a time.
 
 ## 4. Tests
 
-`tests/` has host-native unit tests (plain g++, no devkitARM/Podman needed)
-for every module with logic worth checking without a real 3DS: crop
+`tests/` has host-native unit tests (plain g++) for every module with
+logic worth checking on its own: crop
 growth timing, tile legality, deterministic world generation, the chunk
 cache, inventory stacking, and save/load round-tripping. Rendering, input
-polling, and the scene wiring are thin wrappers around citro2d/libctru or
-so entangled with 3DS hardware that a test would mostly exercise a mock,
-so those are left to manual testing on real hardware/Citra.
+polling, and the scene wiring are left to playtesting the web or desktop
+build.
 
-Requires a host g++ (if you don't have one, `devkitpro/devkitarm`'s image
-happens to ship a native Debian g++ alongside its ARM cross-compiler, so
-`podman run --rm -v ${PWD}:/project -w /project/tests devkitpro/devkitarm make`
-works too, no separate install needed):
+Requires a host g++:
 
 ```
 make -C tests            # build + run all tests
@@ -375,8 +354,7 @@ make -C tests clean
 The actual sprite pixels aren't hand-drawn by this repo - `tools/prep_assets.py`
 slices specific tiles out of the Sprout Lands zip (path hardcoded to
 `~/Downloads/Sprout Lands - Sprites - Basic pack.zip`) into `gfx/`, which
-the Makefile's romfs/tex3ds pipeline then bin-packs into
-`romfs:/gfx/atlas.t3x` at build time. Re-run it if you add/change which
+`tools/web_assets.py` then packs into the sprite atlas at build time. Re-run it if you add/change which
 tiles are used:
 
 ```
@@ -419,13 +397,10 @@ Both scripts need Pillow (`pip install -r tools/requirements.txt`).
   hole tile are all hue-shifted/tinted variants generated by
   `tools/prep_assets.py` from base Sprout Lands sprites (the pack's
   license allows modification).
-- **Save file**: `sdmc:/3ds/myfarm/save.dat`, a small versioned binary
-  format (`source/core/save.cpp`). Autosaves on quit (HOME menu) in
-  addition to the pause menu's explicit Save.
-- `resources/app.rsf` is the makerom packaging spec (title/permissions),
-  pared down from the sibling `homeassist-ds` project's - no networking,
-  camera, IR, or mic access, just graphics/input/filesystem. If `makerom`
-  ever complains about a field, check here first.
+- **Save file**: `save.dat`, a small versioned binary format
+  (`source/core/save.cpp`), in the browser's IndexedDB on the web and in
+  `saves/` next to the executable on desktop. Autosaves when you leave the
+  page or quit, in addition to the pause menu's explicit Save.
 - The "farmer" is Sprout Lands' chibi cat-eared critter, not a human - see
   `tools/prep_assets.py`'s comment on `player_down/up/left/right` for a
   caveat about the exact walk-direction mapping (best guess from the sheet

@@ -11,14 +11,23 @@
 #include "core/balance.h"
 #include "core/item_db.h"
 #include "core/tile.h"
+#include "platform/render.h"
 
 namespace scenes {
 
 
 constexpr float kScreenTilePx = 32.0f; // 16px source sprite * 2x on-screen scale
 constexpr float kSpriteScale = 2.0f;
-constexpr float kTopScreenW = 400.0f;
-constexpr float kTopScreenH = 240.0f;
+// The world view's size follows the window - use platform::topW()/topH().
+
+// How many tiles either side of the camera can show this frame (one spare
+// so sprites slide in rather than pop).
+inline int32_t visibleTileRadiusX() {
+    return static_cast<int32_t>(platform::topW() / 2.0f / kScreenTilePx) + 2;
+}
+inline int32_t visibleTileRadiusY() {
+    return static_cast<int32_t>(platform::topH() / 2.0f / kScreenTilePx) + 2;
+}
 constexpr float kMoveTilesPerSecond = 4.0f;
 constexpr float kPathSpeedMul = 1.4f; // stone paths are worth building
 
@@ -28,7 +37,7 @@ constexpr float kPathSpeedMul = 1.4f; // stone paths are worth building
 constexpr int kReqBubbleFrames = 140;
 constexpr int kReqBubblePopFrames = 8;
 
-// Bottom screen (320x240) is two full-screen tabs (Inventory/Skills)
+// The panel (320x240, the 3DS's old bottom screen) is two full-screen tabs (Inventory/Skills)
 // cycled with L/R, plus a small header row naming the current one.
 constexpr float kBottomW = 320.0f;
 constexpr float kBottomH = 240.0f;
@@ -95,8 +104,11 @@ constexpr float kChestGridX = 16.0f;
 constexpr float kChestTopY = 16.0f;
 constexpr float kChestBotY = 128.0f;
 
-constexpr int kPauseOptionCount = 3;
-constexpr const char* kPauseOptions[kPauseOptionCount] = {"Save", "Teleport Home", "Resume"};
+// Pause menu rows, in world-view pixels.
+constexpr float kPauseRowH = 26.0f;
+constexpr float kPauseTextScale = 0.62f;
+// Autosave cadence while playing (plus on sleep, quit and leaving the page).
+constexpr float kAutosaveSec = 60.0f;
 
 // Buildables, ordered by the Building level that unlocks them (the X/Y
 // cycle only shows what your level can build, so early on the list is
