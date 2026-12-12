@@ -374,12 +374,25 @@ static void test_halloween_pieces() {
     CHECK(core::kCostLamp.extraCount == 0 && core::kCostLamp.extra == core::kItemNone);
 }
 
+static void test_eat_is_the_last_resort() {
+    ActionCtxA c;
+    c.canEat = true;
+    CHECK(core::resolveActionA(c) == ActionA::Eat);
+    CHECK_STREQ(labelA(c), "Eat");
+    // Anything the faced tile wants comes first, a rail underfoot too.
+    c.standingOnRail = true;
+    CHECK(core::resolveActionA(c) == ActionA::RideRail);
+    c.standingOnRail = false;
+    c.groundItem = true;
+    CHECK(core::resolveActionA(c) == ActionA::PickUpGround);
+}
+
 static void test_every_action_has_a_label_path() {
     // Sweep the whole enum with a benign ctx: no label call may read out
     // of bounds or leave the buffer unterminated (it may legitimately be
     // empty).
     ActionCtxA c;
-    for (int a = 0; a <= static_cast<int>(ActionA::RideRail); a++) {
+    for (int a = 0; a <= static_cast<int>(ActionA::Eat); a++) {
         char buf[24];
         memset(buf, 0x7f, sizeof(buf));
         core::actionLabelA(static_cast<ActionA>(a), c, buf, sizeof(buf));
@@ -396,6 +409,7 @@ static void test_every_action_has_a_label_path() {
 int main() {
     printf("test_actions:\n");
     RUN(test_ground_item_trumps_everything);
+    RUN(test_eat_is_the_last_resort);
     RUN(test_harvest_outranks_hammer);
     RUN(test_tool_falls_through_to_rail);
     RUN(test_placed_interactions);

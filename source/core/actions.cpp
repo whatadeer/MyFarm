@@ -175,6 +175,9 @@ ActionA resolveActionA(const ActionCtxA& c) {
     // 10. Nothing else claimed it and standing on a rail: ride.
     if (c.standingOnRail) return ActionA::RideRail;
 
+    // 11. Food or drink in hand and nothing else wants A: eat it.
+    if (c.canEat) return ActionA::Eat;
+
     return ActionA::None;
 }
 
@@ -255,6 +258,7 @@ void actionLabelA(ActionA a, const ActionCtxA& c, char* out, size_t n) {
         case ActionA::PlantSeed: snprintf(out, n, "Plant"); break;
         case ActionA::PlaceItem: snprintf(out, n, "Place"); break;
         case ActionA::RideRail: snprintf(out, n, "Ride"); break;
+        case ActionA::Eat: snprintf(out, n, "Eat"); break;
     }
 }
 

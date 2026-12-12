@@ -46,6 +46,9 @@ enum class ActionA : uint8_t {
     BuildWorkbench, PlantSapling,
     // 8-10. Seeds, legacy placeables, minecarts.
     PlantSeed, PlaceItem, RideRail,
+    // 11. The survival RPG (appended): eat or drink what you're holding
+    // when nothing on the faced tile wants A.
+    Eat,
 };
 
 // Snapshot of everything the A-priority chain needs. Plain data only -
@@ -69,6 +72,7 @@ struct ActionCtxA {
     bool placeableCanPlace = false; // canPlaceGhost for a selected placeable
     int seedSpecies = -1;      // crop species index if selected is a seed
     bool standingOnRail = false; // player's own tile is Rail
+    bool canEat = false;       // selected is food/drink and it would do something
 };
 
 ActionA resolveActionA(const ActionCtxA& c);

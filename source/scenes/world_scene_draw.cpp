@@ -421,14 +421,14 @@ void WorldScene::draw(const platform::Renderer& renderer) const {
         if (mineFloor_ > 0) {
             renderer.beginTop(eye, platform::rgba(0x14, 0x0e, 0x0c, 0xFF));
             drawMine(renderer, eye);
-            drawStaminaBar(renderer, eye, 28.0f); // below the hearts
+            drawStaminaBar(renderer, eye, drawVitals(renderer, eye, true));
         } else {
             renderer.beginTop(eye, platform::rgba(0x30, 0x40, 0x20, 0xFF));
             drawWorld(renderer, eye);
             if (buildModeActive()) drawBuildGhost(renderer, eye);
             else drawSeedGhost(renderer, eye);
             drawPromptBar(renderer, eye, aLbl, bLbl);
-            drawStaminaBar(renderer, eye, 8.0f);
+            drawStaminaBar(renderer, eye, drawVitals(renderer, eye, false));
             if (chestOpen_) drawChestPeek(renderer, eye);
         }
     }
@@ -915,12 +915,7 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
         drawPromptBar(renderer, eye, aLbl, bLbl);
     }
 
-    // Hearts + floor depth, top-left.
-    for (int i = 0; i < 3; i++) {
-        int spr = hp_ >= (i + 1) * 2 ? atlas_heart_full_idx
-                                     : (hp_ == i * 2 + 1 ? atlas_heart_half_idx : atlas_heart_empty_idx);
-        renderer.drawSprite(spr, 8.0f + i * 34.0f, 8.0f, 0.95f, eye, kSpriteScale);
-    }
+    // Floor depth top-right (hearts and meters: drawVitals, after this).
     char depth[24];
     snprintf(depth, sizeof(depth), "Floor %d", mineFloor_);
     renderer.drawText(depth, platform::topW() - 70.0f, 8.0f, 0.95f, eye, 0.55f, platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));

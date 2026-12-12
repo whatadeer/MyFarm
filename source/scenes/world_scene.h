@@ -335,7 +335,6 @@ private:
     uint8_t mine_[kMineH][kMineW] = {};
     std::vector<MineEnemy> foes_;
     core::Vec2f minePos_;
-    int hp_ = core::kMaxHp;
     float invulnT_ = 0.0f;
     float atkT_ = 0.0f;
     float pKnockX_ = 0.0f, pKnockY_ = 0.0f;
@@ -347,9 +346,21 @@ private:
     void updateMine(float dt, const platform::InputState& input);
     void doMineAction();
     void attackSwing();
-    bool tryEat();
-    void hurtPlayer(float fromX, float fromY);
+    void hurtPlayer(float fromX, float fromY, int raw = 1);
     void drawMine(const platform::Renderer& renderer, int eye) const;
+
+    // --- The survival RPG (world_scene_rpg.cpp) -----------------------------
+    int maxHp() const;
+    void updateSurvival(float dt);       // Fullness, Warmth, buffs, Sap; every unpaused frame
+    void damagePlayer(int amount);       // HP loss from any source; knocks out at 0
+    void knockOutPlayer();               // the one knockout rule, mine and overworld
+    bool canEatSelected() const;         // food/drink in hand that would do something
+    bool tryEat();
+    void dropNear(int32_t x, int32_t y, core::ItemId item, int count); // spill onto free tiles
+    // Hearts and low meters, top-left; returns the y below them.
+    float drawVitals(const platform::Renderer& renderer, int eye, bool always) const;
+    core::rpg::SurvivalTick survivalTick_;
+    bool sprintingNow_ = false;
 };
 
 } // namespace scenes
