@@ -1,6 +1,7 @@
 // Host-native tests for core/clone_brain: which tiles each clone task
 // hunts for.
 #include "core/clone_brain.h"
+#include "core/job_board.h"
 
 #include "core/balance.h"
 #include "core/crop.h"
@@ -102,10 +103,108 @@ static void test_farmer() {
     core::plantCrop(wet, 0, 0);
     wet.watered = true;
     CHECK(!core::cloneWants(c, wet));
-    // Bare tilled soil: plant something.
+    // Bare tilled soil: plant something - but only with a seed to plant,
+    // or it would stand at the empty bed forever.
     Tile soil;
     soil.tilled = true;
+    CHECK(!core::cloneWants(c, soil));
+    c.hasSeed = true;
     CHECK(core::cloneWants(c, soil));
+}
+
+static void test_catch_up_budget() {
+    CHECK(core::cloneCatchUpActions(0) == 0);
+    CHECK(core::cloneCatchUpActions(5) == 0); // live updates covered it
+    CHECK(core::cloneCatchUpActions(50) == 10); // 5 s per action
+    // A long absence is capped, not unbounded work on load.
+    CHECK(core::cloneCatchUpActions(7 * 24 * 3600) == core::kCloneCatchUpMaxActions);
+    CHECK(core::cloneCatchUpActions(-100) == 0); // clock went backwards
+}
+
+static void test_rancher() {
+    core::CloneJobCtx c;
+    c.task = 5;
+    core::Tile coop;
+    coop.placed = core::Placed::Coop;
+    CHECK(!core::cloneWants(c, coop)); // nothing due yet
+    c.produceReady = true;
+    CHECK(core::cloneWants(c, coop));
+    core::Tile hive;
+    hive.placed = core::Placed::Beehive;
+    CHECK(core::cloneWants(c, hive));
+    core::Tile grass; // readiness alone isn't a job without a building
+    CHECK(!core::cloneWants(c, grass));
+}
+
+static void test_fisher() {
+    core::CloneJobCtx c;
+    c.task = 6;
+    core::Tile water;
+    water.terrain = core::Terrain::Water;
+    CHECK(!core::cloneWants(c, water)); // mid-lake: nowhere to stand
+    c.shore = true;
+    CHECK(core::cloneWants(c, water));
+    water.placed = core::Placed::Bridge;
+    CHECK(!core::cloneWants(c, water));
+    core::Tile grass;
+    CHECK(!core::cloneWants(c, grass));
+}
+
+static void test_hauler() {
+    core::CloneJobCtx c;
+    c.task = 7;
+    core::Tile grass;
+    CHECK(!core::cloneWants(c, grass)); // works piles, not tiles
+    const int R = core::kCloneWorkRadius;
+    CHECK(core::cloneWantsPile(6, -2, R, false, false));  // out in the field
+    CHECK(!core::cloneWantsPile(R + 1, 0, R, false, true)); // beyond its patch
+    // Its own drop pile: only worth moving into a chest with room.
+    CHECK(!core::cloneWantsPile(1, 2, R, true, false));
+    CHECK(core::cloneWantsPile(1, 2, R, true, true));
+    // Another clone's drop pile out in its patch: same rule, so two
+    // haulers never ferry each other's haul back and forth.
+    CHECK(!core::cloneWantsPile(7, 7, R, true, false));
+    CHECK(core::cloneWantsPile(7, 7, R, true, true));
+}
+
+static void test_job_board_claims() {
+    core::JobBoard b;
+    CHECK(b.claim(5, -3, 0));
+    CHECK(b.claim(5, -3, 0));       // re-claiming your own is fine
+    CHECK(!b.claim(5, -3, 1));      // someone else's
+    CHECK(b.takenByOther(5, -3, 1));
+    CHECK(!b.takenByOther(5, -3, 0));
+    CHECK(!b.takenByOther(-3, 5, 1)); // keys don't mix up x and y
+    b.release(5, -3, 1);             // not yours: no effect
+    CHECK(b.takenByOther(5, -3, 1));
+    b.release(5, -3, 0);
+    CHECK(!b.takenByOther(5, -3, 1));
+    CHECK(b.claim(5, -3, 1));
+    CHECK(b.claimCount() == 1);
+}
+
+static void test_job_board_shared_scans() {
+    core::JobBoard b;
+    CHECK(b.cached(0, 0, 1, 10.0) == nullptr);
+    b.store(0, 0, 1, 10.0, {{3, 4, 2}, {5, 6, 0}});
+    const auto* hit = b.cached(0, 0, 1, 10.5);
+    CHECK(hit && hit->size() == 2 && (*hit)[0].biome == 2);
+    CHECK(b.cached(0, 0, 2, 10.5) == nullptr);  // per trade
+    CHECK(b.cached(-1, 0, 1, 10.5) == nullptr); // per chunk
+    CHECK(b.cached(0, 0, 1, 10.0 + core::kJobBoardTtl) == nullptr); // stale
+    CHECK(b.cached(0, 0, 1, 9.0) == nullptr); // clock went backwards
+    b.invalidate();
+    CHECK(b.cached(0, 0, 1, 10.5) == nullptr);
+}
+
+static void test_job_board_budget() {
+    core::JobBoard b;
+    b.beginFrame(2);
+    CHECK(b.takeScan());
+    CHECK(b.takeScan());
+    CHECK(!b.takeScan()); // spent until the next frame
+    b.beginFrame(1);
+    CHECK(b.takeScan());
 }
 
 int main() {
@@ -115,6 +214,13 @@ int main() {
     RUN(test_miner);
     RUN(test_forager);
     RUN(test_farmer);
+    RUN(test_rancher);
+    RUN(test_fisher);
+    RUN(test_hauler);
+    RUN(test_catch_up_budget);
+    RUN(test_job_board_claims);
+    RUN(test_job_board_shared_scans);
+    RUN(test_job_board_budget);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

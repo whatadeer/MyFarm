@@ -166,17 +166,18 @@ constexpr Buildable kBuildables[] = {
     // 40-60: infrastructure and finery.
     {core::kItemWell, core::kCostWell, 40},
     {core::kItemChestSilver, core::kCostChestSilver, 40},
+    // The Clone Mirror's helper is mid-game (it also takes 2 of each
+    // deep-mine gem - see buildFromMaterials).
+    {core::kItemClone, core::kCostClone, 45},
     {core::kItemRail, core::kCostRail, 46},
     {core::kItemSnowman, core::kCostSnowman, 46},
     {core::kItemXmasTree, core::kCostXmasTree, 52},
     {core::kItemPresent, core::kCostPresent, 52},
     {core::kItemChestGold, core::kCostChestGold, 60},
-    // 70-100: the village homes and the endgame automaton (the Clone
-    // Mirror also takes 5 of each deep-mine gem - see buildFromMaterials).
+    // 70-90: the village homes.
     {core::kItemHut, core::kCostHut, 70},
     {core::kItemCottage, core::kCostCottage, 80},
     {core::kItemManor, core::kCostManor, 90},
-    {core::kItemClone, core::kCostClone, 100},
 };
 constexpr int kBuildableCount = static_cast<int>(sizeof(kBuildables) / sizeof(kBuildables[0]));
 
