@@ -1,9 +1,10 @@
 // Offline support for the installed (home-screen) app: network first so a
 // new build is picked up right away, falling back to the cached copy when
 // there's no connection.
-const CACHE = 'myfarm-v1';
+const CACHE = 'myfarm-v2';
 const FILES = ['./', 'index.html', 'index.js', 'index.wasm', 'index.data', 'manifest.webmanifest',
-               'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+               'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+               'icons/icon-512-maskable.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -22,6 +22,7 @@
 #include "platform/log.h"
 #include "platform/save_io.h"
 #include "platform/screenshot.h"
+#include "platform/system.h"
 #include "scenes/world_scene_internal.h"
 
 namespace scenes {
@@ -32,6 +33,15 @@ void WorldScene::onEnter() {
     selectedTool_ = 0; // defaults to the tool bar's first slot (the Axe)
     paused_ = false;
     pauseSelection_ = 0;
+    settingsOpen_ = false;
+    quitRequested_ = false;
+    autosaveTimer_ = 0.0f;
+    // A Quit to Title from the mine or mid-cast must not carry over.
+    mineFloor_ = 0;
+    riding_ = false;
+    foes_.clear();
+    craftOpen_ = false;
+    fishing_.state = 0;
     chestOpen_ = false;
     hudTab_ = HudTab::Inventory;
     buildGhostIdx_ = 0;
@@ -326,6 +336,21 @@ void WorldScene::update(float dt, const platform::InputState& input) {
         }
     }
 
+    // A save picked in Settings > Import save has replaced save.dat: back
+    // to the title (without saving over it) so Continue loads it.
+    if (platform::importedSaveReady()) {
+        quitRequested_ = true;
+        quitSaves_ = false;
+        return;
+    }
+    if (platform::importedSaveRejected()) setStatus("That file isn't a MyFarm save.");
+
+    autosaveTimer_ += dt;
+    if (autosaveTimer_ >= kAutosaveSec) {
+        autosaveTimer_ = 0.0f;
+        platform::saveToDisk(*state_);
+    }
+
     // SELECT: screenshot, anywhere - overworld, mine, even paused. The
     // framebuffer still holds the last presented frame at this point.
     if (input.selectPressed) {
@@ -467,6 +492,7 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
         // Tab/build controls still work from the cart seat.
         if (input.lPressed) cycleHudTab(-1);
         if (input.rPressed) cycleHudTab(1);
+        applyHotbarInput(input);
         return;
     }
 
@@ -597,6 +623,7 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
     // on the tile you're facing IS the build UI).
     if (input.lPressed) cycleHudTab(-1);
     if (input.rPressed) cycleHudTab(1);
+    applyHotbarInput(input);
     if (buildModeActive()) {
         if (input.xPressed) cycleBuildGhost(-1);
         if (input.yPressed) cycleBuildGhost(1);
@@ -709,31 +736,182 @@ void WorldScene::handleCraftInput(const platform::InputState& input) {
     platform::playSfx(platform::Sfx::Harvest);
 }
 
+int WorldScene::pauseRows(PauseRow* out) const {
+    int n = 0;
+    if (!settingsOpen_) {
+        out[n++] = PauseRow::Resume;
+        out[n++] = PauseRow::Save;
+        out[n++] = PauseRow::TeleportHome;
+        out[n++] = PauseRow::Settings;
+        out[n++] = PauseRow::QuitToTitle;
+        return n;
+    }
+    out[n++] = PauseRow::Music;
+    out[n++] = PauseRow::Sound;
+    if (platform::fullscreenSupported()) out[n++] = PauseRow::Fullscreen;
+    if (platform::saveTransferSupported()) {
+        out[n++] = PauseRow::ExportSave;
+        out[n++] = PauseRow::ImportSave;
+    }
+    out[n++] = PauseRow::Back;
+    return n;
+}
+
+void WorldScene::pauseRowLabel(PauseRow row, char* buf, size_t len) const {
+    switch (row) {
+        case PauseRow::Resume: snprintf(buf, len, "Resume"); break;
+        case PauseRow::Save: snprintf(buf, len, "Save"); break;
+        case PauseRow::TeleportHome: snprintf(buf, len, "Teleport Home"); break;
+        case PauseRow::Settings: snprintf(buf, len, "Settings"); break;
+        case PauseRow::QuitToTitle: snprintf(buf, len, "Save & Quit to Title"); break;
+        case PauseRow::Music:
+            snprintf(buf, len, "Music  < %d%% >", static_cast<int>(platform::musicVolume() * 100.0f + 0.5f));
+            break;
+        case PauseRow::Sound:
+            snprintf(buf, len, "Sound  < %d%% >", static_cast<int>(platform::sfxVolume() * 100.0f + 0.5f));
+            break;
+        case PauseRow::Fullscreen:
+            snprintf(buf, len, "Fullscreen: %s", platform::isFullscreen() ? "On" : "Off");
+            break;
+        case PauseRow::ExportSave: snprintf(buf, len, "Download save file"); break;
+        case PauseRow::ImportSave: snprintf(buf, len, "Load save file..."); break;
+        case PauseRow::Back: snprintf(buf, len, "Back"); break;
+    }
+}
+
+float WorldScene::pauseRowsTop(int count) const {
+    return std::floor((platform::topH() - count * kPauseRowH) * 0.5f + 12.0f);
+}
+
 void WorldScene::handlePauseInput(const platform::InputState& input) {
+    PauseRow rows[kMaxPauseRows];
+    int n = pauseRows(rows);
+    if (pauseSelection_ >= n) pauseSelection_ = 0;
+
     if (input.upPressed) {
-        pauseSelection_ = (pauseSelection_ + kPauseOptionCount - 1) % kPauseOptionCount;
+        pauseSelection_ = (pauseSelection_ + n - 1) % n;
     } else if (input.downPressed) {
-        pauseSelection_ = (pauseSelection_ + 1) % kPauseOptionCount;
+        pauseSelection_ = (pauseSelection_ + 1) % n;
     }
 
     if (input.cancelPressed || input.menuPressed) {
-        paused_ = false;
+        if (settingsOpen_) {
+            settingsOpen_ = false;
+            pauseSelection_ = 3; // back on "Settings"
+        } else {
+            paused_ = false;
+        }
         return;
     }
 
-    if (input.confirmPressed) {
-        switch (pauseSelection_) {
-            case 0:
-                platform::saveToDisk(*state_);
-                setStatus("Saved");
-                break;
-            case 1:
-                teleportHome();
-                break;
-            default:
-                break; // Resume - just closes the menu
+    bool activate = input.confirmPressed;
+    int adjust = input.leftPressed ? -1 : (input.rightPressed ? 1 : 0);
+    if (input.viewTapped) {
+        float top = pauseRowsTop(n);
+        int row = static_cast<int>(std::floor((input.viewY - top) / kPauseRowH));
+        if (row >= 0 && row < n) {
+            pauseSelection_ = row;
+            activate = true;
         }
-        paused_ = false;
+    }
+    if (!activate && adjust == 0) return;
+
+    // Volume rows: left/right step by a quarter; A/tap steps down and
+    // wraps from off back to full.
+    auto stepVolume = [&](float v) {
+        float step = adjust != 0 ? 0.25f * static_cast<float>(adjust) : -0.25f;
+        float nv = v + step;
+        if (adjust == 0 && v <= 0.001f) nv = 1.0f;
+        return nv < 0.0f ? 0.0f : (nv > 1.0f ? 1.0f : nv);
+    };
+
+    PauseRow row = rows[pauseSelection_];
+    if (adjust != 0 && row != PauseRow::Music && row != PauseRow::Sound) return;
+    switch (row) {
+        case PauseRow::Resume:
+            paused_ = false;
+            break;
+        case PauseRow::Save:
+            platform::saveToDisk(*state_);
+            autosaveTimer_ = 0.0f;
+            setStatus("Saved");
+            paused_ = false;
+            break;
+        case PauseRow::TeleportHome:
+            teleportHome();
+            paused_ = false;
+            break;
+        case PauseRow::Settings:
+            settingsOpen_ = true;
+            pauseSelection_ = 0;
+            break;
+        case PauseRow::QuitToTitle:
+            paused_ = false;
+            quitRequested_ = true;
+            quitSaves_ = true;
+            break;
+        case PauseRow::Music:
+            platform::setMusicVolume(stepVolume(platform::musicVolume()));
+            platform::saveSettings();
+            break;
+        case PauseRow::Sound:
+            platform::setSfxVolume(stepVolume(platform::sfxVolume()));
+            platform::saveSettings();
+            platform::playSfx(platform::Sfx::Ui);
+            break;
+        case PauseRow::Fullscreen:
+            platform::toggleFullscreen();
+            break;
+        case PauseRow::ExportSave:
+            platform::saveToDisk(*state_);
+            autosaveTimer_ = 0.0f;
+            setStatus(platform::exportSave() ? "Save file downloaded" : "Couldn't download the save");
+            break;
+        case PauseRow::ImportSave:
+            // Replaces this farm (it's kept as the backup) once a valid
+            // file is picked - see update().
+            platform::beginImportSave();
+            break;
+        case PauseRow::Back:
+            settingsOpen_ = false;
+            pauseSelection_ = 3;
+            break;
+    }
+}
+
+void WorldScene::applyHotbarInput(const platform::InputState& input) {
+    if (input.hotbarSlot >= 0 && input.hotbarSlot < core::kToolSlots) {
+        int idx = input.hotbarSlot;
+        if (idx == selectedTool_ || state_->toolBelt.slot(idx).item == core::kItemNone) {
+            selectedTool_ = -1; // same convention as tapping the slot again
+            selectedSlot_ = -1;
+        } else {
+            selectedTool_ = idx;
+            selectedSlot_ = -1;
+        }
+        platform::playSfx(platform::Sfx::Ui);
+    }
+    if (input.hotbarStep != 0) {
+        // One ring over everything you could hold: tools, then the bag.
+        const int total = core::kToolSlots + core::Inventory::slotCount();
+        int cur = selectedTool_ >= 0 ? selectedTool_
+                  : selectedSlot_ >= 0 ? core::kToolSlots + selectedSlot_
+                                       : (input.hotbarStep > 0 ? total - 1 : 0);
+        for (int i = 1; i <= total; i++) {
+            int k = ((cur + input.hotbarStep * i) % total + total) % total;
+            bool filled = k < core::kToolSlots
+                              ? state_->toolBelt.slot(k).item != core::kItemNone
+                              : state_->inventory.slot(k - core::kToolSlots).item != core::kItemNone;
+            if (!filled) continue;
+            if (k < core::kToolSlots) {
+                selectedTool_ = k;
+                selectedSlot_ = -1;
+            } else {
+                selectedSlot_ = k - core::kToolSlots;
+                selectedTool_ = -1;
+            }
+            break;
+        }
     }
 }
 
@@ -1521,6 +1699,8 @@ void WorldScene::doContextualAction() {
                 static_cast<int64_t>(hoursLeft / 24.0f * static_cast<float>(core::kDayLengthSec)) + 1;
             core::setClockOffset(state_->clockOffset);
             hp_ = core::kMaxHp;
+            platform::saveToDisk(*state_);
+            autosaveTimer_ = 0.0f;
             setStatus("Good morning!");
             platform::playSfx(platform::Sfx::LevelUp);
             return;

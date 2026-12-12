@@ -56,7 +56,7 @@ if(EMSCRIPTEN)
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1048576
         -sFORCE_FILESYSTEM=1
-        -sEXPORTED_FUNCTIONS=_main,_myfarm_autosave,_myfarm_dev
+        -sEXPORTED_FUNCTIONS=_main,_myfarm_autosave,_myfarm_dev,_myfarm_import_check
         -sEXPORTED_RUNTIME_METHODS=ccall,HEAPF32
         -lidbfs.js
         "--preload-file=${MYFARM_GEN_DIR}/assets@/assets"

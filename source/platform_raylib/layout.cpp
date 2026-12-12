@@ -93,6 +93,52 @@ Layout computeLayout(int width, int height) {
     }
 
     l.showBottom = gPanelOpen;
+
+    if (l.touchUi) {
+        // Phone/tablet on its side. A column on the right holds, top to
+        // bottom: SELECT/START/BAG, the panel, then the ABXY diamond, so no
+        // button ever covers the panel. L and R sit in the world view's
+        // top corners, the stick in its bottom-left.
+        float strip = std::min(H * 0.11f, 40.0f);
+        float bh = 0.0f, bw = 0.0f;
+        if (l.showBottom) {
+            float ps = std::min((H - strip) * 0.5f / kBottomH, W * 0.36f / kBottomW);
+            bw = kBottomW * ps;
+            bh = kBottomH * ps;
+        }
+        float abxyH = H - strip - bh;
+        float br = std::min(abxyH * 0.16f, W * 0.045f);
+        float colW = std::max(bw, br * 7.0f);
+        float worldW = l.showBottom ? W - colW : W;
+        float colX = W - colW;
+        if (l.showBottom) l.bottom = {colX + (colW - bw) * 0.5f, strip, bw, bh};
+        fitView(l, {0, 0, worldW, H});
+
+        float sh = strip * 0.78f, sy = strip * 0.11f;
+        float mw = std::min(colW * 0.3f, 80.0f);
+        l.buttons[kVSelect] = {colX + 6.0f, sy, mw, sh};
+        l.buttons[kVStart] = {colX + 12.0f + mw, sy, mw, sh};
+        l.buttons[kVBag] = {W - mw - 6.0f, sy, mw, sh};
+
+        float sw = std::min(worldW * 0.16f, 96.0f);
+        l.buttons[kVL] = {8.0f, sy, sw, sh};
+        l.buttons[kVR] = {worldW - sw - 8.0f, sy, sw, sh};
+
+        float r = std::min(H * 0.22f, worldW * 0.16f);
+        l.stickRadius = r;
+        l.stickCenter = {r * 1.35f, H - r * 1.35f};
+
+        Vector2 c = {colX + colW * 0.5f, H - std::max(abxyH, br * 7.0f) * 0.5f};
+        if (c.y + br * 3.2f > H) c.y = H - br * 3.2f;
+        float d = br * 2.1f;
+        auto btn = [&](float cx, float cy) { return Rectangle{cx - br, cy - br, br * 2, br * 2}; };
+        l.buttons[kVA] = btn(c.x + d, c.y);
+        l.buttons[kVB] = btn(c.x, c.y + d);
+        l.buttons[kVX] = btn(c.x, c.y - d);
+        l.buttons[kVY] = btn(c.x - d, c.y);
+        return l;
+    }
+
     float worldW = W;
     if (l.showBottom) {
         // Panel docked on the right: at most a third of the width and 60%
@@ -103,12 +149,6 @@ Layout computeLayout(int width, int height) {
         l.bottom = {worldW, (H - bh) * 0.5f, bw, bh};
     }
     fitView(l, {0, 0, worldW, H});
-    if (l.touchUi) {
-        // Overlay the lower half of the window.
-        placeTouchControls(l, {0, H * 0.45f, W, H * 0.55f});
-        float bs = std::min(W, H) * 0.12f;
-        l.buttons[kVBag] = {W - bs - 8.0f, 8.0f, bs, bs * 0.7f};
-    }
     return l;
 }
 

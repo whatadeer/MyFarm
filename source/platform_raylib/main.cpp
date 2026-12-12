@@ -14,6 +14,7 @@
 #include "platform/log.h"
 #include "platform/render.h"
 #include "platform/save_io.h"
+#include "platform/system.h"
 #include "platform_raylib/layout.h"
 #include "scenes/scene_manager.h"
 #include "scenes/title_scene.h"
@@ -39,6 +40,15 @@ struct App {
 void mergePresses(platform::InputState* pending, const platform::InputState& in) {
     pending->upPressed |= in.upPressed;
     pending->downPressed |= in.downPressed;
+    pending->leftPressed |= in.leftPressed;
+    pending->rightPressed |= in.rightPressed;
+    if (in.hotbarSlot >= 0) pending->hotbarSlot = in.hotbarSlot;
+    if (in.hotbarStep != 0) pending->hotbarStep = in.hotbarStep;
+    if (in.viewTapped) {
+        pending->viewTapped = true;
+        pending->viewX = in.viewX;
+        pending->viewY = in.viewY;
+    }
     pending->actionPressed |= in.actionPressed;
     pending->confirmPressed |= in.confirmPressed;
     pending->cancelPressed |= in.cancelPressed;
@@ -95,6 +105,16 @@ void frame(void*) {
     }
     platform::updateMusic();
 
+    // Pause menu > Save & Quit to Title, or an imported save.
+    bool saveFirst = true;
+    if (app.worldScene.takeQuitRequest(&saveFirst)) {
+        if (saveFirst && app.gameState) platform::saveToDisk(*app.gameState);
+        app.worldScene.setState(nullptr);
+        delete app.gameState;
+        app.gameState = nullptr;
+        app.sceneManager.switchTo(&app.titleScene);
+    }
+
     app.renderer.beginFrame();
     app.sceneManager.draw(app.renderer);
     app.renderer.endFrame();
@@ -132,6 +152,7 @@ int main() {
         return 1;
     }
     platform::audioInit();
+    platform::loadSettings();
     app.sceneManager.switchTo(&app.titleScene);
 
 #if defined(__EMSCRIPTEN__)

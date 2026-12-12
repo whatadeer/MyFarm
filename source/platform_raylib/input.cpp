@@ -2,12 +2,16 @@
 // multi-touch folded into the same InputState the 3DS fills.
 //
 // Keyboard:  WASD / arrows move (walk), hold Shift to sprint
-//            Z / J / Space = A     X / K = B     C / U = X     V / I = Y
-//            Q = L   E = R   Enter / Esc = START   F2 = SELECT (screenshot)
+//            E / Space / Z / J = A (use)      F / X / K = B (dig, back)
+//            C / U = X     V / I = Y     Q = L     R = R
+//            1-6 = pick a tool-bar slot    Enter / Esc = START
+//            F2 = SELECT (screenshot)      F11 = fullscreen
 //            Tab = show/hide the side panel (landscape)
 // Gamepad:   left stick (rim = sprint) / d-pad, south = A, east = B,
 //            north = X, west = Y, bumpers = L/R, start/back = START/SELECT
-// Mouse:     clicks on the panel are touch taps (inventory, chests, crafting)
+// Mouse:     clicks on the panel are touch taps (inventory, chests,
+//            crafting); clicks on the world view pick menu entries; the
+//            wheel steps through what's equipped
 // Touch:     virtual stick + buttons (see layout.h); taps on the panel
 #include "platform/input.h"
 
@@ -32,6 +36,8 @@ bool gPrevHeld[rl::kVButtonCount] = {};
 constexpr int kNoPointer = -1000;
 int gStickTouchId = kNoPointer;
 bool gPrevTabKey = false;
+InputDevice gLastDevice = InputDevice::Keyboard;
+bool gDeviceSet = false;
 
 bool anyKeyDown(std::initializer_list<int> keys) {
     for (int k : keys)
@@ -86,7 +92,17 @@ InputState pollInput(bool* wasTouching) {
     rl::Layout layout = rl::computeLayout(GetScreenWidth(), GetScreenHeight());
 
     // --- Keyboard -------------------------------------------------------
+    if (!gDeviceSet) {
+        gLastDevice = rl::gTouchUi ? InputDevice::Touch : InputDevice::Keyboard;
+        gDeviceSet = true;
+    }
     drainKeyQueue();
+    bool anyKey = false;
+    for (bool k : gQueuedKey) anyKey |= k;
+    if (anyKey || GetMouseWheelMove() != 0.0f ||
+        (GetTouchPointCount() == 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+        gLastDevice = InputDevice::Keyboard;
+    if (GetTouchPointCount() > 0) gLastDevice = InputDevice::Touch;
     bool up = anyKeyDown({KEY_W, KEY_UP}), down = anyKeyDown({KEY_S, KEY_DOWN});
     bool left = anyKeyDown({KEY_A, KEY_LEFT}), right = anyKeyDown({KEY_D, KEY_RIGHT});
     if (up) s.move = MoveDir::Up;
@@ -97,14 +113,22 @@ InputState pollInput(bool* wasTouching) {
 
     s.upPressed = anyKeyPressed({KEY_W, KEY_UP});
     s.downPressed = anyKeyPressed({KEY_S, KEY_DOWN});
-    s.actionPressed = anyKeyPressed({KEY_Z, KEY_J, KEY_SPACE});
-    s.cancelPressed = anyKeyPressed({KEY_X, KEY_K});
+    s.leftPressed = anyKeyPressed({KEY_A, KEY_LEFT});
+    s.rightPressed = anyKeyPressed({KEY_D, KEY_RIGHT});
+    s.actionPressed = anyKeyPressed({KEY_E, KEY_SPACE, KEY_Z, KEY_J});
+    s.cancelPressed = anyKeyPressed({KEY_F, KEY_X, KEY_K});
     s.xPressed = anyKeyPressed({KEY_C, KEY_U});
     s.yPressed = anyKeyPressed({KEY_V, KEY_I});
     s.lPressed = keyPressed(KEY_Q);
-    s.rPressed = keyPressed(KEY_E);
-    s.menuPressed = anyKeyPressed({KEY_ENTER, KEY_ESCAPE});
+    s.rPressed = keyPressed(KEY_R);
+    s.menuPressed = anyKeyPressed({KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE});
     s.selectPressed = keyPressed(KEY_F2);
+    if (keyPressed(KEY_F11)) rl::toggleFullscreen();
+    for (int i = 0; i < 6; i++)
+        if (keyPressed(KEY_ONE + i)) s.hotbarSlot = i;
+    float wheel = GetMouseWheelMove();
+    if (wheel > 0.0f) s.hotbarStep = -1;
+    else if (wheel < 0.0f) s.hotbarStep = 1;
     bool tabKey = IsKeyDown(KEY_TAB);
     if (tabKey && !gPrevTabKey) rl::gPanelOpen = !rl::gPanelOpen;
     gPrevTabKey = tabKey;
@@ -125,6 +149,11 @@ InputState pollInput(bool* wasTouching) {
                 s.moveMag = mag > 1.0f ? 1.0f : mag;
             }
         }
+        for (int b = GAMEPAD_BUTTON_LEFT_FACE_UP; b <= GAMEPAD_BUTTON_RIGHT_THUMB; b++)
+            if (IsGamepadButtonPressed(0, b)) gLastDevice = InputDevice::Gamepad;
+        if (std::fabs(ax) > 0.5f || std::fabs(ay) > 0.5f) gLastDevice = InputDevice::Gamepad;
+        s.leftPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT);
+        s.rightPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT);
         s.upPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_UP);
         s.downPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN);
         s.actionPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
@@ -210,7 +239,14 @@ InputState pollInput(bool* wasTouching) {
                 }
             }
         }
-        if (!onButton && !panelTapped && rl::windowToBottom(layout, p, &tapX, &tapY)) panelTapped = true;
+        if (onButton) continue;
+        if (!panelTapped && rl::windowToBottom(layout, p, &tapX, &tapY)) {
+            panelTapped = true;
+        } else if (!s.viewTapped && CheckCollisionPointRec(p, layout.top)) {
+            s.viewTapped = true;
+            s.viewX = (p.x - layout.top.x) * layout.viewW / layout.top.width;
+            s.viewY = (p.y - layout.top.y) * layout.viewH / layout.top.height;
+        }
     }
 
     auto edge = [&](int b) { return tapped[b] || (held[b] && !gPrevHeld[b]); };
@@ -241,6 +277,20 @@ InputState pollInput(bool* wasTouching) {
     s.touchY = py;
     *wasTouching = panelTouch;
     return s;
+}
+
+InputDevice lastInputDevice() { return gLastDevice; }
+
+const char* keyName(Button b) {
+    switch (b) {
+        case Button::A: return "E";
+        case Button::B: return "F";
+        case Button::X: return "C";
+        case Button::Y: return "V";
+        case Button::L: return "Q";
+        case Button::R: return "R";
+    }
+    return "";
 }
 
 } // namespace platform

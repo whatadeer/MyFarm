@@ -20,6 +20,7 @@
 #include "core/mine_gen.h"
 #include "core/wall_autotile.h"
 #include "platform/audio.h"
+#include "platform/input.h"
 #include "scenes/world_scene_internal.h"
 
 namespace scenes {
@@ -2548,21 +2549,23 @@ void WorldScene::drawBuildGhost(const platform::Renderer& renderer, int eye) con
 
 void WorldScene::drawPromptBar(const platform::Renderer& renderer, int eye, const char* aLbl,
                                const char* bLbl) const {
-    // Bottom-left of the top screen: [A] label   [B] label. Drawn at the
-    // screen plane (zero stereo depth) - parallax made them hard to read.
-    // 16px source at 3x scale = 48px so the glyphs are actually legible.
+    // Bottom-left of the world view: [A] label   [B] label, each on a dark
+    // pill so it reads over bright grass and snow alike.
+    constexpr float kGlyph = 2.0f;        // 16px glyph art -> 32px
+    constexpr float kTextScale = 0.6f;
     float x = 6.0f;
-    const float y = platform::topH() - 52.0f;
-    uint32_t col = platform::rgba(0xFF, 0xFF, 0xEE, 0xFF);
-    if (aLbl[0]) {
-        renderer.drawSprite(atlas_ui_btn_a_idx, x, y, 0.0f, eye, 3.0f);
-        renderer.drawText(aLbl, x + 54.0f, y + 18.0f, 0.0f, eye, 0.45f, col);
-        x += 54.0f + static_cast<float>(std::strlen(aLbl)) * 9.5f + 32.0f;
-    }
-    if (bLbl[0]) {
-        renderer.drawSprite(atlas_ui_btn_b_idx, x, y, 0.0f, eye, 3.0f);
-        renderer.drawText(bLbl, x + 54.0f, y + 18.0f, 0.0f, eye, 0.45f, col);
-    }
+    const float y = platform::topH() - 38.0f;
+    const uint32_t col = platform::rgba(0xFF, 0xFF, 0xEE, 0xFF);
+    const uint32_t pill = platform::rgba(0x10, 0x14, 0x0c, 0xB0);
+    auto prompt = [&](int glyph, const char* label) {
+        float w = renderer.textWidth(label, kTextScale);
+        renderer.fillRect(x, y, 34.0f + w + 10.0f, 32.0f, pill);
+        renderer.drawSprite(glyph, x, y, 0.0f, eye, kGlyph);
+        renderer.drawText(label, x + 34.0f, y + 8.0f, 0.0f, eye, kTextScale, col);
+        x += 34.0f + w + 18.0f;
+    };
+    if (aLbl[0]) prompt(atlas_ui_btn_a_idx, aLbl);
+    if (bLbl[0]) prompt(atlas_ui_btn_b_idx, bLbl);
 }
 
 void WorldScene::drawSeedGhost(const platform::Renderer& renderer, int eye) const {
@@ -2776,7 +2779,10 @@ void WorldScene::drawInventoryTab(const platform::Renderer& renderer) const {
         renderer.drawTextFlat("use", 50.0f, kHintY + 11.0f, 0.36f, hintCol);
         renderer.drawSpriteFlat(atlas_ui_btn_b_idx, 88.0f, kHintY, 2.0f);
         renderer.drawTextFlat("dig", 126.0f, kHintY + 11.0f, 0.36f, hintCol);
-        renderer.drawTextFlat("Tap slot again: unequip", 158.0f, kHintY + 11.0f, 0.36f, hintCol);
+        renderer.drawTextFlat(platform::lastInputDevice() == platform::InputDevice::Keyboard
+                                  ? "1-6 / wheel: equip"
+                                  : "Tap slot again: unequip",
+                              158.0f, kHintY + 11.0f, 0.36f, hintCol);
     }
 }
 
@@ -2868,14 +2874,30 @@ void WorldScene::drawChestUi(const platform::Renderer& renderer) const {
 }
 
 void WorldScene::drawPauseMenu(const platform::Renderer& renderer) const {
+    PauseRow rows[kMaxPauseRows];
+    int n = pauseRows(rows);
+    const float cx = platform::topW() * 0.5f;
+    const float top = pauseRowsTop(n);
+    const float boxW = 220.0f;
     for (int eye = 0; eye < renderer.eyeCount(); eye++) {
         renderer.beginTop(eye, platform::rgba(0x10, 0x10, 0x18, 0xFF));
-        for (int i = 0; i < kPauseOptionCount; i++) {
-            uint32_t color = i == pauseSelection_ ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF)
-                                                  : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
-            // Centered on the original 400x240 layout.
-            float ox = (platform::topW() - 400.0f) / 2.0f, oy = (platform::topH() - 240.0f) / 2.0f;
-            renderer.drawText(kPauseOptions[i], ox + 150.0f, oy + 80.0f + i * 24.0f, 0.3f, eye, 0.6f, color);
+        renderer.drawText(settingsOpen_ ? "Settings" : "Paused", cx - boxW * 0.5f, top - 34.0f, 0.0f, eye, 0.8f,
+                          platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
+        char label[48];
+        for (int i = 0; i < n; i++) {
+            float y = top + i * kPauseRowH;
+            bool sel = i == pauseSelection_;
+            if (sel) {
+                renderer.fillRect(cx - boxW * 0.5f - 8.0f, y, boxW + 16.0f, kPauseRowH - 4.0f,
+                                  platform::rgba(0x2e, 0x30, 0x40, 0xFF));
+            }
+            pauseRowLabel(rows[i], label, sizeof(label));
+            uint32_t color = sel ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF) : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
+            renderer.drawText(label, cx - boxW * 0.5f, y + 3.0f, 0.0f, eye, kPauseTextScale, color);
+        }
+        if (statusFrames_ > 0) {
+            renderer.drawText(statusMsg_, cx - boxW * 0.5f, top + n * kPauseRowH + 10.0f, 0.0f, eye, 0.5f,
+                              platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
         }
     }
     renderer.beginBottom(platform::rgba(0x10, 0x10, 0x18, 0xFF));

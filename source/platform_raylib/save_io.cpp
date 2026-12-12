@@ -54,21 +54,13 @@ void persistSaves() {
 
 namespace {
 std::string savePath() { return rl::saveDir() + "/save.dat"; }
-} // namespace
+std::string backupPath() { return rl::saveDir() + "/save.bak"; }
+std::string tempPath() { return rl::saveDir() + "/save.tmp"; }
 
-bool saveToDisk(const core::GameState& state) {
-    std::vector<uint8_t> bytes = core::serializeSave(state);
+bool gBackedUp = false;
 
-    FILE* f = fopen(savePath().c_str(), "wb");
-    if (!f) return false;
-    size_t written = fwrite(bytes.data(), 1, bytes.size(), f);
-    fclose(f);
-    rl::persistSaves();
-    return written == bytes.size();
-}
-
-bool loadFromDisk(core::GameState* outState) {
-    FILE* f = fopen(savePath().c_str(), "rb");
+bool readSave(const std::string& path, core::GameState* outState) {
+    FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
 
     fseek(f, 0, SEEK_END);
@@ -84,6 +76,40 @@ bool loadFromDisk(core::GameState* outState) {
     if (readBytes != bytes.size()) return false;
 
     return core::deserializeSave(bytes, outState);
+}
+} // namespace
+
+void backupBeforeNextSave() { gBackedUp = false; }
+
+bool saveToDisk(const core::GameState& state) {
+    std::vector<uint8_t> bytes = core::serializeSave(state);
+
+    // Write a temp file first, so a crash mid-write can't leave a
+    // half-written save.dat behind.
+    FILE* f = fopen(tempPath().c_str(), "wb");
+    if (!f) return false;
+    size_t written = fwrite(bytes.data(), 1, bytes.size(), f);
+    bool ok = fclose(f) == 0 && written == bytes.size();
+    if (!ok) {
+        remove(tempPath().c_str());
+        return false;
+    }
+    if (!gBackedUp) {
+        remove(backupPath().c_str());
+        rename(savePath().c_str(), backupPath().c_str());
+        gBackedUp = true;
+    } else {
+        remove(savePath().c_str());
+    }
+    ok = rename(tempPath().c_str(), savePath().c_str()) == 0;
+    rl::persistSaves();
+    return ok;
+}
+
+bool loadFromDisk(core::GameState* outState) {
+    if (readSave(savePath(), outState)) return true;
+    if (readSave(tempPath(), outState)) return true; // interrupted between rename steps
+    return readSave(backupPath(), outState);
 }
 
 } // namespace platform

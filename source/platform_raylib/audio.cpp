@@ -63,7 +63,23 @@ void fillMusicChunk(int16_t* dest, uint32_t count) {
     }
 }
 
+float gMusicVol = 1.0f;
+float gSfxVol = 1.0f;
+constexpr float kMusicBase = 0.7f; // music sits under the effects at full volume
+
 } // namespace
+
+float musicVolume() { return gMusicVol; }
+float sfxVolume() { return gSfxVol; }
+
+void setMusicVolume(float v) {
+    gMusicVol = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    if (gReady) SetAudioStreamVolume(gStream, kMusicBase * gMusicVol);
+}
+
+void setSfxVolume(float v) {
+    gSfxVol = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
 
 bool audioInit() {
     InitAudioDevice();
@@ -108,6 +124,8 @@ void audioShutdown() {
 void playSfx(Sfx sfx) {
     int i = static_cast<int>(sfx);
     if (!gReady || !gLoaded[i]) return;
+    if (gSfxVol <= 0.0f) return;
+    SetSoundVolume(gSounds[i], gSfxVol);
     PlaySound(gSounds[i]);
 }
 
@@ -120,7 +138,7 @@ void setMusicMood(core::Mood mood) {
     gBarIndex = 0;
     gBar = core::generateBar(gMood, gSeed, gBarIndex++, kSampleRate);
     gBarCursor = 0;
-    SetAudioStreamVolume(gStream, 0.7f);
+    SetAudioStreamVolume(gStream, kMusicBase * gMusicVol);
     PlayAudioStream(gStream);
     gMusicPlaying = true;
 }

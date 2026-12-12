@@ -35,6 +35,17 @@ public:
     // from the game UI): the live scene, a critter beside the player, and
     // a jump straight to a mine floor.
     static WorldScene* devInstance() { return sDev_; }
+
+    // Pause menu's Quit to Title (or a finished save import): true once.
+    // `*saveFirst` says whether the farm in play should be saved before
+    // the title screen takes over (false after an import, which replaced
+    // the save on disk).
+    bool takeQuitRequest(bool* saveFirst) {
+        if (!quitRequested_) return false;
+        quitRequested_ = false;
+        *saveFirst = quitSaves_;
+        return true;
+    }
     void devSpawnWild(uint8_t kind, uint8_t variant);
     void devEnterMine(int floor);
 
@@ -191,6 +202,20 @@ private:
     int selectedTool_ = -1; // index into state_->toolBelt, or -1
     bool paused_ = false;
     int pauseSelection_ = 0;
+    // The pause menu's second page (volume, fullscreen, save files).
+    bool settingsOpen_ = false;
+    enum class PauseRow : uint8_t {
+        Resume, Save, TeleportHome, Settings, QuitToTitle,
+        Music, Sound, Fullscreen, ExportSave, ImportSave, Back,
+    };
+    static constexpr int kMaxPauseRows = 8;
+    int pauseRows(PauseRow* out) const; // this page's rows, top to bottom
+    void pauseRowLabel(PauseRow row, char* buf, size_t len) const;
+    float pauseRowsTop(int count) const; // view y of the first row
+    bool quitRequested_ = false;
+    bool quitSaves_ = true;
+    float autosaveTimer_ = 0.0f;
+    void applyHotbarInput(const platform::InputState& input);
 
     HudTab hudTab_ = HudTab::Inventory;
     int buildGhostIdx_ = 0; // index into kBuildables[], which building the Hammer is loaded with

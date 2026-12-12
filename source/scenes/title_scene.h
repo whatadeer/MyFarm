@@ -30,6 +30,10 @@ private:
     bool hasSave_ = false;
     core::GameState loadedState_;
     int selection_ = 0; // 0 = New Game, 1 = Continue
+    // New Game with a save on disk asks first: 0 = keep my farm, 1 = start over.
+    bool confirmNew_ = false;
+    int confirmSel_ = 0;
+    void activate(int row);
 };
 
 } // namespace scenes
