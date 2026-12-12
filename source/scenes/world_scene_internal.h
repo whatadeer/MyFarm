@@ -10,6 +10,8 @@
 #include "atlas.h"
 #include "core/balance.h"
 #include "core/item_db.h"
+#include "core/rpg_balance.h"
+#include "core/spirits.h"
 #include "core/tile.h"
 #include "platform/render.h"
 
@@ -119,7 +121,9 @@ constexpr float kAutosaveSec = 60.0f;
 struct Buildable {
     core::ItemId item;
     core::BuildCost cost;
-    int level; // required Building skill level
+    int level; // required level in `skill`
+    core::Skill skill = core::Skill::Building;
+    int blueprint = -1; // >= 0: also needs this rpg::Blueprint taught by a spirit
 };
 // Spread across the whole 1-100 Building ladder. The working farm loop
 // (Coop 8, Barn 22, Mine Shaft 30) stays reachable in a normal playthrough;
@@ -177,10 +181,19 @@ constexpr Buildable kBuildables[] = {
     {core::kItemXmasTree, core::kCostXmasTree, 52},
     {core::kItemPresent, core::kCostPresent, 52},
     {core::kItemChestGold, core::kCostChestGold, 60},
-    // 70-90: the village homes.
-    {core::kItemHut, core::kCostHut, 70},
-    {core::kItemCottage, core::kCostCottage, 80},
-    {core::kItemManor, core::kCostManor, 90},
+    // The survival RPG's stations open with the skill that needs them, and
+    // the two blueprints with a spirit's lesson (docs/design/rpg.md).
+    {core::rpg::kRpgSapTap, core::rpg::kCostSapTap, 5, core::Skill::Logging},
+    {core::rpg::kRpgForge, core::rpg::kCostForge, 10, core::Skill::Mining},
+    {core::rpg::kRpgCauldron, core::rpg::kCostCauldron, 10, core::Skill::Mycology},
+    {core::rpg::kRpgSpiritLantern, core::rpg::kCostSpiritLantern, 1, core::Skill::Building,
+     static_cast<int>(core::rpg::Blueprint::SpiritLantern)},
+    {core::rpg::kRpgHotSpring, core::rpg::kCostHotSpring, 1, core::Skill::Building,
+     static_cast<int>(core::rpg::Blueprint::HotSpring)},
+    // The village homes: spirits move in, so they come early.
+    {core::kItemHut, core::kCostHut, 10},
+    {core::kItemCottage, core::kCostCottage, 25},
+    {core::kItemManor, core::kCostManor, 45},
 };
 constexpr int kBuildableCount = static_cast<int>(sizeof(kBuildables) / sizeof(kBuildables[0]));
 

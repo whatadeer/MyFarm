@@ -11,7 +11,9 @@
 #include "core/clock.h"
 #include "core/daylight.h"
 #include "core/gear.h"
+#include "core/growth_timer.h"
 #include "core/magic.h"
+#include "core/recipes.h"
 #include "core/survival.h"
 #include "platform/audio.h"
 #include "platform/render.h"
@@ -309,6 +311,193 @@ float WorldScene::drawVitals(const platform::Renderer& renderer, int eye, bool a
             survivalTick_.freezing ? platform::rgba(0xD8, 0xF0, 0xFF, 0xFF)
                                    : platform::rgba(0x58, 0x98, 0xE0, 0xFF));
     return y;
+}
+
+bool WorldScene::buildableUnlocked(const Buildable& b) const {
+    if (!state_) return b.level <= 1 && b.blueprint < 0;
+    if (state_->skillLevel(b.skill) < b.level) return false;
+    if (b.blueprint >= 0 && !((state_->village.blueprints >> b.blueprint) & 1)) return false;
+    return true;
+}
+
+void WorldScene::collectSap(int32_t tx, int32_t ty, int64_t now) {
+    for (core::SapTapData& tap : state_->sapTaps) {
+        if (tap.x != tx || tap.y != ty) continue;
+        if (!core::elapsedAtLeast(tap.lastCollectedAt, now, core::rpg::kSapTapIntervalSec)) {
+            setStatus("The tap is still filling.");
+            return;
+        }
+        int got = state_->inventory.add(core::rpg::kRpgSapFlask, 1);
+        if (got == 0) {
+            setStatus("No room for the flask.");
+            platform::playSfx(platform::Sfx::Deny);
+            return;
+        }
+        tap.lastCollectedAt = now;
+        awardXp(core::Skill::Spiritcraft, core::rpg::kXpTapSap);
+        setStatus("+1 Sap Flask");
+        platform::playSfx(platform::Sfx::Harvest);
+        actionTimer_ = 20;
+        return;
+    }
+}
+
+// --- Station menus -----------------------------------------------------------
+
+int WorldScene::craftRows(CraftRow* out) const {
+    int n = 0;
+    if (craftStation_ == core::rpg::Station::Workbench) {
+        for (int i = 0; i < kRecipeCount && n < kMaxCraftRows; i++) out[n++].legacy = i;
+    }
+    int count = 0;
+    const core::rpg::Recipe* table = core::rpg::recipeTable(&count);
+    for (int i = 0; i < count && n < kMaxCraftRows; i++) {
+        const core::rpg::Recipe& r = table[i];
+        if (r.station != craftStation_) continue;
+        // Only what you know and can make: recipes appear as you learn
+        // them and level up, never as a list of things still locked.
+        if (!core::rpg::recipeKnown(r, state_->village.taughtRecipes)) continue;
+        if (state_->skillLevel(static_cast<core::Skill>(r.skill)) < r.levelReq) continue;
+        out[n++].rpg = &r;
+    }
+    return n;
+}
+
+void WorldScene::openStation(core::rpg::Station s) {
+    craftStation_ = s;
+    craftOpen_ = true;
+    craftSel_ = 0;
+    craftScroll_ = 0;
+    platform::playSfx(platform::Sfx::Ui);
+}
+
+void WorldScene::handleCraftInput(const platform::InputState& input) {
+    if (input.cancelPressed || input.menuPressed) {
+        craftOpen_ = false;
+        return;
+    }
+    CraftRow rows[kMaxCraftRows];
+    int n = craftRows(rows);
+    if (n == 0) {
+        if (input.confirmPressed) craftOpen_ = false;
+        return;
+    }
+    if (craftSel_ >= n) craftSel_ = n - 1;
+    if (input.upPressed) craftSel_ = (craftSel_ + n - 1) % n;
+    if (input.downPressed) craftSel_ = (craftSel_ + 1) % n;
+    if (craftSel_ < craftScroll_) craftScroll_ = craftSel_;
+    if (craftSel_ >= craftScroll_ + 5) craftScroll_ = craftSel_ - 4;
+    if (!input.confirmPressed) return;
+
+    const CraftRow& row = rows[craftSel_];
+    if (row.legacy >= 0) {
+        const Recipe& r = kRecipes[row.legacy];
+        if (state_->toolBelt.countOf(r.item) > 0) {
+            setStatus("Already have a %s", core::kItemTable[r.item].name);
+            platform::playSfx(platform::Sfx::Deny);
+            return;
+        }
+        if (!canAffordCost(r.cost)) {
+            if (r.cost.stone > 0) setStatus("Need %d Wood %d Stone", r.cost.wood, r.cost.stone);
+            else setStatus("Need %d Wood", r.cost.wood);
+            platform::playSfx(platform::Sfx::Deny);
+            return;
+        }
+        if (r.cost.wood > 0) state_->inventory.remove(core::kItemWood, r.cost.wood);
+        if (r.cost.stone > 0) state_->inventory.remove(core::kItemStone, r.cost.stone);
+        state_->toolBelt.add(r.item); // its own fixed slot: never out of room
+        setStatus("Crafted %s!", core::kItemTable[r.item].name);
+        platform::playSfx(platform::Sfx::Harvest);
+        return;
+    }
+
+    const core::rpg::Recipe& r = *row.rpg;
+    core::Skill skill = static_cast<core::Skill>(r.skill);
+    int charges = state_->magic.stokeCharges;
+    core::rpg::CraftOutcome o = core::rpg::craft(r, state_->inventory, state_->skillLevel(skill),
+                                                 state_->village.taughtRecipes, rngState_, &charges);
+    state_->magic.stokeCharges = static_cast<int16_t>(charges);
+    if (o.result != core::rpg::CraftResult::Ok) {
+        setStatus("Missing ingredients");
+        platform::playSfx(platform::Sfx::Deny);
+        return;
+    }
+    if (o.overflow > 0) {
+        int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
+        int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
+        dropNear(px, py, r.out, o.overflow);
+    }
+    awardXp(skill, o.xp);
+    if (o.made > r.outCount) setStatus("%s x%d - a lucky double!", core::kItemTable[r.out].name, o.made);
+    else setStatus("Made %s", core::kItemTable[r.out].name);
+    platform::playSfx(platform::Sfx::Harvest);
+}
+
+void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
+    static const char* kTitles[] = {"WORKBENCH", "CAMPFIRE", "FORGE", "CAULDRON"};
+    renderer.beginBottom(platform::rgba(0x20, 0x28, 0x18, 0xFF));
+    renderer.fillRect(0.0f, 0.0f, kBottomW, 24.0f, platform::rgba(0x14, 0x1a, 0x0e, 0xFF));
+    renderer.drawTextFlat(kTitles[static_cast<int>(craftStation_) & 3], 8.0f, 5.0f, 0.5f,
+                          platform::rgba(0xE8, 0xE8, 0xC0, 0xFF));
+
+    CraftRow rows[kMaxCraftRows];
+    int n = craftRows(rows);
+    const float rowH = 34.0f, top = 28.0f;
+    const int visible = 5;
+    int sel = craftSel_ < n ? craftSel_ : n - 1;
+    // Keep the selection on screen (draw is const: derive the window).
+    int first = craftScroll_;
+    if (sel < first) first = sel;
+    if (sel >= first + visible) first = sel - visible + 1;
+    if (first < 0) first = 0;
+
+    const uint32_t ok = platform::rgba(0xB8, 0xE0, 0x90, 0xFF);
+    const uint32_t short_ = platform::rgba(0xC8, 0x70, 0x70, 0xFF);
+    const uint32_t dim = platform::rgba(0x80, 0x88, 0x70, 0xFF);
+    for (int i = first; i < n && i < first + visible; i++) {
+        float y = top + static_cast<float>(i - first) * rowH;
+        if (i == sel)
+            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, rowH - 2.0f, platform::rgba(0x50, 0x60, 0x30, 0xFF));
+        const CraftRow& row = rows[i];
+        if (row.legacy >= 0) {
+            const Recipe& r = kRecipes[row.legacy];
+            bool owned = state_->toolBelt.countOf(r.item) > 0;
+            renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
+            renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f,
+                                  owned ? dim : platform::rgba(0xFF, 0xF0, 0xB0, 0xFF));
+            char cost[32];
+            if (owned) snprintf(cost, sizeof(cost), "Owned");
+            else if (r.cost.stone > 0) snprintf(cost, sizeof(cost), "%d Wood  %d Stone", r.cost.wood, r.cost.stone);
+            else snprintf(cost, sizeof(cost), "%d Wood", r.cost.wood);
+            renderer.drawTextFlat(cost, 40.0f, y + 17.0f, 0.36f, owned ? dim : canAffordCost(r.cost) ? ok : short_);
+            continue;
+        }
+        const core::rpg::Recipe& r = *row.rpg;
+        renderer.drawSpriteFlat(spriteForItem(r.out), 8.0f, y + 3.0f, 1.4f);
+        char name[40];
+        if (r.outCount > 1) snprintf(name, sizeof(name), "%s x%d", core::kItemTable[r.out].name, r.outCount);
+        else snprintf(name, sizeof(name), "%s", core::kItemTable[r.out].name);
+        renderer.drawTextFlat(name, 40.0f, y + 2.0f, 0.5f, platform::rgba(0xFF, 0xF0, 0xB0, 0xFF));
+        // Ingredients as icons with have/need, red when short.
+        float x = 40.0f;
+        for (int k = 0; k < r.inCount; k++) {
+            const core::rpg::Ingredient& in = r.in[k];
+            int have = state_->inventory.countOf(in.item);
+            renderer.drawSpriteFlat(spriteForItem(in.item), x, y + 15.0f, 0.9f);
+            char cnt[16];
+            snprintf(cnt, sizeof(cnt), "%d/%d", have, in.count);
+            renderer.drawTextFlat(cnt, x + 16.0f, y + 18.0f, 0.32f, have >= in.count ? ok : short_);
+            x += 54.0f;
+        }
+    }
+    if (n == 0) {
+        renderer.drawTextFlat("Nothing you know how to make here yet.", 8.0f, top + 4.0f, 0.4f, dim);
+    }
+    if (statusFrames_ > 0) {
+        renderer.drawTextFlat(statusMsg_, 8.0f, 206.0f, 0.4f, platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
+    }
+    renderer.drawTextFlat("UP/DOWN choose   A make   B close", 8.0f, 224.0f, 0.38f,
+                          platform::rgba(0x90, 0x98, 0x80, 0xFF));
 }
 
 } // namespace scenes

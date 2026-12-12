@@ -97,12 +97,11 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
     }
     if (after > before) {
         setStatus("%s Lv %d!", core::kSkillNames[static_cast<int>(skill)], after);
-        if (skill == core::Skill::Building) {
-            for (const Buildable& b : kBuildables) {
-                if (b.level == after) {
-                    setStatus("Building Lv %d - new blueprints!", after);
-                    break;
-                }
+        for (const Buildable& b : kBuildables) {
+            if (b.skill == skill && b.level > before && b.level <= after && b.blueprint < 0) {
+                setStatus("%s Lv %d - new blueprints!", core::kSkillNames[static_cast<int>(skill)],
+                          after);
+                break;
             }
         }
         platform::playSfx(platform::Sfx::LevelUp);
@@ -269,10 +268,9 @@ void WorldScene::cycleHudTab(int dir) {
 void WorldScene::cycleBuildGhost(int dir) {
     // Skip anything above the player's Building level - locked buildables
     // simply don't appear in the cycle until the level is earned.
-    int lvl = state_ ? state_->skillLevel(core::Skill::Building) : 1;
     for (int i = 0; i < kBuildableCount; i++) {
         buildGhostIdx_ = (buildGhostIdx_ + dir + kBuildableCount) % kBuildableCount;
-        if (kBuildables[buildGhostIdx_].level <= lvl) return;
+        if (buildableUnlocked(kBuildables[buildGhostIdx_])) return;
     }
     buildGhostIdx_ = 0; // list starts with level-1 entries, always legal
 }
@@ -743,40 +741,6 @@ void WorldScene::handleInventoryTap(float x, float y) {
         selectedSlot_ = idx;
         selectedTool_ = -1;
     }
-}
-
-void WorldScene::handleCraftInput(const platform::InputState& input) {
-    if (input.cancelPressed || input.menuPressed) {
-        craftOpen_ = false;
-        return;
-    }
-    if (input.upPressed) craftSel_ = (craftSel_ + kRecipeCount - 1) % kRecipeCount;
-    if (input.downPressed) craftSel_ = (craftSel_ + 1) % kRecipeCount;
-    if (!input.confirmPressed) return;
-
-    const Recipe& r = kRecipes[craftSel_];
-    int owned = state_->toolBelt.countOf(r.item);
-    if (owned > 0) {
-        setStatus("Already have a %s", core::kItemTable[r.item].name);
-        platform::playSfx(platform::Sfx::Deny);
-        return;
-    }
-    if (!canAffordCost(r.cost)) {
-        if (r.cost.stone > 0) {
-            setStatus("Need %d Wood %d Stone", r.cost.wood, r.cost.stone);
-        } else {
-            setStatus("Need %d Wood", r.cost.wood);
-        }
-        platform::playSfx(platform::Sfx::Deny);
-        return;
-    }
-    if (r.cost.wood > 0) state_->inventory.remove(core::kItemWood, r.cost.wood);
-    if (r.cost.stone > 0) state_->inventory.remove(core::kItemStone, r.cost.stone);
-    // Its own fixed tool-bar slot - unlike a general item, crafting a tool
-    // can never fail for lack of room.
-    state_->toolBelt.add(r.item);
-    setStatus("Crafted %s!", core::kItemTable[r.item].name);
-    platform::playSfx(platform::Sfx::Harvest);
 }
 
 int WorldScene::pauseRows(PauseItem* out) const {
@@ -1493,6 +1457,16 @@ bool WorldScene::canPlaceTerrain(core::ItemId item, int32_t tx, int32_t ty) cons
     if (!walkable && tx == px && ty == py) {
         return false; // don't entomb yourself
     }
+    if (item == core::rpg::kRpgSapTap) {
+        // A tap goes into a living tree, so it needs one right beside it.
+        static const int kN[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        bool tree = false;
+        for (const auto& d : kN) {
+            const core::Tile& n = state_->world.tileAt(tx + d[0], ty + d[1]);
+            if (n.decoration == core::Decoration::Tree && !n.depleted) tree = true;
+        }
+        if (!tree) return false;
+    }
     return true;
 }
 
@@ -1567,6 +1541,20 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
             break;
         }
         case core::kItemCampfire: tile.placed = core::Placed::Campfire; break;
+        case core::rpg::kRpgForge: tile.placed = core::Placed::Forge; break;
+        case core::rpg::kRpgCauldron: tile.placed = core::Placed::Cauldron; break;
+        case core::rpg::kRpgGreenhouse: tile.placed = core::Placed::Greenhouse; break;
+        case core::rpg::kRpgSpiritLantern: tile.placed = core::Placed::SpiritLantern; break;
+        case core::rpg::kRpgHotSpring: tile.placed = core::Placed::HotSpring; break;
+        case core::rpg::kRpgSapTap: {
+            tile.placed = core::Placed::SapTap;
+            core::SapTapData tap;
+            tap.x = tx;
+            tap.y = ty;
+            tap.lastCollectedAt = core::nowSeconds();
+            state_->sapTaps.push_back(tap);
+            break;
+        }
         case core::kItemSign: tile.placed = core::Placed::Sign; break;
         case core::kItemMailbox: tile.placed = core::Placed::Mailbox; break;
         case core::kItemMineShaft: tile.placed = core::Placed::MineShaft; break;
@@ -1768,7 +1756,8 @@ void WorldScene::doContextualAction() {
     // messages, sounds, emotes.
     ActionAux aux;
     const core::ActionCtxA ctx = buildActionCtxA(tx, ty, now, &aux);
-    switch (core::resolveActionA(ctx)) {
+    const core::ActionA a = core::resolveActionA(ctx);
+    switch (a) {
         case core::ActionA::None:
             return;
 
@@ -1817,9 +1806,21 @@ void WorldScene::doContextualAction() {
             collectHoney(tx, ty, now);
             return;
         case core::ActionA::OpenCraft:
-            craftOpen_ = true;
-            craftSel_ = 0;
-            platform::playSfx(platform::Sfx::Ui);
+            openStation(core::rpg::Station::Workbench);
+            return;
+        case core::ActionA::OpenStation:
+            openStation(tile.placed == core::Placed::Forge      ? core::rpg::Station::Forge
+                        : tile.placed == core::Placed::Cauldron ? core::rpg::Station::Cauldron
+                                                                : core::rpg::Station::Campfire);
+            return;
+        case core::ActionA::CollectSap:
+            collectSap(tx, ty, now);
+            return;
+        case core::ActionA::CalmSpirit:
+        case core::ActionA::TalkSpirit:
+        case core::ActionA::OfferShrine:
+        case core::ActionA::SummonBoss:
+            spiritAction(a, tx, ty, now);
             return;
 
         // Sleeping: A on a Bed at night (20:00-6:00) fast-forwards the
@@ -2394,6 +2395,14 @@ void WorldScene::doDigAction() {
             for (size_t i = 0; i < state_->chests.size(); i++) {
                 if (state_->chests[i].x == tx && state_->chests[i].y == ty) {
                     state_->chests.erase(state_->chests.begin() + static_cast<long>(i));
+                    break;
+                }
+            }
+        }
+        if (wasPlaced == core::Placed::SapTap) {
+            for (size_t i = 0; i < state_->sapTaps.size(); i++) {
+                if (state_->sapTaps[i].x == tx && state_->sapTaps[i].y == ty) {
+                    state_->sapTaps.erase(state_->sapTaps.begin() + static_cast<long>(i));
                     break;
                 }
             }

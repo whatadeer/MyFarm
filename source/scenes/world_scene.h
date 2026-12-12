@@ -16,6 +16,8 @@
 
 namespace scenes {
 
+struct Buildable; // world_scene_internal.h
+
 // The one gameplay scene: an open, chunked world the player walks in any
 // direction - farming, gathering (axe/pickaxe/hands), terrain editing
 // (toolless dig/fill via B, watering can for ponds), building (hammer +
@@ -387,6 +389,20 @@ private:
     void dropNear(int32_t x, int32_t y, core::ItemId item, int count); // spill onto free tiles
     // Hearts and low meters, top-left; returns the y below them.
     float drawVitals(const platform::Renderer& renderer, int eye, bool always) const;
+    bool buildableUnlocked(const Buildable& b) const;
+    void collectSap(int32_t tx, int32_t ty, int64_t now);
+    // Station menus: Workbench (tools + bench recipes), Campfire, Forge,
+    // Cauldron. Only recipes you know and have the level for are listed.
+    struct CraftRow {
+        int legacy = -1;                        // index into kRecipes (Workbench tools)
+        const core::rpg::Recipe* rpg = nullptr; // or an RPG recipe
+    };
+    static constexpr int kMaxCraftRows = 48;
+    int craftRows(CraftRow* out) const;
+    void openStation(core::rpg::Station s);
+    void spiritAction(core::ActionA a, int32_t tx, int32_t ty, int64_t now);
+    core::rpg::Station craftStation_ = core::rpg::Station::Workbench;
+    int craftScroll_ = 0;
     core::rpg::SurvivalTick survivalTick_;
     bool sprintingNow_ = false;
 };

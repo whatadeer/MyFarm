@@ -285,6 +285,7 @@ void actionLabelA(ActionA a, const ActionCtxA& c, char* out, size_t n) {
 
 ActionB resolveActionB(const ActionCtxB& c) {
     const Tile& t = c.tile;
+    if (t.placed == Placed::Shrine) return ActionB::None; // shrines can't be dug up
     if (t.placed != Placed::None) {
         // Guards, in the executor's order; shovelPreview would say
         // Removed for all of these.
