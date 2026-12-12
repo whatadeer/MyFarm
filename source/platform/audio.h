@@ -59,4 +59,11 @@ void stopMusic();
 // once per frame from the main loop; cheap when nothing is due yet.
 void updateMusic();
 
+// Player volume settings, 0..1 (Settings in the pause menu). Kept between
+// sessions by the platform (see platform/system.h's settings file).
+float musicVolume();
+float sfxVolume();
+void setMusicVolume(float v);
+void setSfxVolume(float v);
+
 } // namespace platform

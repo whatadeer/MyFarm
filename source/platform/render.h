@@ -62,6 +62,8 @@ public:
 
     void drawText(const char* text, float x, float y, float stereoDepth, int eye, float scale, uint32_t color) const;
     void drawTextFlat(const char* text, float x, float y, float scale, uint32_t color) const;
+    // Width drawText/drawTextFlat would take for `text` at `scale`.
+    float textWidth(const char* text, float scale) const;
 
     // Solid shapes in the current screen. z is citro2d's depth layer
     // (0 = default); backends without a depth buffer draw in call order.

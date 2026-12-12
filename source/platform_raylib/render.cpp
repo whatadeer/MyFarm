@@ -13,6 +13,8 @@
 
 #include <raylib.h>
 
+#include "atlas.h"
+#include "platform/input.h"
 #include "platform/log.h"
 #include "platform_raylib/layout.h"
 #include "platform_raylib/paths.h"
@@ -33,7 +35,7 @@ constexpr int kSuper = 2; // render-texture supersampling factor
 
 // The 3DS system font is ~30px per line at scale 1.0; scene code sizes its
 // text in those units.
-constexpr float kFontPx = 24.0f;
+constexpr float kFontPx = 28.0f;
 
 Texture2D gAtlas{};
 RenderTexture2D gTop{};
@@ -87,8 +89,43 @@ void blit(const RenderTexture2D& rt, Rectangle dst) {
     DrawTexturePro(rt.texture, src, dst, {0, 0}, 0.0f, WHITE);
 }
 
+// The scenes draw the 3DS button glyphs (ui_btn_*) for every prompt; on a
+// keyboard those become key caps with the bound key instead.
+const char* keyForGlyph(int index) {
+    if (platform::lastInputDevice() != platform::InputDevice::Keyboard) return nullptr;
+    if (index == atlas_ui_btn_a_idx) return platform::keyName(platform::Button::A);
+    if (index == atlas_ui_btn_b_idx) return platform::keyName(platform::Button::B);
+    if (index == atlas_ui_btn_x_idx) return platform::keyName(platform::Button::X);
+    if (index == atlas_ui_btn_y_idx) return platform::keyName(platform::Button::Y);
+    if (index == atlas_ui_btn_l_idx) return platform::keyName(platform::Button::L);
+    if (index == atlas_ui_btn_r_idx) return platform::keyName(platform::Button::R);
+    return nullptr;
+}
+
+void drawKeyCap(const char* key, Rectangle r, Color tint) {
+    // Inset to roughly the glyph art's own margins.
+    float in = r.width * 0.08f;
+    Rectangle cap = {r.x + in, r.y + in, r.width - in * 2.0f, r.height - in * 2.0f};
+    unsigned char a = tint.a;
+    DrawRectangleRounded(cap, 0.3f, 6, Color{0x3a, 0x30, 0x24, a});
+    Rectangle face = {cap.x + cap.width * 0.08f, cap.y + cap.height * 0.07f, cap.width * 0.84f, cap.height * 0.72f};
+    DrawRectangleRounded(face, 0.3f, 6, Color{0xF4, 0xEC, 0xD6, a});
+    float size = face.height * 0.86f;
+    Vector2 m = MeasureTextEx(gFont, key, size, 0.0f);
+    if (m.x > face.width * 0.9f) { // "Space", "Shift", "Tab"...
+        size *= face.width * 0.9f / m.x;
+        m = MeasureTextEx(gFont, key, size, 0.0f);
+    }
+    DrawTextEx(gFont, key, {face.x + (face.width - m.x) * 0.5f, face.y + (face.height - m.y) * 0.5f}, size, 0.0f,
+               Color{0x3a, 0x30, 0x24, a});
+}
+
 void drawImage(int index, float x, float y, float sx, float sy, Color tint) {
     if (index < 0 || index >= kRectCount) return;
+    if (const char* key = keyForGlyph(index)) {
+        drawKeyCap(key, {x, y, kRects[index].w * std::fabs(sx), kRects[index].h * sy}, tint);
+        return;
+    }
     const SrcRect& r = kRects[index];
     Rectangle src = {static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
                      static_cast<float>(r.h)};
@@ -153,15 +190,23 @@ bool Renderer::init() {
     gBottom = LoadRenderTexture(static_cast<int>(kBottomW) * kSuper, static_cast<int>(kBottomH) * kSuper);
     SetTextureFilter(gBottom.texture, TEXTURE_FILTER_BILINEAR);
 
-    // Sprout Lands' own pixel font if the asset step found it, raylib's
-    // built-in one otherwise.
+    // The pixel font the asset step bundled (Sprout Lands' own if it found
+    // the pack, Jersey 10 otherwise); raylib's built-in one as a last
+    // resort.
     std::string fontPath = rl::assetPath("font.ttf");
     if (FileExists(fontPath.c_str())) {
         gFont = LoadFontEx(fontPath.c_str(), 64, nullptr, 0);
         gOwnFont = gFont.texture.id != 0;
     }
     if (!gOwnFont) gFont = GetFontDefault();
-    SetTextureFilter(gFont.texture, TEXTURE_FILTER_BILINEAR);
+    // Text is drawn well below the 64px it's rasterized at; mipmaps keep
+    // thin pixel-font strokes from dropping out when it's shrunk.
+    if (gOwnFont) {
+        GenTextureMipmaps(&gFont.texture);
+        SetTextureFilter(gFont.texture, TEXTURE_FILTER_TRILINEAR);
+    } else {
+        SetTextureFilter(gFont.texture, TEXTURE_FILTER_BILINEAR);
+    }
 
     ready_ = true;
     return true;
@@ -222,6 +267,10 @@ void Renderer::drawSpriteTinted(int index, float x, float y, float, int, float s
 
 void Renderer::drawText(const char* text, float x, float y, float, int, float scale, uint32_t color) const {
     DrawTextEx(gFont, text, {x, y}, kFontPx * scale, 0.0f, toColor(color));
+}
+
+float Renderer::textWidth(const char* text, float scale) const {
+    return MeasureTextEx(gFont, text, kFontPx * scale, 0.0f).x;
 }
 
 void Renderer::drawTextFlat(const char* text, float x, float y, float scale, uint32_t color) const {

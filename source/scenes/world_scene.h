@@ -35,6 +35,17 @@ public:
     // from the game UI): the live scene, a critter beside the player, and
     // a jump straight to a mine floor.
     static WorldScene* devInstance() { return sDev_; }
+
+    // Pause menu's Quit to Title (or a finished save import): true once.
+    // `*saveFirst` says whether the farm in play should be saved before
+    // the title screen takes over (false after an import, which replaced
+    // the save on disk).
+    bool takeQuitRequest(bool* saveFirst) {
+        if (!quitRequested_) return false;
+        quitRequested_ = false;
+        *saveFirst = quitSaves_;
+        return true;
+    }
     void devSpawnWild(uint8_t kind, uint8_t variant);
     void devEnterMine(int floor);
 
@@ -191,6 +202,31 @@ private:
     int selectedTool_ = -1; // index into state_->toolBelt, or -1
     bool paused_ = false;
     int pauseSelection_ = 0;
+    // The pause menu's pages: the main list, Settings, and Settings >
+    // Controls (key rebinding).
+    enum class PausePage : uint8_t { Main, Settings, Controls };
+    PausePage pausePage_ = PausePage::Main;
+    int pauseScroll_ = 0; // first visible row (Controls is taller than the view)
+    enum class PauseRow : uint8_t {
+        Resume, Save, TeleportHome, Settings, QuitToTitle,
+        Music, Sound, Fullscreen, Controls, ExportSave, ImportSave, Back,
+        Bind, ResetKeys,
+    };
+    struct PauseItem {
+        PauseRow row;
+        int arg = 0; // Bind: the platform::Action
+    };
+    static constexpr int kMaxPauseRows = 20;
+    int pauseRows(PauseItem* out) const; // this page's rows, top to bottom
+    void pauseRowText(const PauseItem& item, char* label, size_t llen, char* value, size_t vlen) const;
+    int pauseVisibleRows() const;
+    float pauseRowsTop(int visible) const; // view y of the first visible row
+    void openPausePage(PausePage page, int selection);
+    bool rebindShown_ = false; // the "press a key" status is up
+    bool quitRequested_ = false;
+    bool quitSaves_ = true;
+    float autosaveTimer_ = 0.0f;
+    void applyHotbarInput(const platform::InputState& input);
 
     HudTab hudTab_ = HudTab::Inventory;
     int buildGhostIdx_ = 0; // index into kBuildables[], which building the Hammer is loaded with

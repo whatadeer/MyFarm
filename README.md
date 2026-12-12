@@ -62,7 +62,7 @@ python tools/prep_assets.py   # once, if romfs/sfx doesn't exist yet (needs itch
 ```
 
 `build-web.ps1` runs `tools/web_assets.py` (it packs `gfx/` into a PNG atlas
-with the same sprite indices as tex3ds, and copies the sfx, the Sprout Lands
+with the same sprite indices as tex3ds, and copies the sfx, the Jersey 10
 pixel font and the home-screen icons), then builds with CMake. Any static
 web host works for `build-web/out/`: an iPhone needs HTTPS (GitHub Pages,
 Netlify, ...) to install it. Open the page in Safari, tap Share, then
@@ -74,17 +74,42 @@ shows more of the world (between 400x240 and 640x480 logical pixels) rather
 than just scaling one picture up. The inventory/skills/chest/crafting panel
 (the 3DS's old bottom screen) sits under the world view on a phone held
 upright, with the touch controls below it. In landscape it docks to the
-right of the world, and **Tab** (or the BAG button) hides it. Saves go to the browser's IndexedDB and autosave whenever
-you leave the page.
+right of the world, and **Tab** (or the BAG button) hides it. On a phone
+held sideways the right-hand column holds SELECT/START/BAG, the panel and
+the A/B/X/Y buttons, so no button covers the panel or the middle of the
+world.
 
-| Input | Keyboard | Gamepad | Touch |
+**Saves** go to the browser's IndexedDB (desktop: `saves/` next to the
+game). The game autosaves every minute, after sleeping, on Save & Quit to
+Title, and whenever you leave the page. The first save of each session
+(and the first one after starting a New Game) keeps the previous file as
+`save.bak`, and a damaged `save.dat` falls back to it. New Game asks
+before replacing an existing farm. **Settings** in the pause menu has
+music and sound volume, fullscreen, and on the web **Download save file**
+/ **Load save file...** to back a farm up or move it between devices (a
+loaded file is only used if it is a valid MyFarm save).
+
+| Input | Keyboard + mouse (defaults) | Gamepad | Touch |
 |---|---|---|---|
 | Move | WASD / arrows (hold Shift to sprint) | left stick (rim sprints) / d-pad | virtual stick (rim sprints) |
-| A / B | Z, J, Space / X, K | south / east | A / B buttons |
-| X / Y | C, U / V, I | north / west | X / Y buttons |
-| L / R | Q / E | bumpers | L / R |
+| A (use, interact) | Space, or left-click toward a tile | south | A button |
+| B (dig, demolish, back) | F, or right-click toward a tile | east | B button |
+| X / Y (Hammer: build previous/next) | C / V | north / west | X / Y buttons |
+| Panel tabs (L / R) | Tab / Shift+Tab | bumpers | L / R |
+| Show/hide the panel | E | - | BAG |
+| What you're holding | 1-6 tool bar, 7/8/9/0 first four bag slots, mouse wheel steps through everything | triggers step through everything | tap a slot |
+| Drop one of the held item | Q | - | DROP on the panel |
 | START / SELECT | Enter, Esc / F2 | start / back | START / SELECT |
-| Bottom-screen taps | click the panel | - | tap the panel |
+| Fullscreen | F11 | - | - |
+| Panel and menus | click | - | tap |
+
+Every keyboard action except the arrows, Enter/Esc, the number keys and
+F11 can be rebound in **Settings > Controls** (picking a key another
+action uses swaps the two; Reset to defaults puts them back). Bindings
+live in `settings.txt` beside the save.
+
+Button prompts follow whatever you last used: key caps (E, F, ...) on a
+keyboard, A/B/X/Y on a gamepad or touch screen.
 
 **Desktop (Windows/macOS/Linux)**: the same CMake project builds a native
 window for fast iteration, given a C++ compiler and CMake:
@@ -124,7 +149,7 @@ mirrors its contents on the top screen). With a tool selected: Axe chops trees, 
 | X / Y | With the Hammer equipped: cycle which building the ghost preview is loaded with |
 | Touch: Inventory tab | Tap a slot to select it; tap the selected slot again (or any empty slot) to unequip to empty hands. DROP/TRASH buttons act on whatever's equipped - Drop places it on the ground in front of you (pick it back up later), Trash destroys it |
 | SELECT | Screenshot (desktop: saved next to the save file) |
-| START | Pause menu: Save, Teleport Home, Resume |
+| START | Pause menu: Resume, Save, Teleport Home, Settings (volume, fullscreen, save files), Save & Quit to Title |
 
 The top screen shows **contextual button prompts** (bottom-left): what A
 and B would do right now - Harvest, Chop, Open, Sleep, Ride, Dig, and so

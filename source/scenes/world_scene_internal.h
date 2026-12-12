@@ -104,8 +104,11 @@ constexpr float kChestGridX = 16.0f;
 constexpr float kChestTopY = 16.0f;
 constexpr float kChestBotY = 128.0f;
 
-constexpr int kPauseOptionCount = 3;
-constexpr const char* kPauseOptions[kPauseOptionCount] = {"Save", "Teleport Home", "Resume"};
+// Pause menu rows, in world-view pixels.
+constexpr float kPauseRowH = 26.0f;
+constexpr float kPauseTextScale = 0.62f;
+// Autosave cadence while playing (plus on sleep, quit and leaving the page).
+constexpr float kAutosaveSec = 60.0f;
 
 // Buildables, ordered by the Building level that unlocks them (the X/Y
 // cycle only shows what your level can build, so early on the list is

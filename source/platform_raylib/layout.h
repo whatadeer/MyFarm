@@ -43,6 +43,9 @@ extern Vector2 gStickKnob;        // knob offset from stickCenter, in px
 
 Layout computeLayout(int width, int height);
 
+// F11 (input.cpp) - same as platform::toggleFullscreen().
+void toggleFullscreen();
+
 // Maps a window point into the panel's 320x240 space. Returns false if the
 // point is outside the panel (or the panel is hidden).
 bool windowToBottom(const Layout& l, Vector2 p, float* outX, float* outY);

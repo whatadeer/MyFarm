@@ -1,23 +1,29 @@
 // raylib backend for platform::pollInput - keyboard, gamepad, mouse and
 // multi-touch folded into the same InputState the 3DS fills.
 //
-// Keyboard:  WASD / arrows move (walk), hold Shift to sprint
-//            Z / J / Space = A     X / K = B     C / U = X     V / I = Y
-//            Q = L   E = R   Enter / Esc = START   F2 = SELECT (screenshot)
-//            Tab = show/hide the side panel (landscape)
+// Keyboard (defaults; Settings > Controls rebinds them):
+//            WASD move (arrows always work), Shift sprints
+//            Space = A (use)   F = B (dig, back)   C / V = X / Y
+//            Tab = next panel tab (Shift+Tab previous)   E = show/hide panel
+//            Q = drop   1-6 = tool bar, 7/8/9/0 = first bag slots
+//            Enter / Esc = START   F2 = SELECT (screenshot)   F11 = fullscreen
+// Mouse:     left click on the world = use toward the cursor, right click =
+//            dig; clicks on the panel/menus pick things; wheel = hotbar
 // Gamepad:   left stick (rim = sprint) / d-pad, south = A, east = B,
-//            north = X, west = Y, bumpers = L/R, start/back = START/SELECT
-// Mouse:     clicks on the panel are touch taps (inventory, chests, crafting)
+//            north = X, west = Y, bumpers = L/R, triggers = hotbar,
+//            start/back = START/SELECT
 // Touch:     virtual stick + buttons (see layout.h); taps on the panel
 #include "platform/input.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <vector>
 
 #include <raylib.h>
 
+#include "platform/system.h"
 #include "platform_raylib/layout.h"
 
 #if defined(__EMSCRIPTEN__)
@@ -31,7 +37,92 @@ namespace {
 bool gPrevHeld[rl::kVButtonCount] = {};
 constexpr int kNoPointer = -1000;
 int gStickTouchId = kNoPointer;
-bool gPrevTabKey = false;
+InputDevice gLastDevice = InputDevice::Keyboard;
+bool gDeviceSet = false;
+
+constexpr int kActionCount = static_cast<int>(Action::Count);
+constexpr int kDefaultKeys[kActionCount] = {
+    KEY_W, KEY_S, KEY_A, KEY_D, KEY_LEFT_SHIFT,
+    KEY_SPACE, KEY_F, KEY_C, KEY_V, KEY_TAB, KEY_E, KEY_Q, KEY_F2,
+};
+int gKeys[kActionCount] = {
+    KEY_W, KEY_S, KEY_A, KEY_D, KEY_LEFT_SHIFT,
+    KEY_SPACE, KEY_F, KEY_C, KEY_V, KEY_TAB, KEY_E, KEY_Q, KEY_F2,
+};
+int gRebinding = -1; // action waiting for a key, or -1
+
+int key(Action a) { return gKeys[static_cast<int>(a)]; }
+
+// Keys that can't be bound: they have fixed jobs.
+bool reservedKey(int k) {
+    return k == KEY_ESCAPE || k == KEY_ENTER || k == KEY_KP_ENTER || k == KEY_F11 ||
+           (k >= KEY_ZERO && k <= KEY_NINE) || k == KEY_UP || k == KEY_DOWN || k == KEY_LEFT ||
+           k == KEY_RIGHT;
+}
+
+const char* keyLabel(int k) {
+    static char buf[4];
+    switch (k) {
+        case KEY_SPACE: return "Space";
+        case KEY_TAB: return "Tab";
+        case KEY_LEFT_SHIFT: return "Shift";
+        case KEY_RIGHT_SHIFT: return "RShift";
+        case KEY_LEFT_CONTROL: return "Ctrl";
+        case KEY_RIGHT_CONTROL: return "RCtrl";
+        case KEY_LEFT_ALT: return "Alt";
+        case KEY_RIGHT_ALT: return "RAlt";
+        case KEY_BACKSPACE: return "Bksp";
+        case KEY_CAPS_LOCK: return "Caps";
+        case KEY_INSERT: return "Ins";
+        case KEY_DELETE: return "Del";
+        case KEY_HOME: return "Home";
+        case KEY_END: return "End";
+        case KEY_PAGE_UP: return "PgUp";
+        case KEY_PAGE_DOWN: return "PgDn";
+        default: break;
+    }
+    if (k >= KEY_F1 && k <= KEY_F12) {
+        static char fb[4];
+        std::snprintf(fb, sizeof(fb), "F%d", k - KEY_F1 + 1);
+        return fb;
+    }
+    if (k >= KEY_KP_0 && k <= KEY_KP_9) {
+        static char kb[5];
+        std::snprintf(kb, sizeof(kb), "Num%d", k - KEY_KP_0);
+        return kb;
+    }
+    if (k > 32 && k < 127) {
+        buf[0] = static_cast<char>(k);
+        buf[1] = 0;
+        return buf;
+    }
+    return "?";
+}
+
+// Mouse presses since the last call: window point + button (0 left, 2
+// right). On the web the page shell queues them (skipping the fake mouse
+// events browsers send after a touch); on desktop raylib reports them.
+struct Click {
+    Vector2 p;
+    int button;
+};
+std::vector<Click> takeQueuedClicks() {
+    std::vector<Click> out;
+#if defined(__EMSCRIPTEN__)
+    int n = EM_ASM_INT({ return (Module.pendingClicks || []).length / 3; });
+    for (int i = 0; i < n; i++) {
+        float x = static_cast<float>(EM_ASM_DOUBLE({ return Module.pendingClicks[$0 * 3]; }, i));
+        float y = static_cast<float>(EM_ASM_DOUBLE({ return Module.pendingClicks[$0 * 3 + 1]; }, i));
+        int b = EM_ASM_INT({ return Module.pendingClicks[$0 * 3 + 2]; }, i);
+        out.push_back({{x, y}, b});
+    }
+    if (n) EM_ASM({ Module.pendingClicks.length = 0; });
+#else
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) out.push_back({GetMousePosition(), 0});
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) out.push_back({GetMousePosition(), 2});
+#endif
+    return out;
+}
 
 bool anyKeyDown(std::initializer_list<int> keys) {
     for (int k : keys)
@@ -86,28 +177,70 @@ InputState pollInput(bool* wasTouching) {
     rl::Layout layout = rl::computeLayout(GetScreenWidth(), GetScreenHeight());
 
     // --- Keyboard -------------------------------------------------------
+    if (!gDeviceSet) {
+        gLastDevice = rl::gTouchUi ? InputDevice::Touch : InputDevice::Keyboard;
+        gDeviceSet = true;
+    }
     drainKeyQueue();
-    bool up = anyKeyDown({KEY_W, KEY_UP}), down = anyKeyDown({KEY_S, KEY_DOWN});
-    bool left = anyKeyDown({KEY_A, KEY_LEFT}), right = anyKeyDown({KEY_D, KEY_RIGHT});
+    std::vector<Click> clicks = takeQueuedClicks();
+
+    // Settings > Controls is waiting for a key: the next one is the
+    // binding, and nothing else this frame counts as input.
+    if (gRebinding >= 0) {
+        for (int k = 1; k < 512; k++) {
+            if (!gQueuedKey[k]) continue;
+            if (k == KEY_ESCAPE) {
+                gRebinding = -1;
+                break;
+            }
+            if (reservedKey(k)) continue;
+            for (int i = 0; i < kActionCount; i++)
+                if (gKeys[i] == k) gKeys[i] = gKeys[gRebinding]; // swap
+            gKeys[gRebinding] = k;
+            gRebinding = -1;
+            saveSettings();
+            break;
+        }
+        *wasTouching = false;
+        return s;
+    }
+
+    bool anyKey = false;
+    for (bool k : gQueuedKey) anyKey |= k;
+    if (anyKey || GetMouseWheelMove() != 0.0f || !clicks.empty()) gLastDevice = InputDevice::Keyboard;
+    if (GetTouchPointCount() > 0) gLastDevice = InputDevice::Touch;
+
+    bool up = IsKeyDown(key(Action::MoveUp)) || IsKeyDown(KEY_UP);
+    bool down = IsKeyDown(key(Action::MoveDown)) || IsKeyDown(KEY_DOWN);
+    bool left = IsKeyDown(key(Action::MoveLeft)) || IsKeyDown(KEY_LEFT);
+    bool right = IsKeyDown(key(Action::MoveRight)) || IsKeyDown(KEY_RIGHT);
     if (up) s.move = MoveDir::Up;
     else if (down) s.move = MoveDir::Down;
     else if (left) s.move = MoveDir::Left;
     else if (right) s.move = MoveDir::Right;
-    if (s.move != MoveDir::None) s.moveMag = anyKeyDown({KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT}) ? 1.0f : 0.6f;
+    if (s.move != MoveDir::None) s.moveMag = IsKeyDown(key(Action::Sprint)) ? 1.0f : 0.6f;
 
-    s.upPressed = anyKeyPressed({KEY_W, KEY_UP});
-    s.downPressed = anyKeyPressed({KEY_S, KEY_DOWN});
-    s.actionPressed = anyKeyPressed({KEY_Z, KEY_J, KEY_SPACE});
-    s.cancelPressed = anyKeyPressed({KEY_X, KEY_K});
-    s.xPressed = anyKeyPressed({KEY_C, KEY_U});
-    s.yPressed = anyKeyPressed({KEY_V, KEY_I});
-    s.lPressed = keyPressed(KEY_Q);
-    s.rPressed = keyPressed(KEY_E);
-    s.menuPressed = anyKeyPressed({KEY_ENTER, KEY_ESCAPE});
-    s.selectPressed = keyPressed(KEY_F2);
-    bool tabKey = IsKeyDown(KEY_TAB);
-    if (tabKey && !gPrevTabKey) rl::gPanelOpen = !rl::gPanelOpen;
-    gPrevTabKey = tabKey;
+    bool shift = anyKeyDown({KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT});
+    s.upPressed = keyPressed(key(Action::MoveUp)) || keyPressed(KEY_UP);
+    s.downPressed = keyPressed(key(Action::MoveDown)) || keyPressed(KEY_DOWN);
+    s.leftPressed = keyPressed(key(Action::MoveLeft)) || keyPressed(KEY_LEFT);
+    s.rightPressed = keyPressed(key(Action::MoveRight)) || keyPressed(KEY_RIGHT);
+    s.actionPressed = keyPressed(key(Action::Use));
+    s.cancelPressed = keyPressed(key(Action::Dig));
+    s.xPressed = keyPressed(key(Action::BuildPrev));
+    s.yPressed = keyPressed(key(Action::BuildNext));
+    if (keyPressed(key(Action::NextTab))) (shift ? s.lPressed : s.rPressed) = true;
+    s.dropPressed = keyPressed(key(Action::Drop));
+    s.menuPressed = anyKeyPressed({KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE});
+    s.selectPressed = keyPressed(key(Action::Screenshot));
+    if (keyPressed(KEY_F11)) rl::toggleFullscreen();
+    if (keyPressed(key(Action::ToggleBag))) rl::gPanelOpen = !rl::gPanelOpen;
+    for (int i = 0; i < 9; i++)
+        if (keyPressed(KEY_ONE + i)) s.hotbarSlot = i;
+    if (keyPressed(KEY_ZERO)) s.hotbarSlot = 9;
+    float wheel = GetMouseWheelMove();
+    if (wheel > 0.0f) s.hotbarStep = -1;
+    else if (wheel < 0.0f) s.hotbarStep = 1;
 
     // --- Gamepad --------------------------------------------------------
     if (IsGamepadAvailable(0)) {
@@ -125,6 +258,11 @@ InputState pollInput(bool* wasTouching) {
                 s.moveMag = mag > 1.0f ? 1.0f : mag;
             }
         }
+        for (int b = GAMEPAD_BUTTON_LEFT_FACE_UP; b <= GAMEPAD_BUTTON_RIGHT_THUMB; b++)
+            if (IsGamepadButtonPressed(0, b)) gLastDevice = InputDevice::Gamepad;
+        if (std::fabs(ax) > 0.5f || std::fabs(ay) > 0.5f) gLastDevice = InputDevice::Gamepad;
+        s.leftPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT);
+        s.rightPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT);
         s.upPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_UP);
         s.downPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN);
         s.actionPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
@@ -134,6 +272,8 @@ InputState pollInput(bool* wasTouching) {
         s.lPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1);
         s.rPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
         s.menuPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT);
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_TRIGGER_2)) s.hotbarStep = -1;
+        if (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_TRIGGER_2)) s.hotbarStep = 1;
         s.selectPressed |= IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_LEFT);
     }
 
@@ -210,7 +350,28 @@ InputState pollInput(bool* wasTouching) {
                 }
             }
         }
-        if (!onButton && !panelTapped && rl::windowToBottom(layout, p, &tapX, &tapY)) panelTapped = true;
+        if (onButton) continue;
+        if (!panelTapped && rl::windowToBottom(layout, p, &tapX, &tapY)) {
+            panelTapped = true;
+        } else if (!s.viewTapped && CheckCollisionPointRec(p, layout.top)) {
+            s.viewTapped = true;
+            s.viewX = (p.x - layout.top.x) * layout.viewW / layout.top.width;
+            s.viewY = (p.y - layout.top.y) * layout.viewH / layout.top.height;
+        }
+    }
+
+    // Mouse clicks on the world view (not on a touch button or the panel)
+    // aim the farmer's A/B at the cursor.
+    for (const Click& c : clicks) {
+        if (s.worldClick != 0 || !CheckCollisionPointRec(c.p, layout.top)) continue;
+        bool onButton = false;
+        if (layout.touchUi)
+            for (int b = 0; b < rl::kVButtonCount; b++)
+                if (layout.buttons[b].width > 0 && CheckCollisionPointRec(c.p, layout.buttons[b])) onButton = true;
+        if (onButton) continue;
+        s.worldClick = c.button == 2 ? 2 : 1;
+        s.worldX = (c.p.x - layout.top.x) * layout.viewW / layout.top.width;
+        s.worldY = (c.p.y - layout.top.y) * layout.viewH / layout.top.height;
     }
 
     auto edge = [&](int b) { return tapped[b] || (held[b] && !gPrevHeld[b]); };
@@ -242,5 +403,47 @@ InputState pollInput(bool* wasTouching) {
     *wasTouching = panelTouch;
     return s;
 }
+
+InputDevice lastInputDevice() { return gLastDevice; }
+
+const char* keyName(Button b) {
+    switch (b) {
+        case Button::A: return keyLabel(key(Action::Use));
+        case Button::B: return keyLabel(key(Action::Dig));
+        case Button::X: return keyLabel(key(Action::BuildPrev));
+        case Button::Y: return keyLabel(key(Action::BuildNext));
+        case Button::L:
+        case Button::R: return keyLabel(key(Action::NextTab));
+    }
+    return "";
+}
+
+const char* actionName(Action a) {
+    static const char* kNames[kActionCount] = {
+        "Move up", "Move down", "Move left", "Move right", "Sprint",
+        "Use / interact", "Dig / back", "Build: previous", "Build: next",
+        "Next panel tab", "Show/hide panel", "Drop item", "Screenshot",
+    };
+    int i = static_cast<int>(a);
+    return i >= 0 && i < kActionCount ? kNames[i] : "";
+}
+
+const char* actionKeyLabel(Action a) { return keyLabel(key(a)); }
+
+int actionKey(Action a) { return key(a); }
+
+void setActionKey(Action a, int k) {
+    int i = static_cast<int>(a);
+    if (i >= 0 && i < kActionCount && k > 0 && k < 512 && !reservedKey(k)) gKeys[i] = k;
+}
+
+void resetBindings() {
+    for (int i = 0; i < kActionCount; i++) gKeys[i] = kDefaultKeys[i];
+    saveSettings();
+}
+
+void beginRebind(Action a) { gRebinding = static_cast<int>(a); }
+
+bool rebindActive() { return gRebinding >= 0; }
 
 } // namespace platform
