@@ -71,6 +71,13 @@ ActionA resolveActionA(const ActionCtxA& c) {
         case Placed::Mailbox: return ActionA::CheckMail;
         case Placed::Campfire:
             if (c.selected == kItemPumpkin) return ActionA::BakePie;
+            return ActionA::OpenStation; // cooking happens over the fire
+        case Placed::Forge:
+        case Placed::Cauldron: return ActionA::OpenStation;
+        case Placed::SapTap: return ActionA::CollectSap;
+        case Placed::Shrine:
+            if (!c.shrineRestored) return ActionA::OfferShrine;
+            if (c.bossReady) return ActionA::SummonBoss;
             break;
         case Placed::Trough: return ActionA::ToggleTrough;
         default: break;
@@ -80,6 +87,10 @@ ActionA resolveActionA(const ActionCtxA& c) {
     // press goes unclaimed unless a later rung wants it).
     if (c.interior && t.placed == Placed::Wall && c.roomEndWall) return ActionA::ExpandWing;
     if (isRestylable(t.placed, c.interior)) return ActionA::Restyle;
+
+    // 1.8 Spirits: calm a wandering ghost, or talk to a housed one.
+    if (c.ghostNear) return ActionA::CalmSpirit;
+    if (c.spiritNear) return ActionA::TalkSpirit;
 
     // 1.9 The clone on/next to the faced tile: cycle its orders.
     if (c.cloneNear) return ActionA::InstructClone;
@@ -259,6 +270,16 @@ void actionLabelA(ActionA a, const ActionCtxA& c, char* out, size_t n) {
         case ActionA::PlaceItem: snprintf(out, n, "Place"); break;
         case ActionA::RideRail: snprintf(out, n, "Ride"); break;
         case ActionA::Eat: snprintf(out, n, "Eat"); break;
+        case ActionA::OpenStation:
+            snprintf(out, n, "%s", t.placed == Placed::Forge      ? "Smith"
+                                   : t.placed == Placed::Cauldron ? "Brew"
+                                                                  : "Cook");
+            break;
+        case ActionA::CollectSap: snprintf(out, n, "Collect"); break;
+        case ActionA::CalmSpirit: snprintf(out, n, "Calm"); break;
+        case ActionA::TalkSpirit: snprintf(out, n, "Talk"); break;
+        case ActionA::OfferShrine: snprintf(out, n, "Offer"); break;
+        case ActionA::SummonBoss: snprintf(out, n, "Summon"); break;
     }
 }
 

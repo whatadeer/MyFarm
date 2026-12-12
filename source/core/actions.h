@@ -49,6 +49,10 @@ enum class ActionA : uint8_t {
     // 11. The survival RPG (appended): eat or drink what you're holding
     // when nothing on the faced tile wants A.
     Eat,
+    // RPG stations and spirits (appended): open the Campfire/Forge/
+    // Cauldron menu, draw sap from a tap, calm a ghost, talk to a housed
+    // spirit, make a shrine offering, or wake its boss.
+    OpenStation, CollectSap, CalmSpirit, TalkSpirit, OfferShrine, SummonBoss,
 };
 
 // Snapshot of everything the A-priority chain needs. Plain data only -
@@ -73,6 +77,10 @@ struct ActionCtxA {
     int seedSpecies = -1;      // crop species index if selected is a seed
     bool standingOnRail = false; // player's own tile is Rail
     bool canEat = false;       // selected is food/drink and it would do something
+    bool ghostNear = false;    // a wandering ghost by the faced tile
+    bool spiritNear = false;   // a housed spirit villager by the faced tile
+    bool shrineRestored = false; // the faced Shrine's school is already lit
+    bool bossReady = false;    // ...and its boss can be summoned now
 };
 
 ActionA resolveActionA(const ActionCtxA& c);
