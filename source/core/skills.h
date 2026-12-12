@@ -23,8 +23,18 @@ enum class Skill : uint8_t {
     Swimming = 8,  // sprint-swimming - levels make hard swimming cheaper
     Mycology = 9,  // mushroom foraging, split out of Foraging - gates the
                    // mushroom tiers (skull mushrooms are for specialists)
+    // The survival RPG (docs/design/rpg.md), save v16. Values match
+    // core::rpg::RpgSkill.
+    Cooking = 10,
+    Smithing = 11,
+    Alchemy = 12,
+    Combat = 13,
+    Spiritcraft = 14,
 };
-constexpr int kSkillCount = 10;
+constexpr int kSkillCount = 15;
+// Skills before the RPG. Saves v13-v15 store exactly these in the skill
+// block; v16 appends the other five in its own block at the end.
+constexpr int kSkillCountV13 = 10;
 
 extern const char* const kSkillNames[kSkillCount];
 

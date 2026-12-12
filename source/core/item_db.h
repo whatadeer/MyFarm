@@ -167,7 +167,11 @@ enum ItemIdValue : ItemId {
     kItemGravestone,
     kItemCandy,
     kItemPumpkinPie,
-    kItemCount,
+    // The survival RPG (docs/design/rpg.md): 66 items and 16 glyph seeds,
+    // named core::rpg::kRpg* in rpg_balance.h, which static_asserts that
+    // they fill exactly this range. Appended - save-safe.
+    kItemRpgFirst,
+    kItemCount = kItemRpgFirst + 82,
 };
 
 enum class ItemCategory : uint8_t {
@@ -176,6 +180,9 @@ enum class ItemCategory : uint8_t {
     Crop,
     Material,
     Placeable,
+    Weapon, // swords and blades (survival RPG): held, never stacked
+    Armour, // helm/body/boots, worn in the armour loadout
+    Food,   // cooked dishes and potions: eaten or drunk anywhere
 };
 
 struct ItemDef {

@@ -6,6 +6,7 @@
 #include "core/gear.h"
 #include "core/survival.h"
 #include "minitest.h"
+#include "bag_helper.h"
 
 using namespace core::rpg;
 
@@ -67,7 +68,7 @@ static void test_old_skills_own_their_recipes() {
 }
 
 static void test_craft_spends_and_gives() {
-    ItemBag bag = {{core::kItemOre, 7}, {core::kItemCoal, 2}};
+    ItemBag bag = bagOf({{core::kItemOre, 7}, {core::kItemCoal, 2}});
     uint32_t rng = 7;
     const Recipe* bar = recipeFor(kRpgCopperBar);
     CraftOutcome o = craft(*bar, bag, 1, 0, rng); // level 1: 0% double
@@ -85,7 +86,7 @@ static void test_craft_spends_and_gives() {
 }
 
 static void test_level_gate() {
-    ItemBag bag = {{kRpgGoldOre, 3}, {core::kItemCoal, 2}};
+    ItemBag bag = bagOf({{kRpgGoldOre, 3}, {core::kItemCoal, 2}});
     uint32_t rng = 1;
     CraftOutcome o = craft(*recipeFor(kRpgGoldBar), bag, 29, 0, rng);
     CHECK(o.result == CraftResult::LevelTooLow);
@@ -97,7 +98,7 @@ static void test_taught_recipes_need_a_teacher() {
     const Recipe* stew = recipeFor(kRpgFishStew);
     const Recipe* soup = recipeFor(kRpgVeggieSoup);
     CHECK(stew->taught && !soup->taught);
-    ItemBag bag = {{core::kItemFishMed, 1}, {core::kItemCarrot, 1}, {core::kItemMilk, 1}};
+    ItemBag bag = bagOf({{core::kItemFishMed, 1}, {core::kItemCarrot, 1}, {core::kItemMilk, 1}});
     CHECK(canCraft(*stew, bag, 99, 0) == CraftResult::NotKnown);
     RecipeMask m = teach(0, *stew);
     CHECK(recipeKnown(*stew, m));
@@ -106,7 +107,7 @@ static void test_taught_recipes_need_a_teacher() {
 }
 
 static void test_stoke_replaces_coal() {
-    ItemBag bag = {{core::kItemOre, 6}};
+    ItemBag bag = bagOf({{core::kItemOre, 6}});
     uint32_t rng = 1;
     int charges = 0;
     const Recipe* bar = recipeFor(kRpgCopperBar);
@@ -117,11 +118,11 @@ static void test_stoke_replaces_coal() {
     CHECK(charges == 1);
     CHECK(countOf(bag, kRpgCopperBar) == 1);
     // A coal-free Forge recipe doesn't use a charge.
-    ItemBag b2 = {{core::kItemWood, 1}, {kRpgCopperBar, 4}};
+    ItemBag b2 = bagOf({{core::kItemWood, 1}, {kRpgCopperBar, 4}});
     o = craft(*recipeFor(kRpgCopperSword), b2, 99, 0, rng, &charges);
     CHECK(o.result == CraftResult::Ok && !o.stoked && charges == 1);
     // Stoke doesn't reach the Cauldron.
-    ItemBag b3 = {{core::kItemMushroom, 2}, {core::kItemHoney, 1}};
+    ItemBag b3 = bagOf({{core::kItemMushroom, 2}, {core::kItemHoney, 1}});
     CHECK(canCraft(*recipeFor(kRpgWarmingBrew), b3, 99, 0, 5) == CraftResult::MissingIngredients);
 }
 
@@ -129,13 +130,13 @@ static void test_doubles_only_for_stackables() {
     CHECK(craftDoubleChancePct(1) == 0);
     CHECK(craftDoubleChancePct(40) == 10);
     CHECK(craftDoubleChancePct(100) == 25);
-    ItemBag bag = {{core::kItemWheat, 3000}};
+    ItemBag bag = bagOf({{core::kItemWheat, 3000}});
     uint32_t rng = 99;
     int doubles = 0;
     for (int i = 0; i < 1000; i++)
         if (craft(*recipeFor(kRpgBread), bag, 100, 0, rng).made == 2) doubles++;
     CHECK(doubles > 180 && doubles < 320);
-    ItemBag wood = {{core::kItemWood, 500}};
+    ItemBag wood = bagOf({{core::kItemWood, 500}});
     for (int i = 0; i < 100; i++)
         CHECK(craft(*recipeFor(kRpgWoodSword), wood, 100, 0, rng).made == 1);
 }
@@ -143,8 +144,8 @@ static void test_doubles_only_for_stackables() {
 static void test_five_ingredient_recipe() {
     const Recipe* r = recipeFor(kRpgPhilosophersSap);
     CHECK(r->inCount == 5);
-    ItemBag bag = {{core::kItemRuby, 1}, {core::kItemDiamond, 1}, {core::kItemEmerald, 1},
-                   {core::kItemAmethyst, 1}, {kRpgSkullcap, 1}};
+    ItemBag bag = bagOf({{core::kItemRuby, 1}, {core::kItemDiamond, 1}, {core::kItemEmerald, 1},
+                   {core::kItemAmethyst, 1}, {kRpgSkullcap, 1}});
     CHECK(canCraft(*r, bag, 75, kAll) == CraftResult::MissingIngredients);
     give(bag, kRpgSkullcap, 1);
     uint32_t rng = 3;

@@ -157,7 +157,9 @@ enum class RestoreResult : uint8_t { Ok, AlreadyRestored, LevelTooLow, MissingOf
 SpellId firstSpellOf(School s);
 // Spends the offering, unlocks the school (and wakes its boss), and gives
 // the first glyph seed into `bag`.
-RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLevel);
+// `overflow` (nullable) gets 1 when the bag had no room for the seed.
+RestoreResult restoreShrine(MagicState& m, School s, ItemBag& bag, int spiritLevel,
+                            int* overflow = nullptr);
 
 // Boss summons at its restored shrine; a defeated boss returns after
 // kBossRematchSec (drops its glyph seed again, never a second shard).

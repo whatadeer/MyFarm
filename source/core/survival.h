@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include <cstdint>
 
 #include "core/rpg_balance.h"
@@ -117,19 +119,20 @@ ConsumeResult consume(SurvivalState& s, ItemId item, int maxHp, ConsumeMods mods
 void castPreserve(SurvivalState& s, int pct);
 
 // --- Knockout ------------------------------------------------------------------
-// Gear (Tool-category items, existing or RPG) and Heart Shards are never lost.
+// Tools, weapons, armour and Heart Shards are never lost.
 bool keptOnKnockout(ItemId item);
 
 struct KnockoutResult {
     bool revivedInPlace = false; // Phoenix Ash caught it
     bool sendHome = false;       // wake at the Camp (spawn if none)
     int hpAfter = 0;
+    // Half of each non-gear stack, taken out of `carried`. The scene drops
+    // these as ground piles at the knockout tile (or a mine satchel).
+    std::vector<ItemStack> dropped;
 };
 
-// Resolves HP reaching 0. `carried` is the inventory grid; whatever is
-// lost is moved out of it into `satchel` (to be dropped as ground items
-// at the knockout tile).
-KnockoutResult knockOut(SurvivalState& s, int maxHp, ItemBag& carried, ItemBag* satchel);
+// Resolves HP reaching 0. `carried` is the inventory grid.
+KnockoutResult knockOut(SurvivalState& s, int maxHp, ItemBag& carried);
 
 // --- Night threats ------------------------------------------------------------
 enum class NightFoe : uint8_t { Wisp = 0, Shade = 1, Frostling = 2, Gravewalker = 3 };

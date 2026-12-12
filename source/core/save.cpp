@@ -187,7 +187,7 @@ std::vector<uint8_t> serializeSave(const GameState& state) {
     w.f32(state.lastFieldPos.y);
     w.i64(state.clockOffset); // v7+
 
-    for (int i = 0; i < kSkillCount; i++) w.u32(state.skillXp[i]);
+    for (int i = 0; i < kSkillCountV13; i++) w.u32(state.skillXp[i]);
     w.f32(state.stamina); // v12+
 
     writeInventory(w, state.inventory);
@@ -281,7 +281,7 @@ bool deserializeSave(const std::vector<uint8_t>& bytes, GameState* outState) {
 
     // Skill-slot count per era: v13 added Mycology (10), v12 added
     // Athletics/Swimming (9), v8 added Building (7), v6-v7 the original six.
-    int skillsInFile = version >= 13 ? kSkillCount
+    int skillsInFile = version >= 13 ? kSkillCountV13
                        : version >= 12 ? 9
                        : version >= 8  ? 7
                                        : 6;
