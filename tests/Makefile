@@ -87,7 +87,6 @@ run: $(BINS)
 #
 #   node tests/js/test_wall_rule.js
 #
-# Add nodejs to the Containerfile if you'd rather have one command cover both.
 JS_TESTS := js/test_wall_rule.js js/test_kit_mirror.js js/mutation_check.js
 
 js:
