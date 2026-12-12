@@ -168,7 +168,7 @@ CraftOutcome craft(const Recipe& r, ItemBag& bag, int skillLevel, RecipeMask tau
     bool stackable = d && d->maxStack > 1;
     if (stackable && static_cast<int>(rpgRand(rng) % 100) < craftDoubleChancePct(skillLevel))
         o.made *= 2;
-    give(bag, r.out, o.made);
+    o.overflow = give(bag, r.out, o.made);
     o.xp = r.xp;
     return o;
 }

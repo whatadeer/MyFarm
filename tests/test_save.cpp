@@ -163,6 +163,103 @@ static void test_unmodified_chunk_regenerates_identically() {
     CHECK(original.decoration == reloaded.decoration);
 }
 
+static void test_rpg_round_trip() {
+    GameState state = GameState::newGame(4242);
+    state.skillXp[static_cast<int>(Skill::Cooking)] = 11;
+    state.skillXp[static_cast<int>(Skill::Spiritcraft)] = 1234;
+    state.hp = 9;
+    state.survival.fullness = 41.5f;
+    state.survival.warmth = 12.0f;
+    state.survival.wetSec = 3.0f;
+    state.survival.preservePct = 150;
+    state.survival.returnCharm = true;
+    state.survival.phoenixPct = 75;
+    state.armour.slot[1] = rpg::kRpgCopperMail;
+    state.magic.sap = 33.0f;
+    state.magic.schoolsUnlocked = 0b0011;
+    state.magic.bossesDefeated = 0b0001;
+    state.magic.harvests[rpg::kSpellQuicken] = 4;
+    state.magic.bossLastKill[0] = 1'700'000'000;
+    state.magic.stokeCharges = -2;
+    state.village.lessonsTaught[2] = 3;
+    state.village.taughtRecipes = 0x8000'0000'0000'0001ull;
+    state.village.blueprints = 0b10;
+    rpg::Spirit sp;
+    sp.kind = rpg::SpiritKind::Angler;
+    sp.seed = 0xDEADBEEF;
+    sp.trust = 7;
+    sp.nextRequestAt = 1'800'000'000;
+    sp.homeX = -40;
+    sp.homeY = 22;
+    state.village.spirits.push_back(sp);
+    state.sapTaps.push_back({5, -6, 123456});
+    MineSatchel sa;
+    sa.floor = 12;
+    sa.x = 3;
+    sa.y = 9;
+    sa.items.add(kItemStone, 17);
+    state.mineSatchels.push_back(sa);
+    Tile& t = state.world.tileAt(4, 4);
+    t.tilled = true;
+    t.enchanted = true;
+    t.quickened = true;
+    state.world.markDirty(4, 4);
+
+    GameState loaded(0);
+    CHECK(deserializeSave(serializeSave(state), &loaded));
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Cooking)] == 11);
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Spiritcraft)] == 1234);
+    CHECK(loaded.hp == 9);
+    CHECK(loaded.survival.fullness == 41.5f && loaded.survival.warmth == 12.0f);
+    CHECK(loaded.survival.wetSec == 3.0f && loaded.survival.preservePct == 150);
+    CHECK(loaded.survival.returnCharm && loaded.survival.phoenixPct == 75);
+    CHECK(loaded.armour.slot[1] == rpg::kRpgCopperMail && loaded.armour.slot[0] == kItemNone);
+    CHECK(loaded.magic.sap == 33.0f && loaded.magic.schoolsUnlocked == 0b0011);
+    CHECK(loaded.magic.bossesDefeated == 1 && loaded.magic.harvests[rpg::kSpellQuicken] == 4);
+    CHECK(loaded.magic.bossLastKill[0] == 1'700'000'000 && loaded.magic.stokeCharges == -2);
+    CHECK(loaded.village.lessonsTaught[2] == 3);
+    CHECK(loaded.village.taughtRecipes == 0x8000'0000'0000'0001ull);
+    CHECK(loaded.village.blueprints == 0b10);
+    CHECK(loaded.village.spirits.size() == 1);
+    if (loaded.village.spirits.size() == 1) {
+        const rpg::Spirit& l = loaded.village.spirits[0];
+        CHECK(l.kind == rpg::SpiritKind::Angler && l.seed == 0xDEADBEEF && l.trust == 7);
+        CHECK(l.nextRequestAt == 1'800'000'000 && l.homeX == -40 && l.homeY == 22);
+    }
+    CHECK(loaded.sapTaps.size() == 1 && loaded.sapTaps[0].y == -6 &&
+          loaded.sapTaps[0].lastCollectedAt == 123456);
+    CHECK(loaded.mineSatchels.size() == 1 && loaded.mineSatchels[0].floor == 12 &&
+          loaded.mineSatchels[0].items.countOf(kItemStone) == 17);
+    Tile lt = loaded.world.tileAt(4, 4);
+    CHECK(lt.tilled && lt.enchanted && lt.quickened);
+}
+
+// A pre-RPG save is this file minus the v16 block at the end (with empty
+// RPG vectors that block is a fixed 185 bytes) and version 15 in byte 4.
+static void test_pre_rpg_save_loads_with_defaults() {
+    GameState state = GameState::newGame(77);
+    state.skillXp[static_cast<int>(Skill::Farming)] = 500;
+    state.world.tileAt(2, 2).tilled = true;
+    state.world.markDirty(2, 2);
+    std::vector<uint8_t> bytes = serializeSave(state);
+    bytes.resize(bytes.size() - 185);
+    bytes[4] = 15;
+    GameState loaded(0);
+    CHECK(deserializeSave(bytes, &loaded));
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Farming)] == 500);
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Combat)] == 0);
+    CHECK(loaded.hp == kMaxHp);
+    CHECK(loaded.survival.fullness == rpg::kFullnessMax);
+    CHECK(loaded.magic.sap == rpg::kSapBase && loaded.magic.schoolsUnlocked == 0);
+    CHECK(loaded.village.spirits.empty() && loaded.sapTaps.empty());
+    Tile lt = loaded.world.tileAt(2, 2);
+    CHECK(lt.tilled && !lt.enchanted && !lt.quickened);
+    // And the v16 file itself is not a truncation of something longer.
+    std::vector<uint8_t> whole = serializeSave(state);
+    whole.resize(whole.size() - 1);
+    CHECK(!deserializeSave(whole, &loaded));
+}
+
 static void test_bad_magic_rejected() {
     std::vector<uint8_t> bytes = serializeSave(GameState::newGame(1));
     bytes[0] = 'X';
@@ -234,6 +331,8 @@ int main() {
     printf("test_save:\n");
     RUN(test_round_trip_preserves_everything);
     RUN(test_unmodified_chunk_regenerates_identically);
+    RUN(test_rpg_round_trip);
+    RUN(test_pre_rpg_save_loads_with_defaults);
     RUN(test_bad_magic_rejected);
     RUN(test_version_mismatch_rejected);
     RUN(test_truncated_buffer_rejected);
