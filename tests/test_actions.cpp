@@ -414,6 +414,10 @@ static void test_rpg_stations_and_spirits() {
     CHECK(core::resolveActionA(g) == ActionA::CalmSpirit);
     g.ghostNear = false;
     CHECK(core::resolveActionA(g) == ActionA::TalkSpirit);
+    // A foe in reach beats even a ground item.
+    g.foeNear = true;
+    g.groundItem = true;
+    CHECK(core::resolveActionA(g) == ActionA::Attack);
 }
 
 static void test_every_action_has_a_label_path() {
@@ -421,7 +425,7 @@ static void test_every_action_has_a_label_path() {
     // of bounds or leave the buffer unterminated (it may legitimately be
     // empty).
     ActionCtxA c;
-    for (int a = 0; a <= static_cast<int>(ActionA::SummonBoss); a++) {
+    for (int a = 0; a <= static_cast<int>(ActionA::Attack); a++) {
         char buf[24];
         memset(buf, 0x7f, sizeof(buf));
         core::actionLabelA(static_cast<ActionA>(a), c, buf, sizeof(buf));

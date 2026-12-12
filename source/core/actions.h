@@ -53,6 +53,8 @@ enum class ActionA : uint8_t {
     // Cauldron menu, draw sap from a tap, calm a ghost, talk to a housed
     // spirit, make a shrine offering, or wake its boss.
     OpenStation, CollectSap, CalmSpirit, TalkSpirit, OfferShrine, SummonBoss,
+    // A night foe or boss in reach: swing at it (outranks everything).
+    Attack,
 };
 
 // Snapshot of everything the A-priority chain needs. Plain data only -
@@ -77,6 +79,7 @@ struct ActionCtxA {
     int seedSpecies = -1;      // crop species index if selected is a seed
     bool standingOnRail = false; // player's own tile is Rail
     bool canEat = false;       // selected is food/drink and it would do something
+    bool foeNear = false;      // a night foe or boss within swing reach
     bool ghostNear = false;    // a wandering ghost by the faced tile
     bool spiritNear = false;   // a housed spirit villager by the faced tile
     bool shrineRestored = false; // the faced Shrine's school is already lit

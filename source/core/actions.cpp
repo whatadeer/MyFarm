@@ -47,6 +47,8 @@ static bool sleepHour(int64_t now) {
 }
 
 ActionA resolveActionA(const ActionCtxA& c) {
+    // -1. Something hostile in reach: fight first, tidy up later.
+    if (c.foeNear) return ActionA::Attack;
     const Tile& t = c.tile;
 
     // 0. A dropped item stack: pick it up, regardless of anything else.
@@ -280,6 +282,7 @@ void actionLabelA(ActionA a, const ActionCtxA& c, char* out, size_t n) {
         case ActionA::TalkSpirit: snprintf(out, n, "Talk"); break;
         case ActionA::OfferShrine: snprintf(out, n, "Offer"); break;
         case ActionA::SummonBoss: snprintf(out, n, "Summon"); break;
+        case ActionA::Attack: snprintf(out, n, "Attack"); break;
     }
 }
 

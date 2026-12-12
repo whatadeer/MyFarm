@@ -419,6 +419,7 @@ void WorldScene::update(float dt, const platform::InputState& rawInput) {
     }
 
     updateSurvival(dt);
+    updateNight(dt);
 
     if (mineFloor_ > 0) {
         updateMine(dt, input);
@@ -624,6 +625,15 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
     };
     if (velX_ != 0.0f && !tryMove(velX_ * dt, 0.0f)) velX_ = 0.0f;
     if (velY_ != 0.0f && !tryMove(0.0f, velY_ * dt)) velY_ = 0.0f;
+    // A hit's shove (night foes, bosses), fading fast.
+    if (knockX_ != 0.0f || knockY_ != 0.0f) {
+        if (!tryMove(knockX_ * dt, 0.0f)) knockX_ = 0.0f;
+        if (!tryMove(0.0f, knockY_ * dt)) knockY_ = 0.0f;
+        float f = 1.0f - 6.0f * dt;
+        knockX_ = f > 0.0f ? knockX_ * f : 0.0f;
+        knockY_ = f > 0.0f ? knockY_ * f : 0.0f;
+        if (std::fabs(knockX_) + std::fabs(knockY_) < 0.2f) knockX_ = knockY_ = 0.0f;
+    }
     moving_ = std::fabs(velX_) + std::fabs(velY_) > 0.3f;
     // Drain only when the sprint actually moves you (shoving a wall at
     // full tilt is free); regen whenever not sprinting.
@@ -1703,6 +1713,19 @@ core::ActionCtxA WorldScene::buildActionCtxA(int32_t tx, int32_t ty, int64_t now
     int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
     c.standingOnRail = state_->world.tileAt(px, py).terrain == core::Terrain::Rail;
     c.canEat = canEatSelected();
+    // The survival RPG: what's alive around the faced tile.
+    if (!c.interior) {
+        c.foeNear = nightActorNear(tx, ty, false) >= 0 ||
+                    (boss_.active && std::fabs(boss_.x - (static_cast<float>(tx) + 0.5f)) <= 1.6f &&
+                     std::fabs(boss_.y - (static_cast<float>(ty) + 0.5f)) <= 1.6f);
+        c.ghostNear = nightActorNear(tx, ty, true) >= 0;
+        c.spiritNear = spiritNear(tx, ty) >= 0;
+    }
+    if (c.tile.placed == core::Placed::Shrine) {
+        int school = c.tile.decoTier & 3;
+        c.shrineRestored = core::rpg::schoolUnlocked(state_->magic, static_cast<core::rpg::School>(school));
+        c.bossReady = !boss_.active && core::rpg::canSummonBoss(state_->magic, school, now);
+    }
     return c;
 }
 
@@ -2323,6 +2346,9 @@ void WorldScene::doContextualAction() {
 
         case core::ActionA::Eat:
             tryEat();
+            return;
+        case core::ActionA::Attack:
+            overworldAttack();
             return;
     }
 }

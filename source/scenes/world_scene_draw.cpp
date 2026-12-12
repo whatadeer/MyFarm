@@ -428,10 +428,11 @@ void WorldScene::draw(const platform::Renderer& renderer) const {
         } else {
             renderer.beginTop(eye, platform::rgba(0x30, 0x40, 0x20, 0xFF));
             drawWorld(renderer, eye);
+            drawNight(renderer, eye);
             if (buildModeActive()) drawBuildGhost(renderer, eye);
             else drawSeedGhost(renderer, eye);
             drawPromptBar(renderer, eye, aLbl, bLbl);
-            drawStaminaBar(renderer, eye, drawVitals(renderer, eye, false));
+            drawStaminaBar(renderer, eye, drawVitals(renderer, eye, boss_.active || !night_.empty()));
             if (chestOpen_) drawChestPeek(renderer, eye);
         }
     }

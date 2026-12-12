@@ -22,6 +22,7 @@
 #include <cstring>
 #include <string>
 
+#include "core/shrine_sites.h"
 #include "core/balance.h"
 #include "core/chunk.h"
 #include "core/clock.h"
@@ -119,6 +120,25 @@ extern "C" const char* myfarm_dev(const char* cmd) {
     } else if (std::sscanf(cmd, "mine %d", &n) == 1 && scenes::WorldScene::devInstance()) {
         scenes::WorldScene::devInstance()->devEnterMine(n);
         std::snprintf(buf, sizeof(buf), "mine floor %d", n);
+    } else if (std::sscanf(cmd, "shrine %d", &n) == 1) {
+        // Stand in front of a school's shrine (0 Bloom, 1 Frost, 2 Ember, 3 Hollow).
+        core::rpg::ShrineSite s = core::rpg::shrineSite(st->worldSeed, static_cast<core::rpg::School>(n & 3));
+        if (scenes::WorldScene::devInstance()) scenes::WorldScene::devInstance()->devStampShrines();
+        st->playerPos.x = static_cast<float>(s.x) + 0.5f;
+        st->playerPos.y = static_cast<float>(s.y + 1) + 0.5f;
+        st->facing = core::Facing::Up;
+        std::snprintf(buf, sizeof(buf), "facing shrine %d at %d,%d", n & 3, s.x, s.y);
+    } else if (std::sscanf(cmd, "ghost %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devSpawnNight(true, n);
+        std::snprintf(buf, sizeof(buf), "ghost kind %d", n);
+    } else if (std::sscanf(cmd, "foe %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devSpawnNight(false, n);
+        std::snprintf(buf, sizeof(buf), "night foe kind %d", n);
+    } else if (std::strncmp(cmd, "rpg", 3) == 0) {
+        std::snprintf(buf, sizeof(buf), "hp %d fullness %.1f warmth %.1f sap %.1f spirits %d schools %d bosses %d recipes %llx",
+                      st->hp, st->survival.fullness, st->survival.warmth, st->magic.sap,
+                      static_cast<int>(st->village.spirits.size()), st->magic.schoolsUnlocked,
+                      st->magic.bossesDefeated, static_cast<unsigned long long>(st->village.taughtRecipes));
     } else if (std::strncmp(cmd, "yard", 4) == 0) {
         // Jump to the nearest graveyard's walkway (Fall biome).
         int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
