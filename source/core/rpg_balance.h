@@ -149,7 +149,7 @@ enum RpgItemId : ItemId {
     kRpgItemEnd = kRpgGlyphSeedFirst + kSpellCount,
 };
 constexpr int kRpgItemCount = kRpgItemEnd - kRpgItemBase;
-static_assert(kRpgItemEnd == kItemCount, "item_db.h's RPG range must match RpgItemId");
+static_assert(static_cast<int>(kRpgItemEnd) == static_cast<int>(kItemCount), "item_db.h's RPG range must match RpgItemId");
 
 inline bool isRpgItem(ItemId id) { return id >= kRpgItemBase && id < kRpgItemEnd; }
 constexpr ItemId glyphSeedFor(SpellId s) {
