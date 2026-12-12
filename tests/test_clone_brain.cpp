@@ -102,10 +102,22 @@ static void test_farmer() {
     core::plantCrop(wet, 0, 0);
     wet.watered = true;
     CHECK(!core::cloneWants(c, wet));
-    // Bare tilled soil: plant something.
+    // Bare tilled soil: plant something - but only with a seed to plant,
+    // or it would stand at the empty bed forever.
     Tile soil;
     soil.tilled = true;
+    CHECK(!core::cloneWants(c, soil));
+    c.hasSeed = true;
     CHECK(core::cloneWants(c, soil));
+}
+
+static void test_catch_up_budget() {
+    CHECK(core::cloneCatchUpActions(0) == 0);
+    CHECK(core::cloneCatchUpActions(5) == 0); // live updates covered it
+    CHECK(core::cloneCatchUpActions(50) == 10); // 5 s per action
+    // A long absence is capped, not unbounded work on load.
+    CHECK(core::cloneCatchUpActions(7 * 24 * 3600) == core::kCloneCatchUpMaxActions);
+    CHECK(core::cloneCatchUpActions(-100) == 0); // clock went backwards
 }
 
 int main() {
@@ -115,6 +127,7 @@ int main() {
     RUN(test_miner);
     RUN(test_forager);
     RUN(test_farmer);
+    RUN(test_catch_up_budget);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

@@ -24,6 +24,11 @@ static void test_round_trip_preserves_everything() {
     state.skillXp[static_cast<int>(Skill::Mycology)] = 12; // v13 slot
     state.clockOffset = 123456; // bed-sleep fast-forward (v7)
     state.stamina = 63.5f;      // mid-recovery sprint fuel (v12)
+    state.clone.exists = true;  // v10, plus its work spot + clock (v14)
+    state.clone.pos = {20.5f, 21.5f};
+    state.clone.task = 4;
+    state.clone.home = {18.5f, 19.5f};
+    state.clone.lastTick = 1700000000;
 
     TamedAnimal hen;
     hen.species = AnimalSpecies::Chicken;
@@ -86,6 +91,10 @@ static void test_round_trip_preserves_everything() {
     CHECK(loaded.skillXp[static_cast<int>(Skill::Mycology)] == 12);
     CHECK(loaded.clockOffset == 123456);
     CHECK(loaded.stamina == 63.5f);
+    CHECK(loaded.clone.exists && loaded.clone.task == 4);
+    CHECK(loaded.clone.pos.x == 20.5f && loaded.clone.pos.y == 21.5f);
+    CHECK(loaded.clone.home.x == 18.5f && loaded.clone.home.y == 19.5f);
+    CHECK(loaded.clone.lastTick == 1700000000);
 
     // Axe-only starter kit from newGame() should have round-tripped too -
     // into the v11 tool belt, not the general grid (every other tool is

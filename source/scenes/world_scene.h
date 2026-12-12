@@ -127,6 +127,13 @@ private:
     // Pull one seed of any species from a nearby chest; returns the
     // species id or -1.
     int cloneTakeSeed();
+    // Its job hunt: the nearest tile within kCloneWorkRadius of its work
+    // spot that its task wants (core/clone_brain decides what counts).
+    bool cloneFindJob(int32_t* outX, int32_t* outY);
+    bool cloneHasSeed(); // a seed it may plant in a chest near its spot
+    // Replays up to `actions` jobs for time spent away - see updateClone.
+    int cloneCatchUp(int actions);
+    bool cloneSilent_ = false; // catch-up: no sounds or leaf poofs
 
     // Wild-patch plant stage 1..3 (3 = ripe, the only forageable stage).
     // Untouched plants cycle on a hash-staggered clock; picked ones grow

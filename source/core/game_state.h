@@ -97,6 +97,13 @@ struct CloneData {
     bool exists = false;
     Vec2f pos;
     uint8_t task = 0; // 0 rest, 1 lumber, 2 mine, 3 forage, 4 farm
+    // Where it works: jobs within kCloneWorkRadius of here, and it walks
+    // back here when idle. Set where the mirror is placed and wherever
+    // you last gave it orders (v14; older saves use pos).
+    Vec2f home;
+    // Wall-clock second it last worked, so time away (app closed, paused,
+    // down the mine, asleep) is caught up on return (v14; 0 = unknown).
+    int64_t lastTick = 0;
 };
 
 // Everything a save file needs to round-trip. Bundled together (rather than

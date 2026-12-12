@@ -7,6 +7,7 @@ namespace core {
 namespace {
 
 constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
+// v14: the clone's work spot (home) and last-worked time, for catch-up.
 // v13: Mycology (10th skill) - mushroom foraging split out of Foraging.
 // Old saves keep their Foraging XP whole; Mycology starts undiscovered.
 // v12: Athletics + Swimming (skills 8-9) and the stamina pool.
@@ -17,7 +18,7 @@ constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
 // older saves load with the missing fields zeroed/empty instead of being
 // treated as "not found" - worlds are big enough now that wiping them
 // over an added field would be rude.
-constexpr uint8_t kVersion = 13;
+constexpr uint8_t kVersion = 14;
 constexpr uint8_t kMinVersion = 6;
 
 class ByteWriter {
@@ -238,6 +239,9 @@ std::vector<uint8_t> serializeSave(const GameState& state) {
     w.f32(state.clone.pos.x);
     w.f32(state.clone.pos.y);
     w.u8(state.clone.task);
+    w.f32(state.clone.home.x); // v14+
+    w.f32(state.clone.home.y);
+    w.i64(state.clone.lastTick);
 
     std::vector<const Chunk*> dirty = state.world.dirtyChunks();
     w.u32(static_cast<uint32_t>(dirty.size()));
@@ -360,6 +364,14 @@ bool deserializeSave(const std::vector<uint8_t>& bytes, GameState* outState) {
         state.clone.pos.x = r.f32();
         state.clone.pos.y = r.f32();
         state.clone.task = r.u8();
+        if (version >= 14) {
+            state.clone.home.x = r.f32();
+            state.clone.home.y = r.f32();
+            state.clone.lastTick = r.i64();
+        } else {
+            state.clone.home = state.clone.pos;
+            state.clone.lastTick = 0;
+        }
         if (!r.ok()) return false;
     }
 

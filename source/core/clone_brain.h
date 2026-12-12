@@ -20,8 +20,16 @@ struct CloneJobCtx {
     int biome = 0;      // biomeAt(sx, sy), for per-variation tree gates
     int wildStage = 3;  // wildStageAt() for pumpkin/sunflower patches
     int64_t now = 0;
+    // Farmer: is there a seed it may plant (a chest near its spot holds
+    // one whose crop your Farming level allows)? Bare soil is only a job
+    // when there is - otherwise it would stand at an empty bed forever.
+    bool hasSeed = false;
 };
 
 bool cloneWants(const CloneJobCtx& c, const Tile& t);
+
+// How many actions `awaySec` seconds of absence is worth (0 when the gap
+// is short enough that live updates already covered it).
+int cloneCatchUpActions(int64_t awaySec);
 
 } // namespace core

@@ -287,18 +287,26 @@ constexpr BuildCost kCostChestGold = {8, 14};
 // column (A on an end wall inside) is a serious construction project.
 constexpr BuildCost kCostExpand = {100, 50};
 
-// The Clone Mirror: the endgame automaton. On top of the raw materials
-// it takes kCloneGemCount of EACH deep-mine gem (ruby/diamond/emerald/
-// amethyst) - the "specialty crystals" that power it. Only one clone
-// can exist at a time.
-constexpr BuildCost kCostClone = {150, 150};
-constexpr int kCloneGemCount = 5;
-// How the clone works: one action per kCloneWorkSec within
-// kCloneWorkRadius tiles of where it stands; yields go into a chest
-// within kCloneChestRadius (or drop at its feet).
+// The Clone Mirror: the mid-game automaton (Building 45). On top of the
+// raw materials it takes kCloneGemCount of EACH deep-mine gem (ruby/
+// diamond/emerald/amethyst) - the "specialty crystals" that power it.
+// Only one clone can exist at a time.
+constexpr BuildCost kCostClone = {60, 60};
+constexpr int kCloneGemCount = 2;
+// How the clone works: one action per kCloneWorkSec on jobs within
+// kCloneWorkRadius tiles of its work spot (where you last gave it
+// orders); yields go into the nearest chest within kCloneChestRadius of
+// that spot, or onto the ground beside it.
 constexpr float kCloneWorkSec = 2.5f;
 constexpr int kCloneWorkRadius = 10;
-constexpr int kCloneChestRadius = 8;
+constexpr int kCloneChestRadius = 12;
+// Time away (app closed, paused, in the mine, asleep) is caught up when
+// you're back: one action per kCloneWorkSec plus kCloneCatchUpTravelSec
+// of walking, for at most kCloneCatchUpMaxSec of absence and
+// kCloneCatchUpMaxActions actions (more than a 21x21 patch can hold).
+constexpr float kCloneCatchUpTravelSec = 2.5f;
+constexpr int64_t kCloneCatchUpMaxSec = 12 * 60 * 60;
+constexpr int kCloneCatchUpMaxActions = 500;
 
 // Building XP per unit of material spent placing something - bigger
 // builds teach more. Levels gate the buildable list (see kBuildables).

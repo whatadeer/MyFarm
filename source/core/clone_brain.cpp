@@ -33,10 +33,18 @@ bool cloneWants(const CloneJobCtx& c, const Tile& t) {
                                         : kWildPatchBalance.levelReq[tier]);
         case 4: // farmer: harvest > water > plant
             return (t.hasCrop && (canHarvest(t, c.now) || !t.watered)) ||
-                   (t.tilled && !t.hasCrop && t.placed == Placed::None);
+                   (c.hasSeed && t.tilled && !t.hasCrop && t.placed == Placed::None);
         default:
             return false;
     }
+}
+
+int cloneCatchUpActions(int64_t awaySec) {
+    if (awaySec <= 5) return 0;
+    if (awaySec > kCloneCatchUpMaxSec) awaySec = kCloneCatchUpMaxSec;
+    double perAction = static_cast<double>(kCloneWorkSec) + static_cast<double>(kCloneCatchUpTravelSec);
+    int n = static_cast<int>(static_cast<double>(awaySec) / perAction);
+    return n > kCloneCatchUpMaxActions ? kCloneCatchUpMaxActions : n;
 }
 
 } // namespace core
