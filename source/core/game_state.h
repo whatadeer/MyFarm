@@ -4,6 +4,10 @@
 #include <vector>
 
 #include "core/balance.h"
+#include "core/gear.h"
+#include "core/magic.h"
+#include "core/spirits.h"
+#include "core/survival.h"
 #include "core/inventory.h"
 #include "core/skills.h"
 #include "core/world.h"
@@ -60,6 +64,22 @@ struct HiveData {
     int32_t x = 0;
     int32_t y = 0;
     int64_t lastCollectedAt = 0;
+};
+
+// One placed Sap Tap's clock, keyed by its tile (same shape as HiveData).
+struct SapTapData {
+    int32_t x = 0;
+    int32_t y = 0;
+    int64_t lastCollectedAt = 0;
+};
+
+// What a knockout down the mine left behind on one floor. One per floor; a
+// second knockout on the same floor merges into it.
+struct MineSatchel {
+    uint16_t floor = 0;
+    uint8_t x = 0;
+    uint8_t y = 0;
+    Inventory items;
 };
 
 // A dropped item stack sitting on the ground, keyed by its tile - the
@@ -145,6 +165,15 @@ struct GameState {
     std::vector<InteriorData> interiors;
     CloneData clone;
     ChunkStore world;
+
+    // The survival RPG (save v16; docs/design/rpg.md).
+    uint8_t hp = kMaxHp;          // half-hearts; max is rpg::maxHpFor(Combat)
+    rpg::SurvivalState survival;  // Fullness, Warmth, buffs
+    rpg::Loadout armour;
+    rpg::MagicState magic;        // Sap, schools, bosses
+    rpg::VillageState village;    // housed spirits, lessons, recipes, blueprints
+    std::vector<SapTapData> sapTaps;
+    std::vector<MineSatchel> mineSatchels;
 
     int skillLevel(Skill s) const { return levelForXp(skillXp[static_cast<int>(s)]); }
 

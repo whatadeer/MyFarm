@@ -18,7 +18,11 @@ constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
 // older saves load with the missing fields zeroed/empty instead of being
 // treated as "not found" - worlds are big enough now that wiping them
 // over an added field would be rude.
-constexpr uint8_t kVersion = 14;
+// v16: the survival RPG - five new skills, HP, Fullness/Warmth/buffs,
+// armour, magic, the spirit village, Sap Taps, mine satchels (one block at
+// the end of the stream), plus glyph-soil bits in each tile's tilled byte.
+// v15 is reserved for the clone list (job board work on PR 11's branch).
+constexpr uint8_t kVersion = 16;
 constexpr uint8_t kMinVersion = 6;
 
 class ByteWriter {
@@ -30,6 +34,11 @@ public:
     }
 
     void i32(int32_t v) { u32(static_cast<uint32_t>(v)); }
+    void u16(uint16_t v) {
+        u8(static_cast<uint8_t>(v & 0xFF));
+        u8(static_cast<uint8_t>(v >> 8));
+    }
+    void u64(uint64_t v) { i64(static_cast<int64_t>(v)); }
 
     void i64(int64_t v) {
         u32(static_cast<uint32_t>(static_cast<uint64_t>(v) & 0xFFFFFFFFu));
@@ -77,6 +86,11 @@ public:
     }
 
     int32_t i32() { return static_cast<int32_t>(u32()); }
+    uint16_t u16() {
+        uint16_t lo = u8();
+        return static_cast<uint16_t>(lo | (u8() << 8));
+    }
+    uint64_t u64() { return static_cast<uint64_t>(i64()); }
 
     int64_t i64() {
         uint32_t lo = u32();
@@ -99,7 +113,9 @@ private:
 
 void writeTile(ByteWriter& w, const Tile& t) {
     w.u8(static_cast<uint8_t>(t.terrain));
-    w.u8(t.tilled ? 1 : 0);
+    // v16 packs enchanted/quickened into the tilled byte. Older saves only
+    // ever wrote 0/1 here, so the bit reads work for every version.
+    w.u8(static_cast<uint8_t>((t.tilled ? 1 : 0) | (t.enchanted ? 2 : 0) | (t.quickened ? 4 : 0)));
     w.u8(t.hasCrop ? 1 : 0);
     w.u8(t.watered ? 1 : 0);
     w.u8(t.cropSpeciesId);
@@ -112,7 +128,10 @@ void writeTile(ByteWriter& w, const Tile& t) {
 
 void readTile(ByteReader& r, Tile* t) {
     t->terrain = static_cast<Terrain>(r.u8());
-    t->tilled = r.u8() != 0;
+    uint8_t soil = r.u8();
+    t->tilled = (soil & 1) != 0;
+    t->enchanted = (soil & 2) != 0;
+    t->quickened = (soil & 4) != 0;
     t->hasCrop = r.u8() != 0;
     t->watered = r.u8() != 0;
     t->cropSpeciesId = r.u8();
@@ -165,6 +184,118 @@ void migrateToolsFromGrid(Inventory* inv, ToolBelt* belt) {
             inv->setSlot(i, kItemNone, 0);
         }
     }
+}
+
+// --- v16: the survival RPG, one block at the end of the stream -------------
+void writeRpg(ByteWriter& w, const GameState& s) {
+    for (int i = kSkillCountV13; i < kSkillCount; i++) w.u32(s.skillXp[i]);
+    w.u8(s.hp);
+    const rpg::SurvivalState& v = s.survival;
+    for (float f : {v.fullness, v.warmth, v.starveT, v.freezeT, v.regenT, v.warmedSec,
+                    v.chillWardSec, v.staminaTonicSec, v.ironskinSec, v.swiftSec,
+                    v.nightWardSec, v.preserveSec, v.wetSec})
+        w.f32(f);
+    w.u16(v.preservePct);
+    w.u8(v.returnCharm ? 1 : 0);
+    w.u8(v.phoenixPct);
+    for (ItemId a : s.armour.slot) w.u32(a);
+    const rpg::MagicState& m = s.magic;
+    w.f32(m.sap);
+    w.u8(m.schoolsUnlocked);
+    w.u8(m.bossesDefeated);
+    for (uint8_t h : m.harvests) w.u8(h);
+    w.u8(m.sapBonusUses);
+    for (int64_t t : m.bossLastKill) w.i64(t);
+    w.u8(m.heartAwakened ? 1 : 0);
+    w.i32(m.stokeCharges);
+    const rpg::VillageState& vil = s.village;
+    for (uint8_t l : vil.lessonsTaught) w.u8(l);
+    w.u64(vil.taughtRecipes);
+    w.u8(vil.blueprints);
+    w.u32(static_cast<uint32_t>(vil.spirits.size()));
+    for (const rpg::Spirit& sp : vil.spirits) {
+        w.u8(static_cast<uint8_t>(sp.kind));
+        w.u32(sp.seed);
+        w.u8(sp.trust);
+        w.i64(sp.nextRequestAt);
+        w.i32(sp.homeX);
+        w.i32(sp.homeY);
+    }
+    w.u32(static_cast<uint32_t>(s.sapTaps.size()));
+    for (const SapTapData& t : s.sapTaps) {
+        w.i32(t.x);
+        w.i32(t.y);
+        w.i64(t.lastCollectedAt);
+    }
+    w.u32(static_cast<uint32_t>(s.mineSatchels.size()));
+    for (const MineSatchel& sa : s.mineSatchels) {
+        w.u16(sa.floor);
+        w.u8(sa.x);
+        w.u8(sa.y);
+        writeInventory(w, sa.items);
+    }
+}
+
+bool readRpg(ByteReader& r, GameState* s) {
+    for (int i = kSkillCountV13; i < kSkillCount; i++) s->skillXp[i] = r.u32();
+    s->hp = r.u8();
+    rpg::SurvivalState& v = s->survival;
+    for (float* f : {&v.fullness, &v.warmth, &v.starveT, &v.freezeT, &v.regenT, &v.warmedSec,
+                     &v.chillWardSec, &v.staminaTonicSec, &v.ironskinSec, &v.swiftSec,
+                     &v.nightWardSec, &v.preserveSec, &v.wetSec})
+        *f = r.f32();
+    v.preservePct = r.u16();
+    v.returnCharm = r.u8() != 0;
+    v.phoenixPct = r.u8();
+    for (ItemId& a : s->armour.slot) a = static_cast<ItemId>(r.u32());
+    rpg::MagicState& m = s->magic;
+    m.sap = r.f32();
+    m.schoolsUnlocked = r.u8();
+    m.bossesDefeated = r.u8();
+    for (uint8_t& h : m.harvests) h = r.u8();
+    m.sapBonusUses = r.u8();
+    for (int64_t& t : m.bossLastKill) t = r.i64();
+    m.heartAwakened = r.u8() != 0;
+    m.stokeCharges = static_cast<int16_t>(r.i32());
+    rpg::VillageState& vil = s->village;
+    for (uint8_t& l : vil.lessonsTaught) l = r.u8();
+    vil.taughtRecipes = r.u64();
+    vil.blueprints = r.u8();
+    uint32_t spirits = r.u32();
+    if (!r.ok() || spirits > 10000) return false;
+    for (uint32_t i = 0; i < spirits; i++) {
+        rpg::Spirit sp;
+        sp.kind = static_cast<rpg::SpiritKind>(r.u8());
+        sp.seed = r.u32();
+        sp.trust = r.u8();
+        sp.nextRequestAt = r.i64();
+        sp.homeX = r.i32();
+        sp.homeY = r.i32();
+        if (!r.ok()) return false;
+        vil.spirits.push_back(sp);
+    }
+    uint32_t taps = r.u32();
+    if (!r.ok()) return false;
+    for (uint32_t i = 0; i < taps; i++) {
+        SapTapData t;
+        t.x = r.i32();
+        t.y = r.i32();
+        t.lastCollectedAt = r.i64();
+        if (!r.ok()) return false;
+        s->sapTaps.push_back(t);
+    }
+    uint32_t satchels = r.u32();
+    if (!r.ok()) return false;
+    for (uint32_t i = 0; i < satchels; i++) {
+        MineSatchel sa;
+        sa.floor = r.u16();
+        sa.x = r.u8();
+        sa.y = r.u8();
+        readInventory(r, &sa.items);
+        if (!r.ok()) return false;
+        s->mineSatchels.push_back(sa);
+    }
+    return r.ok();
 }
 
 } // namespace
@@ -250,6 +381,8 @@ std::vector<uint8_t> serializeSave(const GameState& state) {
         w.i32(chunk->coord.cy);
         for (const Tile& t : chunk->tiles) writeTile(w, t);
     }
+
+    writeRpg(w, state); // v16+
 
     return w.take();
 }
@@ -386,6 +519,8 @@ bool deserializeSave(const std::vector<uint8_t>& bytes, GameState* outState) {
         if (!r.ok()) return false;
         state.world.setChunk(chunk);
     }
+
+    if (version >= 16 && !readRpg(r, &state)) return false;
 
     *outState = std::move(state);
     return true;
