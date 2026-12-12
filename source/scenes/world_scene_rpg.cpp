@@ -208,6 +208,14 @@ void WorldScene::knockOutPlayer() {
         state_->playerPos = {0.5f, 0.5f};
     }
     velX_ = velY_ = 0.0f;
+    knockX_ = knockY_ = 0.0f;
+    // Whatever felled you loses the trail; a breath of grace on waking.
+    for (size_t i = 0; i < night_.size();) {
+        if (!night_[i].ghost) night_.erase(night_.begin() + static_cast<long>(i));
+        else i++;
+    }
+    boss_.active = false;
+    invulnT_ = 3.0f;
     setStatus("You blacked out... and woke at camp.");
     platform::playSfx(platform::Sfx::Hurt);
 }
@@ -498,8 +506,11 @@ void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
     if (statusFrames_ > 0) {
         renderer.drawTextFlat(statusMsg_, 8.0f, 206.0f, 0.4f, platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
     }
-    renderer.drawTextFlat("UP/DOWN choose   A make   B close", 8.0f, 224.0f, 0.38f,
-                          platform::rgba(0x90, 0x98, 0x80, 0xFF));
+    uint32_t hintCol = platform::rgba(0x90, 0x98, 0x80, 0xFF);
+    renderer.drawSpriteFlat(atlas_ui_btn_a_idx, 8.0f, 216.0f, 1.5f);
+    renderer.drawTextFlat("make", 38.0f, 224.0f, 0.36f, hintCol);
+    renderer.drawSpriteFlat(atlas_ui_btn_b_idx, 84.0f, 216.0f, 1.5f);
+    renderer.drawTextFlat("close", 114.0f, 224.0f, 0.36f, hintCol);
 }
 
 // --- Night: foes, wandering ghosts, housed spirits ------------------------------
