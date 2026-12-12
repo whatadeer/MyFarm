@@ -7,6 +7,10 @@ namespace core {
 namespace {
 
 constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
+// v16: the survival RPG - five new skills, HP, Fullness/Warmth/buffs,
+// armour, magic, the spirit village, Sap Taps, mine satchels (one block at
+// the end of the stream), plus glyph-soil bits in each tile's tilled byte.
+// v15: any number of clones (a count, then each clone).
 // v14: the clone's work spot (home) and last-worked time, for catch-up.
 // v13: Mycology (10th skill) - mushroom foraging split out of Foraging.
 // Old saves keep their Foraging XP whole; Mycology starts undiscovered.
@@ -18,10 +22,6 @@ constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
 // older saves load with the missing fields zeroed/empty instead of being
 // treated as "not found" - worlds are big enough now that wiping them
 // over an added field would be rude.
-// v16: the survival RPG - five new skills, HP, Fullness/Warmth/buffs,
-// armour, magic, the spirit village, Sap Taps, mine satchels (one block at
-// the end of the stream), plus glyph-soil bits in each tile's tilled byte.
-// v15 is reserved for the clone list (job board work on PR 11's branch).
 constexpr uint8_t kVersion = 16;
 constexpr uint8_t kMinVersion = 6;
 
@@ -366,13 +366,15 @@ std::vector<uint8_t> serializeSave(const GameState& state) {
         w.u8(in.h);
     }
 
-    w.u8(state.clone.exists ? 1 : 0); // v10+
-    w.f32(state.clone.pos.x);
-    w.f32(state.clone.pos.y);
-    w.u8(state.clone.task);
-    w.f32(state.clone.home.x); // v14+
-    w.f32(state.clone.home.y);
-    w.i64(state.clone.lastTick);
+    w.u32(static_cast<uint32_t>(state.clones.size())); // v15+ (v10-14: one u8 flag)
+    for (const CloneData& cl : state.clones) {
+        w.f32(cl.pos.x);
+        w.f32(cl.pos.y);
+        w.u8(cl.task);
+        w.f32(cl.home.x);
+        w.f32(cl.home.y);
+        w.i64(cl.lastTick);
+    }
 
     std::vector<const Chunk*> dirty = state.world.dirtyChunks();
     w.u32(static_cast<uint32_t>(dirty.size()));
@@ -492,20 +494,38 @@ bool deserializeSave(const std::vector<uint8_t>& bytes, GameState* outState) {
         }
     }
 
-    if (version >= 10) {
-        state.clone.exists = r.u8() != 0;
-        state.clone.pos.x = r.f32();
-        state.clone.pos.y = r.f32();
-        state.clone.task = r.u8();
+    state.clones.clear();
+    if (version >= 15) {
+        uint32_t n = r.u32();
+        if (!r.ok() || n > 0xFFFF) return false;
+        for (uint32_t i = 0; i < n; i++) {
+            CloneData cl;
+            cl.pos.x = r.f32();
+            cl.pos.y = r.f32();
+            cl.task = r.u8();
+            cl.home.x = r.f32();
+            cl.home.y = r.f32();
+            cl.lastTick = r.i64();
+            if (!r.ok()) return false;
+            state.clones.push_back(cl);
+        }
+    } else if (version >= 10) {
+        // One optional clone: an exists flag, then its fields either way.
+        CloneData cl;
+        bool exists = r.u8() != 0;
+        cl.pos.x = r.f32();
+        cl.pos.y = r.f32();
+        cl.task = r.u8();
         if (version >= 14) {
-            state.clone.home.x = r.f32();
-            state.clone.home.y = r.f32();
-            state.clone.lastTick = r.i64();
+            cl.home.x = r.f32();
+            cl.home.y = r.f32();
+            cl.lastTick = r.i64();
         } else {
-            state.clone.home = state.clone.pos;
-            state.clone.lastTick = 0;
+            cl.home = cl.pos;
+            cl.lastTick = 0;
         }
         if (!r.ok()) return false;
+        if (exists) state.clones.push_back(cl);
     }
 
     uint32_t chunkCount = r.u32();

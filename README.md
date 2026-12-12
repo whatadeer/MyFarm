@@ -392,7 +392,9 @@ Both scripts need Pillow (`pip install -r tools/requirements.txt`).
   over floor depth, cows need Herding 12, and the Building list climbs
   all the way to the level-90 Manor (the Clone Mirror, a helper that
   chops, mines, forages, farms, collects from coops, barns and hives,
-  fishes, or hauls dropped piles to a chest around where you give it orders - and
+  fishes, or hauls dropped piles to a chest around where you give it orders;
+  build more mirrors for a whole crew, up to 1000, sharing work through a
+  job board in `core/job_board.h` - and
   catches up on that work while you are away - unlocks at 45) - see `balance.h` and
   `kBuildables`.
 - **Tier recolors are procedural**: the autumn tree, copper/gold rocks,

@@ -108,13 +108,13 @@ struct InteriorData {
     uint8_t h = 0;    // rows, walls included
 };
 
-// The Clone Mirror's crystal double: at most one exists. It stands where
-// it was built, takes orders via A (task cycles Rest -> Lumberjack ->
-// Miner -> Forager -> Farmer), and works nearby nodes/beds, depositing
-// yields into the nearest chest. Transient work state (target, cooldown)
-// lives in WorldScene; only this persists.
+// A Clone Mirror's crystal double. Every mirror you build adds one (up
+// to kMaxClones). Each stands where it was built, takes orders via A
+// (its task cycles through the trades), and works the nodes, beds and
+// buildings around its work spot, depositing into nearby chests.
+// Transient work state (target, cooldown) lives in WorldScene; only this
+// persists.
 struct CloneData {
-    bool exists = false;
     Vec2f pos;
     uint8_t task = 0; // 0 rest, 1 lumber, 2 mine, 3 forage, 4 farm,
                       // 5 ranch, 6 fish, 7 haul
@@ -163,7 +163,7 @@ struct GameState {
     std::vector<HiveData> hives;
     std::vector<GroundItem> groundItems;
     std::vector<InteriorData> interiors;
-    CloneData clone;
+    std::vector<CloneData> clones; // v15 (v10-v14 held at most one)
     ChunkStore world;
 
     // The survival RPG (save v16; docs/design/rpg.md).

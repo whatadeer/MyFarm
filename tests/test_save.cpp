@@ -2,6 +2,8 @@
 // byte buffer (no file I/O - that's platform/save_io.cpp, a thin sdmc
 // wrapper not worth testing without a real 3DS), and rejection of anything
 // that doesn't look like a well-formed save.
+#include <cstring>
+
 #include "core/crop.h"
 #include "core/save.h"
 #include "minitest.h"
@@ -24,11 +26,17 @@ static void test_round_trip_preserves_everything() {
     state.skillXp[static_cast<int>(Skill::Mycology)] = 12; // v13 slot
     state.clockOffset = 123456; // bed-sleep fast-forward (v7)
     state.stamina = 63.5f;      // mid-recovery sprint fuel (v12)
-    state.clone.exists = true;  // v10, plus its work spot + clock (v14)
-    state.clone.pos = {20.5f, 21.5f};
-    state.clone.task = 4;
-    state.clone.home = {18.5f, 19.5f};
-    state.clone.lastTick = 1700000000;
+    core::CloneData cl; // v10, its work spot + clock (v14), many of them (v15)
+    cl.pos = {20.5f, 21.5f};
+    cl.task = 4;
+    cl.home = {18.5f, 19.5f};
+    cl.lastTick = 1700000000;
+    state.clones.push_back(cl);
+    cl.pos = {-3.5f, 7.5f};
+    cl.task = 7;
+    cl.home = {-4.5f, 7.5f};
+    cl.lastTick = 1700000123;
+    state.clones.push_back(cl);
 
     TamedAnimal hen;
     hen.species = AnimalSpecies::Chicken;
@@ -91,10 +99,15 @@ static void test_round_trip_preserves_everything() {
     CHECK(loaded.skillXp[static_cast<int>(Skill::Mycology)] == 12);
     CHECK(loaded.clockOffset == 123456);
     CHECK(loaded.stamina == 63.5f);
-    CHECK(loaded.clone.exists && loaded.clone.task == 4);
-    CHECK(loaded.clone.pos.x == 20.5f && loaded.clone.pos.y == 21.5f);
-    CHECK(loaded.clone.home.x == 18.5f && loaded.clone.home.y == 19.5f);
-    CHECK(loaded.clone.lastTick == 1700000000);
+    CHECK(loaded.clones.size() == 2);
+    if (loaded.clones.size() == 2) {
+        CHECK(loaded.clones[0].task == 4);
+        CHECK(loaded.clones[0].pos.x == 20.5f && loaded.clones[0].pos.y == 21.5f);
+        CHECK(loaded.clones[0].home.x == 18.5f && loaded.clones[0].home.y == 19.5f);
+        CHECK(loaded.clones[0].lastTick == 1700000000);
+        CHECK(loaded.clones[1].task == 7 && loaded.clones[1].home.x == -4.5f);
+        CHECK(loaded.clones[1].lastTick == 1700000123);
+    }
 
     // Axe-only starter kit from newGame() should have round-tripped too -
     // into the v11 tool belt, not the general grid (every other tool is
@@ -222,7 +235,7 @@ static void test_rpg_round_trip() {
 }
 
 // A pre-RPG save is this file minus the v16 block at the end (with empty
-// RPG vectors that block is a fixed 185 bytes) and version 14 in byte 4.
+// RPG vectors that block is a fixed 185 bytes) and version 15 in byte 4.
 static void test_pre_rpg_save_loads_with_defaults() {
     GameState state = GameState::newGame(77);
     state.skillXp[static_cast<int>(Skill::Farming)] = 500;
@@ -230,7 +243,7 @@ static void test_pre_rpg_save_loads_with_defaults() {
     state.world.markDirty(2, 2);
     std::vector<uint8_t> bytes = serializeSave(state);
     bytes.resize(bytes.size() - 185);
-    bytes[4] = 14;
+    bytes[4] = 15;
     GameState loaded(0);
     CHECK(deserializeSave(bytes, &loaded));
     CHECK(loaded.skillXp[static_cast<int>(Skill::Farming)] == 500);
@@ -268,6 +281,52 @@ static void test_truncated_buffer_rejected() {
     CHECK(!deserializeSave(bytes, &loaded));
 }
 
+// A v14 save held at most one clone behind an exists flag; it must load
+// as a one-clone list (and a v14 save without one as an empty list).
+static void test_v14_single_clone_migrates() {
+    GameState state = GameState::newGame(77);
+    CloneData cl;
+    cl.pos = {31.5f, -12.5f};
+    cl.task = 2;
+    cl.home = {30.5f, -12.5f};
+    cl.lastTick = 1700000777;
+    state.clones.push_back(cl);
+    std::vector<uint8_t> v15 = serializeSave(state);
+    // Find the v15 clone block: u32 count 1, then pos.x as little-endian f32.
+    float fx = cl.pos.x;
+    uint8_t fb[4];
+    std::memcpy(fb, &fx, 4);
+    const uint8_t pat[8] = {1, 0, 0, 0, fb[0], fb[1], fb[2], fb[3]};
+    size_t at = 0;
+    int hits = 0;
+    for (size_t i = 0; i + 8 <= v15.size(); i++) {
+        if (std::memcmp(&v15[i], pat, 8) == 0) {
+            at = i;
+            hits++;
+        }
+    }
+    CHECK(hits == 1);
+    if (hits != 1) return;
+    for (int exists = 0; exists <= 1; exists++) {
+        // v14: one u8 exists flag in place of the u32 count, same fields.
+        std::vector<uint8_t> v14(v15.begin(), v15.begin() + static_cast<long>(at));
+        v14.push_back(static_cast<uint8_t>(exists));
+        v14.insert(v14.end(), v15.begin() + static_cast<long>(at) + 4, v15.end());
+        v14[4] = 14;
+        GameState loaded(0);
+        CHECK(deserializeSave(v14, &loaded));
+        if (exists) {
+            CHECK(loaded.clones.size() == 1);
+            if (loaded.clones.size() == 1) {
+                CHECK(loaded.clones[0].task == 2 && loaded.clones[0].pos.x == 31.5f);
+                CHECK(loaded.clones[0].home.x == 30.5f && loaded.clones[0].lastTick == 1700000777);
+            }
+        } else {
+            CHECK(loaded.clones.empty());
+        }
+    }
+}
+
 int main() {
     printf("test_save:\n");
     RUN(test_round_trip_preserves_everything);
@@ -277,6 +336,7 @@ int main() {
     RUN(test_bad_magic_rejected);
     RUN(test_version_mismatch_rejected);
     RUN(test_truncated_buffer_rejected);
+    RUN(test_v14_single_clone_migrates);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

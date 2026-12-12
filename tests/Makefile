@@ -34,7 +34,7 @@ SRCS_test_actions   := test_actions.cpp $(CORE)/actions.cpp $(CORE)/tile.cpp \
 SRCS_test_fishing   := test_fishing.cpp $(CORE)/fishing.cpp $(CORE)/item_db.cpp
 SRCS_test_critters  := test_critters.cpp $(CORE)/critters.cpp $(CORE)/item_db.cpp
 SRCS_test_mine_combat := test_mine_combat.cpp $(CORE)/mine_combat.cpp $(CORE)/item_db.cpp
-SRCS_test_clone_brain := test_clone_brain.cpp $(CORE)/clone_brain.cpp $(CORE)/tile.cpp \
+SRCS_test_clone_brain := test_clone_brain.cpp $(CORE)/clone_brain.cpp $(CORE)/job_board.cpp $(CORE)/tile.cpp \
                        $(CORE)/crop.cpp $(CORE)/item_db.cpp
 SRCS_test_gathering := test_gathering.cpp $(CORE)/gathering.cpp $(CORE)/item_db.cpp
 SRCS_test_cart      := test_cart.cpp $(CORE)/cart.cpp
@@ -62,7 +62,10 @@ all: run js
 $(BUILD):
 	@mkdir -p $(BUILD)
 
-$(BUILD)/%: $(SRCS_$*) $(wildcard $(CORE)/*.h) bag_helper.h | $(BUILD)
+# Second expansion lets each binary depend on its own SRCS_<name> list, so
+# a changed test or core file rebuilds it (headers rebuild everything).
+.SECONDEXPANSION:
+$(BUILD)/%: $$(SRCS_$$*) $(wildcard $(CORE)/*.h) bag_helper.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -o $@ $(SRCS_$*)
 
 run: $(BINS)

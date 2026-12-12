@@ -45,12 +45,12 @@ bool cloneWants(const CloneJobCtx& c, const Tile& t) {
     }
 }
 
-bool cloneWantsPile(int dxHome, int dyHome, int radius, bool chestHasRoom) {
+bool cloneWantsPile(int dxHome, int dyHome, int radius, bool atCloneSpot, bool chestHasRoom) {
     int ax = dxHome < 0 ? -dxHome : dxHome;
     int ay = dyHome < 0 ? -dyHome : dyHome;
     int cheb = ax > ay ? ax : ay;
     if (cheb > radius) return false;
-    if (cheb <= kCloneHomePileRing) return chestHasRoom;
+    if (atCloneSpot || cheb <= kCloneHomePileRing) return chestHasRoom;
     return true;
 }
 

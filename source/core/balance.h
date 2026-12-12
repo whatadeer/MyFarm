@@ -293,6 +293,11 @@ constexpr BuildCost kCostExpand = {100, 50};
 // Only one clone can exist at a time.
 constexpr BuildCost kCostClone = {60, 60};
 constexpr int kCloneGemCount = 2;
+// Clones you can have at once - a city's worth. Measured in the browser
+// with the job board (core/job_board.h): 1000 working clones cost about
+// 0.2 ms a frame live, and catching up 2 hours away (~80k jobs) about
+// 0.2 s on load.
+constexpr int kMaxClones = 1000;
 // How the clone works: one action per kCloneWorkSec on jobs within
 // kCloneWorkRadius tiles of its work spot (where you last gave it
 // orders); yields go into the nearest chest within kCloneChestRadius of
