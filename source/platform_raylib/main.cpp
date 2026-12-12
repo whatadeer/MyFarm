@@ -44,6 +44,12 @@ void mergePresses(platform::InputState* pending, const platform::InputState& in)
     pending->rightPressed |= in.rightPressed;
     if (in.hotbarSlot >= 0) pending->hotbarSlot = in.hotbarSlot;
     if (in.hotbarStep != 0) pending->hotbarStep = in.hotbarStep;
+    pending->dropPressed |= in.dropPressed;
+    if (in.worldClick != 0) {
+        pending->worldClick = in.worldClick;
+        pending->worldX = in.worldX;
+        pending->worldY = in.worldY;
+    }
     if (in.viewTapped) {
         pending->viewTapped = true;
         pending->viewX = in.viewX;

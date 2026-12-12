@@ -112,6 +112,10 @@ void drawKeyCap(const char* key, Rectangle r, Color tint) {
     DrawRectangleRounded(face, 0.3f, 6, Color{0xF4, 0xEC, 0xD6, a});
     float size = face.height * 0.86f;
     Vector2 m = MeasureTextEx(gFont, key, size, 0.0f);
+    if (m.x > face.width * 0.9f) { // "Space", "Shift", "Tab"...
+        size *= face.width * 0.9f / m.x;
+        m = MeasureTextEx(gFont, key, size, 0.0f);
+    }
     DrawTextEx(gFont, key, {face.x + (face.width - m.x) * 0.5f, face.y + (face.height - m.y) * 0.5f}, size, 0.0f,
                Color{0x3a, 0x30, 0x24, a});
 }

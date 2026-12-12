@@ -40,11 +40,21 @@ struct InputState {
     // slider is up).
     bool selectPressed = false;
 
-    // Keyboard/mouse hotbar: a number key picked tool-bar slot
-    // `hotbarSlot` (0-based, -1 = none this frame), or the mouse wheel
-    // stepped the equipped item by `hotbarStep` (+1 next, -1 previous).
+    // Keyboard/mouse/pad hotbar: a number key picked slot `hotbarSlot`
+    // (0-5 = the tool bar, 6-9 = the bag's first four slots via 7/8/9/0;
+    // -1 = none this frame), or the wheel / pad triggers stepped what's
+    // held by `hotbarStep` (+1 next, -1 previous).
     int hotbarSlot = -1;
     int hotbarStep = 0;
+
+    // Drop one of the held item in front of you (keyboard Q by default).
+    bool dropPressed = false;
+
+    // A mouse click on the world view during play: 1 = left (use, like
+    // A), 2 = right (dig, like B), aimed at view point (worldX, worldY).
+    int worldClick = 0;
+    float worldX = 0.0f;
+    float worldY = 0.0f;
 
     // A tap/click on the world view, in its logical pixels (topW x topH) -
     // used by the title screen and the menus drawn over the world.
@@ -73,5 +83,22 @@ InputDevice lastInputDevice();
 // The keyboard key bound to each 3DS-named button, for on-screen prompts.
 enum class Button : uint8_t { A, B, X, Y, L, R };
 const char* keyName(Button b);
+
+// Rebindable keyboard actions (pause menu > Settings > Controls). Arrow
+// keys, Enter/Esc (pause), 1-0 (hotbar) and F11 (fullscreen) are fixed.
+enum class Action : uint8_t {
+    MoveUp, MoveDown, MoveLeft, MoveRight, Sprint,
+    Use, Dig, BuildPrev, BuildNext, NextTab, ToggleBag, Drop, Screenshot,
+    Count,
+};
+const char* actionName(Action a);
+const char* actionKeyLabel(Action a); // e.g. "Space", "F"
+int actionKey(Action a);              // raw key code, for the settings file
+void setActionKey(Action a, int key); // no conflict handling - for loading
+void resetBindings();
+// The next key pressed (other than Esc, which cancels) becomes `a`'s key;
+// an action already on that key takes `a`'s old one. Saves settings.
+void beginRebind(Action a);
+bool rebindActive();
 
 } // namespace platform

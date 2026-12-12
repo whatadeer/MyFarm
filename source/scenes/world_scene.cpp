@@ -33,7 +33,8 @@ void WorldScene::onEnter() {
     selectedTool_ = 0; // defaults to the tool bar's first slot (the Axe)
     paused_ = false;
     pauseSelection_ = 0;
-    settingsOpen_ = false;
+    pausePage_ = PausePage::Main;
+    pauseScroll_ = 0;
     quitRequested_ = false;
     autosaveTimer_ = 0.0f;
     // A Quit to Title from the mine or mid-cast must not carry over.
@@ -268,8 +269,38 @@ void WorldScene::cycleBuildGhost(int dir) {
     buildGhostIdx_ = 0; // list starts with level-1 entries, always legal
 }
 
-void WorldScene::update(float dt, const platform::InputState& input) {
+void WorldScene::update(float dt, const platform::InputState& rawInput) {
     if (!state_) return;
+
+    // A mouse click on the world turns the farmer toward the cursor and
+    // acts like A (left) or B (right) on the tile in front of them.
+    platform::InputState input = rawInput;
+    if (input.worldClick != 0 && !paused_ && !chestOpen_ && !craftOpen_) {
+        if (fishing_.state == 0 && !riding_) {
+            float px = platform::topW() * 0.5f, py = platform::topH() * 0.5f;
+            if (mineFloor_ > 0) {
+                // The mine camera stops at the room's edges (see drawMine).
+                float halfW = platform::topW() / 2.0f / kScreenTilePx;
+                float halfH = platform::topH() / 2.0f / kScreenTilePx;
+                float camX = std::clamp(minePos_.x, halfW, kMineW - halfW);
+                float camY = std::clamp(minePos_.y, halfH, kMineH - halfH);
+                px += (minePos_.x - camX) * kScreenTilePx;
+                py += (minePos_.y - camY) * kScreenTilePx;
+            }
+            float dx = input.worldX - px, dy = input.worldY - py;
+            if (std::fabs(dx) > std::fabs(dy)) {
+                state_->facing = dx > 0 ? core::Facing::Right : core::Facing::Left;
+            } else {
+                state_->facing = dy > 0 ? core::Facing::Down : core::Facing::Up;
+            }
+        }
+        if (input.worldClick == 1) {
+            input.actionPressed = true;
+            input.confirmPressed = true;
+        } else {
+            input.cancelPressed = true;
+        }
+    }
 
     animFrame_++;
 
@@ -624,6 +655,7 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
     if (input.lPressed) cycleHudTab(-1);
     if (input.rPressed) cycleHudTab(1);
     applyHotbarInput(input);
+    if (input.dropPressed) dropSelected();
     if (buildModeActive()) {
         if (input.xPressed) cycleBuildGhost(-1);
         if (input.yPressed) cycleBuildGhost(1);
@@ -736,55 +768,96 @@ void WorldScene::handleCraftInput(const platform::InputState& input) {
     platform::playSfx(platform::Sfx::Harvest);
 }
 
-int WorldScene::pauseRows(PauseRow* out) const {
+int WorldScene::pauseRows(PauseItem* out) const {
     int n = 0;
-    if (!settingsOpen_) {
-        out[n++] = PauseRow::Resume;
-        out[n++] = PauseRow::Save;
-        out[n++] = PauseRow::TeleportHome;
-        out[n++] = PauseRow::Settings;
-        out[n++] = PauseRow::QuitToTitle;
-        return n;
+    switch (pausePage_) {
+        case PausePage::Main:
+            out[n++] = {PauseRow::Resume};
+            out[n++] = {PauseRow::Save};
+            out[n++] = {PauseRow::TeleportHome};
+            out[n++] = {PauseRow::Settings};
+            out[n++] = {PauseRow::QuitToTitle};
+            break;
+        case PausePage::Settings:
+            out[n++] = {PauseRow::Music};
+            out[n++] = {PauseRow::Sound};
+            if (platform::fullscreenSupported()) out[n++] = {PauseRow::Fullscreen};
+            out[n++] = {PauseRow::Controls};
+            if (platform::saveTransferSupported()) {
+                out[n++] = {PauseRow::ExportSave};
+                out[n++] = {PauseRow::ImportSave};
+            }
+            out[n++] = {PauseRow::Back};
+            break;
+        case PausePage::Controls:
+            for (int a = 0; a < static_cast<int>(platform::Action::Count); a++) out[n++] = {PauseRow::Bind, a};
+            out[n++] = {PauseRow::ResetKeys};
+            out[n++] = {PauseRow::Back};
+            break;
     }
-    out[n++] = PauseRow::Music;
-    out[n++] = PauseRow::Sound;
-    if (platform::fullscreenSupported()) out[n++] = PauseRow::Fullscreen;
-    if (platform::saveTransferSupported()) {
-        out[n++] = PauseRow::ExportSave;
-        out[n++] = PauseRow::ImportSave;
-    }
-    out[n++] = PauseRow::Back;
     return n;
 }
 
-void WorldScene::pauseRowLabel(PauseRow row, char* buf, size_t len) const {
-    switch (row) {
-        case PauseRow::Resume: snprintf(buf, len, "Resume"); break;
-        case PauseRow::Save: snprintf(buf, len, "Save"); break;
-        case PauseRow::TeleportHome: snprintf(buf, len, "Teleport Home"); break;
-        case PauseRow::Settings: snprintf(buf, len, "Settings"); break;
-        case PauseRow::QuitToTitle: snprintf(buf, len, "Save & Quit to Title"); break;
+void WorldScene::pauseRowText(const PauseItem& item, char* label, size_t llen, char* value, size_t vlen) const {
+    value[0] = 0;
+    auto pct = [](float v) { return static_cast<int>(v * 100.0f + 0.5f); };
+    switch (item.row) {
+        case PauseRow::Resume: snprintf(label, llen, "Resume"); break;
+        case PauseRow::Save: snprintf(label, llen, "Save"); break;
+        case PauseRow::TeleportHome: snprintf(label, llen, "Teleport Home"); break;
+        case PauseRow::Settings: snprintf(label, llen, "Settings"); break;
+        case PauseRow::QuitToTitle: snprintf(label, llen, "Save & Quit to Title"); break;
         case PauseRow::Music:
-            snprintf(buf, len, "Music  < %d%% >", static_cast<int>(platform::musicVolume() * 100.0f + 0.5f));
+            snprintf(label, llen, "Music");
+            snprintf(value, vlen, "< %d%% >", pct(platform::musicVolume()));
             break;
         case PauseRow::Sound:
-            snprintf(buf, len, "Sound  < %d%% >", static_cast<int>(platform::sfxVolume() * 100.0f + 0.5f));
+            snprintf(label, llen, "Sound");
+            snprintf(value, vlen, "< %d%% >", pct(platform::sfxVolume()));
             break;
         case PauseRow::Fullscreen:
-            snprintf(buf, len, "Fullscreen: %s", platform::isFullscreen() ? "On" : "Off");
+            snprintf(label, llen, "Fullscreen");
+            snprintf(value, vlen, "%s", platform::isFullscreen() ? "On" : "Off");
             break;
-        case PauseRow::ExportSave: snprintf(buf, len, "Download save file"); break;
-        case PauseRow::ImportSave: snprintf(buf, len, "Load save file..."); break;
-        case PauseRow::Back: snprintf(buf, len, "Back"); break;
+        case PauseRow::Controls: snprintf(label, llen, "Controls"); break;
+        case PauseRow::ExportSave: snprintf(label, llen, "Download save file"); break;
+        case PauseRow::ImportSave: snprintf(label, llen, "Load save file..."); break;
+        case PauseRow::Back: snprintf(label, llen, "Back"); break;
+        case PauseRow::Bind: {
+            auto a = static_cast<platform::Action>(item.arg);
+            snprintf(label, llen, "%s", platform::actionName(a));
+            bool waiting = platform::rebindActive() && pauseSelection_ >= 0 &&
+                           pauseSelection_ == item.arg; // Bind rows come first
+            snprintf(value, vlen, "%s", waiting ? "press a key..." : platform::actionKeyLabel(a));
+            break;
+        }
+        case PauseRow::ResetKeys: snprintf(label, llen, "Reset to defaults"); break;
     }
 }
 
-float WorldScene::pauseRowsTop(int count) const {
-    return std::floor((platform::topH() - count * kPauseRowH) * 0.5f + 12.0f);
+int WorldScene::pauseVisibleRows() const {
+    int fit = static_cast<int>((platform::topH() - 84.0f) / kPauseRowH);
+    return fit < 3 ? 3 : fit;
+}
+
+float WorldScene::pauseRowsTop(int visible) const {
+    return std::floor((platform::topH() - visible * kPauseRowH) * 0.5f + 12.0f);
+}
+
+void WorldScene::openPausePage(PausePage page, int selection) {
+    pausePage_ = page;
+    pauseSelection_ = selection;
+    pauseScroll_ = 0;
 }
 
 void WorldScene::handlePauseInput(const platform::InputState& input) {
-    PauseRow rows[kMaxPauseRows];
+    if (platform::rebindActive()) return; // the platform is waiting for a key
+    if (rebindShown_) { // the key arrived (or Esc): drop the prompt
+        rebindShown_ = false;
+        statusFrames_ = 0;
+    }
+
+    PauseItem rows[kMaxPauseRows];
     int n = pauseRows(rows);
     if (pauseSelection_ >= n) pauseSelection_ = 0;
 
@@ -794,10 +867,16 @@ void WorldScene::handlePauseInput(const platform::InputState& input) {
         pauseSelection_ = (pauseSelection_ + 1) % n;
     }
 
+    // Keep the selection on screen (Controls scrolls).
+    int visible = pauseVisibleRows() < n ? pauseVisibleRows() : n;
+    if (pauseSelection_ < pauseScroll_) pauseScroll_ = pauseSelection_;
+    if (pauseSelection_ >= pauseScroll_ + visible) pauseScroll_ = pauseSelection_ - visible + 1;
+
     if (input.cancelPressed || input.menuPressed) {
-        if (settingsOpen_) {
-            settingsOpen_ = false;
-            pauseSelection_ = 3; // back on "Settings"
+        if (pausePage_ == PausePage::Controls) {
+            openPausePage(PausePage::Settings, 3);
+        } else if (pausePage_ == PausePage::Settings) {
+            openPausePage(PausePage::Main, 3); // back on "Settings"
         } else {
             paused_ = false;
         }
@@ -807,12 +886,15 @@ void WorldScene::handlePauseInput(const platform::InputState& input) {
     bool activate = input.confirmPressed;
     int adjust = input.leftPressed ? -1 : (input.rightPressed ? 1 : 0);
     if (input.viewTapped) {
-        float top = pauseRowsTop(n);
+        float top = pauseRowsTop(visible);
         int row = static_cast<int>(std::floor((input.viewY - top) / kPauseRowH));
-        if (row >= 0 && row < n) {
-            pauseSelection_ = row;
+        if (row >= 0 && row < visible) {
+            pauseSelection_ = pauseScroll_ + row;
             activate = true;
         }
+    }
+    if (input.hotbarStep != 0 && n > visible) { // the wheel scrolls long pages
+        pauseSelection_ = std::clamp(pauseSelection_ + input.hotbarStep, 0, n - 1);
     }
     if (!activate && adjust == 0) return;
 
@@ -825,9 +907,9 @@ void WorldScene::handlePauseInput(const platform::InputState& input) {
         return nv < 0.0f ? 0.0f : (nv > 1.0f ? 1.0f : nv);
     };
 
-    PauseRow row = rows[pauseSelection_];
-    if (adjust != 0 && row != PauseRow::Music && row != PauseRow::Sound) return;
-    switch (row) {
+    const PauseItem& item = rows[pauseSelection_];
+    if (adjust != 0 && item.row != PauseRow::Music && item.row != PauseRow::Sound) return;
+    switch (item.row) {
         case PauseRow::Resume:
             paused_ = false;
             break;
@@ -842,8 +924,7 @@ void WorldScene::handlePauseInput(const platform::InputState& input) {
             paused_ = false;
             break;
         case PauseRow::Settings:
-            settingsOpen_ = true;
-            pauseSelection_ = 0;
+            openPausePage(PausePage::Settings, 0);
             break;
         case PauseRow::QuitToTitle:
             paused_ = false;
@@ -862,6 +943,9 @@ void WorldScene::handlePauseInput(const platform::InputState& input) {
         case PauseRow::Fullscreen:
             platform::toggleFullscreen();
             break;
+        case PauseRow::Controls:
+            openPausePage(PausePage::Controls, 0);
+            break;
         case PauseRow::ExportSave:
             platform::saveToDisk(*state_);
             autosaveTimer_ = 0.0f;
@@ -873,14 +957,36 @@ void WorldScene::handlePauseInput(const platform::InputState& input) {
             platform::beginImportSave();
             break;
         case PauseRow::Back:
-            settingsOpen_ = false;
-            pauseSelection_ = 3;
+            if (pausePage_ == PausePage::Controls) openPausePage(PausePage::Settings, 3);
+            else openPausePage(PausePage::Main, 3);
+            break;
+        case PauseRow::Bind:
+            platform::beginRebind(static_cast<platform::Action>(item.arg));
+            setStatus("Press a key for %s (Esc cancels)", platform::actionName(static_cast<platform::Action>(item.arg)));
+            rebindShown_ = true;
+            break;
+        case PauseRow::ResetKeys:
+            platform::resetBindings();
+            setStatus("Controls reset");
             break;
     }
 }
 
 void WorldScene::applyHotbarInput(const platform::InputState& input) {
-    if (input.hotbarSlot >= 0 && input.hotbarSlot < core::kToolSlots) {
+    if (input.hotbarSlot >= core::kToolSlots) {
+        // 7/8/9/0: the bag's first four slots (seeds, saplings, food...).
+        int idx = input.hotbarSlot - core::kToolSlots;
+        if (idx < core::Inventory::slotCount()) {
+            if (idx == selectedSlot_ || state_->inventory.slot(idx).item == core::kItemNone) {
+                selectedSlot_ = -1;
+                selectedTool_ = -1;
+            } else {
+                selectedSlot_ = idx;
+                selectedTool_ = -1;
+            }
+            platform::playSfx(platform::Sfx::Ui);
+        }
+    } else if (input.hotbarSlot >= 0) {
         int idx = input.hotbarSlot;
         if (idx == selectedTool_ || state_->toolBelt.slot(idx).item == core::kItemNone) {
             selectedTool_ = -1; // same convention as tapping the slot again

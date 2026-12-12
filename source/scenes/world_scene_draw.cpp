@@ -2874,30 +2874,40 @@ void WorldScene::drawChestUi(const platform::Renderer& renderer) const {
 }
 
 void WorldScene::drawPauseMenu(const platform::Renderer& renderer) const {
-    PauseRow rows[kMaxPauseRows];
+    PauseItem rows[kMaxPauseRows];
     int n = pauseRows(rows);
-    const float cx = platform::topW() * 0.5f;
-    const float top = pauseRowsTop(n);
-    const float boxW = 220.0f;
+    int visible = pauseVisibleRows() < n ? pauseVisibleRows() : n;
+    const float boxW = pausePage_ == PausePage::Controls ? 300.0f : 240.0f;
+    const float left = std::floor(platform::topW() * 0.5f - boxW * 0.5f);
+    const float valueX = left + (pausePage_ == PausePage::Controls ? 170.0f : 130.0f);
+    const float top = pauseRowsTop(visible);
+    const char* title = pausePage_ == PausePage::Main       ? "Paused"
+                        : pausePage_ == PausePage::Settings ? "Settings"
+                                                            : "Controls";
+    const uint32_t kPick = platform::rgba(0xFF, 0xE8, 0x80, 0xFF);
+    const uint32_t kIdle = platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
+    const uint32_t kValue = platform::rgba(0xB8, 0xC8, 0xE8, 0xFF);
     for (int eye = 0; eye < renderer.eyeCount(); eye++) {
         renderer.beginTop(eye, platform::rgba(0x10, 0x10, 0x18, 0xFF));
-        renderer.drawText(settingsOpen_ ? "Settings" : "Paused", cx - boxW * 0.5f, top - 34.0f, 0.0f, eye, 0.8f,
-                          platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
-        char label[48];
-        for (int i = 0; i < n; i++) {
-            float y = top + i * kPauseRowH;
+        renderer.drawText(title, left, top - 34.0f, 0.0f, eye, 0.8f, platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
+        if (pauseScroll_ > 0) renderer.drawText("^", left + boxW - 6.0f, top - 18.0f, 0.0f, eye, 0.5f, kValue);
+        if (pauseScroll_ + visible < n)
+            renderer.drawText("v", left + boxW - 6.0f, top + visible * kPauseRowH - 4.0f, 0.0f, eye, 0.5f, kValue);
+        char label[48], value[32];
+        for (int v = 0; v < visible; v++) {
+            int i = pauseScroll_ + v;
+            float y = top + v * kPauseRowH;
             bool sel = i == pauseSelection_;
             if (sel) {
-                renderer.fillRect(cx - boxW * 0.5f - 8.0f, y, boxW + 16.0f, kPauseRowH - 4.0f,
+                renderer.fillRect(left - 8.0f, y, boxW + 16.0f, kPauseRowH - 4.0f,
                                   platform::rgba(0x2e, 0x30, 0x40, 0xFF));
             }
-            pauseRowLabel(rows[i], label, sizeof(label));
-            uint32_t color = sel ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF) : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
-            renderer.drawText(label, cx - boxW * 0.5f, y + 3.0f, 0.0f, eye, kPauseTextScale, color);
+            pauseRowText(rows[i], label, sizeof(label), value, sizeof(value));
+            renderer.drawText(label, left, y + 3.0f, 0.0f, eye, kPauseTextScale, sel ? kPick : kIdle);
+            if (value[0]) renderer.drawText(value, valueX, y + 3.0f, 0.0f, eye, kPauseTextScale, sel ? kPick : kValue);
         }
         if (statusFrames_ > 0) {
-            renderer.drawText(statusMsg_, cx - boxW * 0.5f, top + n * kPauseRowH + 10.0f, 0.0f, eye, 0.5f,
-                              platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
+            renderer.drawText(statusMsg_, left, top + visible * kPauseRowH + 10.0f, 0.0f, eye, 0.5f, kPick);
         }
     }
     renderer.beginBottom(platform::rgba(0x10, 0x10, 0x18, 0xFF));

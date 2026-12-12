@@ -3,6 +3,7 @@
 #include "platform/system.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@
 
 #include "core/save.h"
 #include "platform/audio.h"
+#include "platform/input.h"
 #include "platform/log.h"
 #include "platform_raylib/layout.h"
 #include "platform_raylib/paths.h"
@@ -75,12 +77,21 @@ void toggleFullscreen() {
 void loadSettings() {
     FILE* f = std::fopen(settingsPath().c_str(), "r");
     if (!f) return;
-    char key[32];
-    float v = 0.0f;
-    while (std::fscanf(f, " %31[^=]=%f", key, &v) == 2) {
-        std::string k = key;
-        if (k == "music") setMusicVolume(v);
-        else if (k == "sfx") setSfxVolume(v);
+    char line[64];
+    while (std::fgets(line, sizeof(line), f)) {
+        char k[32];
+        float v = 0.0f;
+        if (std::sscanf(line, " %31[^=]=%f", k, &v) != 2) continue;
+        std::string key = k;
+        if (key == "music") {
+            setMusicVolume(v);
+        } else if (key == "sfx") {
+            setSfxVolume(v);
+        } else if (key.rfind("key", 0) == 0) {
+            int a = std::atoi(key.c_str() + 3);
+            if (a >= 0 && a < static_cast<int>(Action::Count))
+                setActionKey(static_cast<Action>(a), static_cast<int>(v));
+        }
     }
     std::fclose(f);
 }
@@ -89,6 +100,8 @@ void saveSettings() {
     FILE* f = std::fopen(settingsPath().c_str(), "w");
     if (!f) return;
     std::fprintf(f, "music=%.2f\nsfx=%.2f\n", musicVolume(), sfxVolume());
+    for (int a = 0; a < static_cast<int>(Action::Count); a++)
+        std::fprintf(f, "key%d=%d\n", a, actionKey(static_cast<Action>(a)));
     std::fclose(f);
     rl::persistSaves();
 }

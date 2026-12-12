@@ -89,17 +89,24 @@ music and sound volume, fullscreen, and on the web **Download save file**
 / **Load save file...** to back a farm up or move it between devices (a
 loaded file is only used if it is a valid MyFarm save).
 
-| Input | Keyboard | Gamepad | Touch |
+| Input | Keyboard + mouse (defaults) | Gamepad | Touch |
 |---|---|---|---|
 | Move | WASD / arrows (hold Shift to sprint) | left stick (rim sprints) / d-pad | virtual stick (rim sprints) |
-| A / B | E, Space, Z, J / F, X, K | south / east | A / B buttons |
-| X / Y | C, U / V, I | north / west | X / Y buttons |
-| L / R | Q / R | bumpers | L / R |
+| A (use, interact) | Space, or left-click toward a tile | south | A button |
+| B (dig, demolish, back) | F, or right-click toward a tile | east | B button |
+| X / Y (Hammer: build previous/next) | C / V | north / west | X / Y buttons |
+| Panel tabs (L / R) | Tab / Shift+Tab | bumpers | L / R |
+| Show/hide the panel | E | - | BAG |
+| What you're holding | 1-6 tool bar, 7/8/9/0 first four bag slots, mouse wheel steps through everything | triggers step through everything | tap a slot |
+| Drop one of the held item | Q | - | DROP on the panel |
 | START / SELECT | Enter, Esc / F2 | start / back | START / SELECT |
-| Pick a tool-bar slot | 1-6, or the mouse wheel to step through everything | - | tap the slot |
 | Fullscreen | F11 | - | - |
-| Bottom-screen taps | click the panel | - | tap the panel |
-| Menus (title, pause) | click an entry | - | tap an entry |
+| Panel and menus | click | - | tap |
+
+Every keyboard action except the arrows, Enter/Esc, the number keys and
+F11 can be rebound in **Settings > Controls** (picking a key another
+action uses swaps the two; Reset to defaults puts them back). Bindings
+live in `settings.txt` beside the save.
 
 Button prompts follow whatever you last used: key caps (E, F, ...) on a
 keyboard, A/B/X/Y on a gamepad or touch screen.
