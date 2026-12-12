@@ -299,6 +299,9 @@ constexpr int kCloneGemCount = 2;
 // that spot, or onto the ground beside it.
 constexpr float kCloneWorkSec = 2.5f;
 constexpr int kCloneWorkRadius = 10;
+// Rings around its work spot where a clone piles its haul when no chest
+// near the spot has room.
+constexpr int kCloneHomePileRing = 3;
 constexpr int kCloneChestRadius = 12;
 // Time away (app closed, paused, in the mine, asleep) is caught up when
 // you're back: one action per kCloneWorkSec plus kCloneCatchUpTravelSec

@@ -96,7 +96,8 @@ struct InteriorData {
 struct CloneData {
     bool exists = false;
     Vec2f pos;
-    uint8_t task = 0; // 0 rest, 1 lumber, 2 mine, 3 forage, 4 farm
+    uint8_t task = 0; // 0 rest, 1 lumber, 2 mine, 3 forage, 4 farm,
+                      // 5 ranch, 6 fish, 7 haul
     // Where it works: jobs within kCloneWorkRadius of here, and it walks
     // back here when idle. Set where the mirror is placed and wherever
     // you last gave it orders (v14; older saves use pos).

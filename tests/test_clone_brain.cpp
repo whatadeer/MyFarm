@@ -120,6 +120,48 @@ static void test_catch_up_budget() {
     CHECK(core::cloneCatchUpActions(-100) == 0); // clock went backwards
 }
 
+static void test_rancher() {
+    core::CloneJobCtx c;
+    c.task = 5;
+    core::Tile coop;
+    coop.placed = core::Placed::Coop;
+    CHECK(!core::cloneWants(c, coop)); // nothing due yet
+    c.produceReady = true;
+    CHECK(core::cloneWants(c, coop));
+    core::Tile hive;
+    hive.placed = core::Placed::Beehive;
+    CHECK(core::cloneWants(c, hive));
+    core::Tile grass; // readiness alone isn't a job without a building
+    CHECK(!core::cloneWants(c, grass));
+}
+
+static void test_fisher() {
+    core::CloneJobCtx c;
+    c.task = 6;
+    core::Tile water;
+    water.terrain = core::Terrain::Water;
+    CHECK(!core::cloneWants(c, water)); // mid-lake: nowhere to stand
+    c.shore = true;
+    CHECK(core::cloneWants(c, water));
+    water.placed = core::Placed::Bridge;
+    CHECK(!core::cloneWants(c, water));
+    core::Tile grass;
+    CHECK(!core::cloneWants(c, grass));
+}
+
+static void test_hauler() {
+    core::CloneJobCtx c;
+    c.task = 7;
+    core::Tile grass;
+    CHECK(!core::cloneWants(c, grass)); // works piles, not tiles
+    const int R = core::kCloneWorkRadius;
+    CHECK(core::cloneWantsPile(6, -2, R, false));  // out in the field
+    CHECK(!core::cloneWantsPile(R + 1, 0, R, true)); // beyond its patch
+    // Its own drop pile: only worth moving into a chest with room.
+    CHECK(!core::cloneWantsPile(1, 2, R, false));
+    CHECK(core::cloneWantsPile(1, 2, R, true));
+}
+
 int main() {
     printf("test_clone_brain:\n");
     RUN(test_resting_wants_nothing);
@@ -127,6 +169,9 @@ int main() {
     RUN(test_miner);
     RUN(test_forager);
     RUN(test_farmer);
+    RUN(test_rancher);
+    RUN(test_fisher);
+    RUN(test_hauler);
     RUN(test_catch_up_budget);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;

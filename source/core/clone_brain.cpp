@@ -34,9 +34,24 @@ bool cloneWants(const CloneJobCtx& c, const Tile& t) {
         case 4: // farmer: harvest > water > plant
             return (t.hasCrop && (canHarvest(t, c.now) || !t.watered)) ||
                    (c.hasSeed && t.tilled && !t.hasCrop && t.placed == Placed::None);
+        case 5: // rancher: coops, barns and hives with produce due
+            return (t.placed == Placed::Coop || t.placed == Placed::Barn ||
+                    t.placed == Placed::Beehive) &&
+                   c.produceReady;
+        case 6: // fisher: open water at the shore
+            return t.terrain == Terrain::Water && t.placed == Placed::None && c.shore;
         default:
-            return false;
+            return false; // hauler works ground piles (cloneWantsPile), not tiles
     }
+}
+
+bool cloneWantsPile(int dxHome, int dyHome, int radius, bool chestHasRoom) {
+    int ax = dxHome < 0 ? -dxHome : dxHome;
+    int ay = dyHome < 0 ? -dyHome : dyHome;
+    int cheb = ax > ay ? ax : ay;
+    if (cheb > radius) return false;
+    if (cheb <= kCloneHomePileRing) return chestHasRoom;
+    return true;
 }
 
 int cloneCatchUpActions(int64_t awaySec) {

@@ -391,7 +391,8 @@ Both scripts need Pillow (`pip install -r tools/requirements.txt`).
   species has a Farming level to plant, mine ores layer Mining levels
   over floor depth, cows need Herding 12, and the Building list climbs
   all the way to the level-90 Manor (the Clone Mirror, a helper that
-  chops, mines, forages or farms around where you give it orders - and
+  chops, mines, forages, farms, collects from coops, barns and hives,
+  fishes, or hauls dropped piles to a chest around where you give it orders - and
   catches up on that work while you are away - unlocks at 45) - see `balance.h` and
   `kBuildables`.
 - **Tier recolors are procedural**: the autumn tree, copper/gold rocks,

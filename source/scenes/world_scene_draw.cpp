@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "atlas.h"
+#include "core/clone_brain.h"
 #include "core/balance.h"
 #include "core/clock.h"
 #include "core/crop.h"
@@ -2373,8 +2374,10 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             float cFeetY = (cl.pos.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 16.0f;
             items[count++] = {cl.pos.y + 0.5f, ccx - 24.0f, cFeetY - 48.0f, spr, 0.8f, false,
                               platform::rgba(140, 220, 255, 255)};
-            static const int kTaskIcons[5] = {-1, atlas_tool_axe_idx, atlas_tool_pickaxe_idx,
-                                              atlas_item_berries_idx, atlas_crop_wheat_seed_idx};
+            static const int kTaskIcons[core::kCloneTaskCount] = {
+                -1, atlas_tool_axe_idx, atlas_tool_pickaxe_idx, atlas_item_berries_idx,
+                atlas_crop_wheat_seed_idx, atlas_item_egg_idx, atlas_tool_rod_idx,
+                atlas_chest_oak_idx};
             if (cl.task != 0 && count < kQueueMax - 1) {
                 float ibob = std::sin(static_cast<float>(animFrame_) / 10.0f) * 2.0f;
                 items[count++] = {cl.pos.y + 0.51f, ccx - 16.0f, cFeetY - 84.0f + ibob,

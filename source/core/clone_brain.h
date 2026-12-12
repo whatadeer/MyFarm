@@ -11,7 +11,10 @@
 
 namespace core {
 
-// Tasks: 0 resting, 1 lumberjack, 2 miner, 3 forager, 4 farmer.
+// Tasks: 0 resting, 1 lumberjack, 2 miner, 3 forager, 4 farmer,
+// 5 rancher, 6 fisher, 7 hauler.
+constexpr int kCloneTaskCount = 8;
+
 struct CloneJobCtx {
     uint8_t task = 0;
     int loggingLv = 1;
@@ -24,9 +27,21 @@ struct CloneJobCtx {
     // one whose crop your Farming level allows)? Bare soil is only a job
     // when there is - otherwise it would stand at an empty bed forever.
     bool hasSeed = false;
+    // Rancher: this Coop/Barn has a grown animal whose produce is due, or
+    // this Beehive's honey is ready (the scene reads the animal/hive data).
+    bool produceReady = false;
+    // Fisher: this water tile touches land, so there's somewhere to stand.
+    bool shore = false;
 };
 
 bool cloneWants(const CloneJobCtx& c, const Tile& t);
+
+// Hauler: is the ground pile (dx, dy) from its work spot worth carrying?
+// Piles out in the field always are. Piles at the spot itself (within
+// kCloneHomePileRing, where clones drop their haul when no chest has
+// room) only when a chest near the spot has room for them - otherwise it
+// would pick the pile up and put it straight back down forever.
+bool cloneWantsPile(int dxHome, int dyHome, int radius, bool chestHasRoom);
 
 // How many actions `awaySec` seconds of absence is worth (0 when the gap
 // is short enough that live updates already covered it).

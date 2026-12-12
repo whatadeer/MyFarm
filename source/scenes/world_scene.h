@@ -130,7 +130,10 @@ private:
     // Its job hunt: the nearest tile within kCloneWorkRadius of its work
     // spot that its task wants (core/clone_brain decides what counts).
     bool cloneFindJob(int32_t* outX, int32_t* outY);
-    bool cloneHasSeed(); // a seed it may plant in a chest near its spot
+    bool cloneHasSeed();
+    bool cloneProduceReady(const core::Tile& t, int32_t x, int32_t y, int64_t now);
+    bool isShore(int32_t x, int32_t y);
+    bool cloneChestRoom(core::ItemId item); // a seed it may plant in a chest near its spot
     // Replays up to `actions` jobs for time spent away - see updateClone.
     int cloneCatchUp(int actions);
     bool cloneSilent_ = false; // catch-up: no sounds or leaf poofs

@@ -1280,27 +1280,39 @@ bool WorldScene::tryTame(WildAnimal& wild, int64_t now) {
     return true;
 }
 
+// Per-animal produce: barns can mix cows, pigs, and alpacas, so the
+// product and clock come from each resident, not the building. Shared
+// by your own collecting and the rancher clone's.
+static core::ItemId animalProduct(core::AnimalSpecies s) {
+    switch (s) {
+        case core::AnimalSpecies::Chicken: return core::kItemEgg;
+        case core::AnimalSpecies::Cow: return core::kItemMilk;
+        case core::AnimalSpecies::Pig: return core::kItemMushroom;
+        case core::AnimalSpecies::Alpaca: return core::kItemHay;
+        default: return core::kItemNone; // cats: company only
+    }
+}
+
+static int32_t animalInterval(core::AnimalSpecies s) {
+    switch (s) {
+        case core::AnimalSpecies::Chicken: return core::kEggIntervalSec;
+        case core::AnimalSpecies::Cow: return core::kMilkIntervalSec;
+        case core::AnimalSpecies::Pig: return core::kTruffleIntervalSec;
+        default: return core::kAlpacaHayIntervalSec;
+    }
+}
+
+// A grown resident of the building at (tx, ty) with produce due.
+static bool animalProduceDue(const core::TamedAnimal& a, int64_t now) {
+    return animalProduct(a.species) != core::kItemNone &&
+           core::elapsedAtLeast(a.tamedAt, now, core::kBabyGrowSec) &&
+           core::elapsedAtLeast(a.lastCollectedAt, now, animalInterval(a.species));
+}
+
 void WorldScene::collectProduce(int32_t tx, int32_t ty, core::Placed building, int64_t now) {
     (void)building;
-    // Per-animal produce: barns can mix cows, pigs, and alpacas now, so
-    // the product and clock come from each resident, not the building.
-    auto productOf = [](core::AnimalSpecies s) {
-        switch (s) {
-            case core::AnimalSpecies::Chicken: return core::kItemEgg;
-            case core::AnimalSpecies::Cow: return core::kItemMilk;
-            case core::AnimalSpecies::Pig: return core::kItemMushroom;
-            case core::AnimalSpecies::Alpaca: return core::kItemHay;
-            default: return core::kItemNone; // cats: company only
-        }
-    };
-    auto intervalOf = [](core::AnimalSpecies s) -> int32_t {
-        switch (s) {
-            case core::AnimalSpecies::Chicken: return core::kEggIntervalSec;
-            case core::AnimalSpecies::Cow: return core::kMilkIntervalSec;
-            case core::AnimalSpecies::Pig: return core::kTruffleIntervalSec;
-            default: return core::kAlpacaHayIntervalSec;
-        }
-    };
+    auto productOf = animalProduct;
+    auto intervalOf = animalInterval;
 
     int collected = 0;
     bool anyBaby = false;
@@ -1906,13 +1918,14 @@ void WorldScene::doContextualAction() {
 
         // 1.9 The clone on/next to the faced tile: cycle its orders.
         case core::ActionA::InstructClone: {
-            state_->clone.task = static_cast<uint8_t>((state_->clone.task + 1) % 5);
+            state_->clone.task =
+                static_cast<uint8_t>((state_->clone.task + 1) % core::kCloneTaskCount);
             // It works around wherever you give it orders.
             state_->clone.home = state_->clone.pos;
             state_->clone.lastTick = core::nowSeconds();
             cloneWork_.hasTarget = false;
-            static const char* kTaskNames[5] = {"Resting", "Lumberjack", "Miner", "Forager",
-                                                "Farmer"};
+            static const char* kTaskNames[core::kCloneTaskCount] = {
+                "Resting", "Lumberjack", "Miner", "Forager", "Farmer", "Rancher", "Fisher", "Hauler"};
             setStatus("Clone: %s", kTaskNames[state_->clone.task]);
             platform::playSfx(platform::Sfx::Chime);
             return;
@@ -2501,6 +2514,21 @@ bool WorldScene::cloneFindJob(int32_t* outX, int32_t* outY) {
     constexpr int R = core::kCloneWorkRadius;
     float bestD = 1e30f;
     bool found = false;
+    // Hauler: its jobs are the ground piles, not tiles - walk the list.
+    if (cl.task == 7) {
+        for (const core::GroundItem& g : state_->groundItems) {
+            if (!core::cloneWantsPile(g.x - hx, g.y - hy, R, cloneChestRoom(g.item))) continue;
+            float dx = static_cast<float>(g.x) + 0.5f - px, dy = static_cast<float>(g.y) + 0.5f - py;
+            float d = dx * dx + dy * dy;
+            if (d < bestD) {
+                bestD = d;
+                *outX = g.x;
+                *outY = g.y;
+                found = true;
+            }
+        }
+        return found;
+    }
     // Jobs around its work spot, not around wherever it happens to stand,
     // so it never wanders off across the map; nearest to it wins.
     for (int32_t sy = hy - R; sy <= hy + R; sy++) {
@@ -2508,6 +2536,8 @@ bool WorldScene::cloneFindJob(int32_t* outX, int32_t* outY) {
             const core::Tile& t = state_->world.tileAt(sx, sy);
             jc.biome = static_cast<int>(core::biomeAt(state_->worldSeed, sx, sy));
             jc.wildStage = wildStageAt(t, sx, sy, now);
+            if (cl.task == 5) jc.produceReady = cloneProduceReady(t, sx, sy, now);
+            if (cl.task == 6) jc.shore = t.terrain == core::Terrain::Water && isShore(sx, sy);
             if (!core::cloneWants(jc, t)) continue;
             float dx = static_cast<float>(sx) + 0.5f - px, dy = static_cast<float>(sy) + 0.5f - py;
             float d = dx * dx + dy * dy;
@@ -2548,6 +2578,7 @@ void WorldScene::updateClone(float dt) {
     // night's sleep): do that work now, like crops catch up on load.
     if (cl.task != 0 && cl.lastTick > 0) {
         int owed = core::cloneCatchUpActions(now - cl.lastTick);
+        if (cl.task == 6) owed /= 2; // every catch waits on a bite
         if (owed > 0) {
             int done = cloneCatchUp(owed);
             if (done > 0) setStatus("Clone caught up: %d jobs", done);
@@ -2577,6 +2608,11 @@ void WorldScene::updateClone(float dt) {
         cloneWork_.stuckT = 0.0f;
         if (cloneWork_.cd <= 0.0f) {
             cloneWork_.cd = core::kCloneWorkSec;
+            // A fisher waits on the bite like you do.
+            if (cl.task == 6) {
+                cloneWork_.cd += core::castBiteDelay(
+                    rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
+            }
             cloneAct(cloneWork_.tx, cloneWork_.ty);
             cloneWork_.hasTarget = false;
         }
@@ -2726,9 +2762,81 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                 }
             }
             break;
+        case 5: { // rancher: everything due in the coop/barn, or the honey
+            if (t.placed == core::Placed::Beehive) {
+                core::HiveData* hive = state_->hiveAt(tx, ty);
+                if (hive && core::elapsedAtLeast(hive->lastCollectedAt, now, core::kHoneyIntervalSec)) {
+                    hive->lastCollectedAt = now;
+                    cloneDeposit(core::kItemHoney, 1);
+                    if (nearPlayer) platform::playSfx(platform::Sfx::Harvest);
+                }
+                break;
+            }
+            int got = 0;
+            for (core::TamedAnimal& a : state_->animals) {
+                if (a.homeX != tx || a.homeY != ty || !animalProduceDue(a, now)) continue;
+                a.lastCollectedAt = now;
+                cloneDeposit(animalProduct(a.species), 1);
+                got++;
+            }
+            if (got > 0 && nearPlayer) platform::playSfx(platform::Sfx::Harvest);
+            break;
+        }
+        case 6: { // fisher: the same catch table as your rod
+            if (t.terrain != core::Terrain::Water) break;
+            core::CatchRoll c = core::rollCatch(state_->skillLevel(core::Skill::Fishing), rngState_);
+            cloneDeposit(c.item, 1);
+            if (nearPlayer) platform::playSfx(platform::Sfx::Splash);
+            break;
+        }
+        case 7: { // hauler: carry the pile to a chest (or its spot)
+            for (size_t i = 0; i < state_->groundItems.size(); i++) {
+                core::GroundItem g = state_->groundItems[i];
+                if (g.x != tx || g.y != ty) continue;
+                state_->groundItems.erase(state_->groundItems.begin() + static_cast<long>(i));
+                cloneDeposit(g.item, g.count);
+                if (nearPlayer) platform::playSfx(platform::Sfx::Ui);
+                break;
+            }
+            break;
+        }
         default:
             break;
     }
+}
+
+bool WorldScene::cloneProduceReady(const core::Tile& t, int32_t x, int32_t y, int64_t now) {
+    if (t.placed == core::Placed::Beehive) {
+        const core::HiveData* hive = state_->hiveAt(x, y);
+        return hive && core::elapsedAtLeast(hive->lastCollectedAt, now, core::kHoneyIntervalSec);
+    }
+    if (t.placed != core::Placed::Coop && t.placed != core::Placed::Barn) return false;
+    for (const core::TamedAnimal& a : state_->animals) {
+        if (a.homeX == x && a.homeY == y && animalProduceDue(a, now)) return true;
+    }
+    return false;
+}
+
+bool WorldScene::isShore(int32_t x, int32_t y) {
+    static const int kN[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const auto& n : kN) {
+        const core::Tile& nt = state_->world.tileAt(x + n[0], y + n[1]);
+        if (nt.terrain != core::Terrain::Water && nt.terrain != core::Terrain::Hole) return true;
+    }
+    return false;
+}
+
+bool WorldScene::cloneChestRoom(core::ItemId item) {
+    const core::CloneData& cl = state_->clone;
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    for (const core::ChestData& c : state_->chests) {
+        int64_t d = static_cast<int64_t>(c.x - hx) * (c.x - hx) + static_cast<int64_t>(c.y - hy) * (c.y - hy);
+        if (d > static_cast<int64_t>(core::kCloneChestRadius) * core::kCloneChestRadius) continue;
+        core::Inventory probe = c.items;
+        if (probe.add(item, 1) > 0) return true;
+    }
+    return false;
 }
 
 void WorldScene::cloneDeposit(core::ItemId item, int count) {
@@ -2757,10 +2865,13 @@ void WorldScene::cloneDeposit(core::ItemId item, int count) {
     // rather than at each job keeps the haul in one place to collect.
     int32_t ccx = hx;
     int32_t ccy = hy;
-    for (int r = 0; r <= 3; r++) {
+    int64_t depositNow = core::nowSeconds();
+    for (int r = 0; r <= core::kCloneHomePileRing; r++) {
         for (int32_t y = ccy - r; y <= ccy + r; y++) {
             for (int32_t x = ccx - r; x <= ccx + r; x++) {
                 if (std::max(std::abs(x - ccx), std::abs(y - ccy)) != r) continue; // ring only
+                // Not in the pond, not inside a tree: somewhere you can walk to it.
+                if (core::blocksMovement(state_->world.tileAt(x, y), false, depositNow)) continue;
                 core::GroundItem* existing = state_->groundItemAt(x, y);
                 if (existing && existing->item == item && existing->count + left <= 0xFFFF) {
                     existing->count = static_cast<uint16_t>(existing->count + left);
