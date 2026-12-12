@@ -54,17 +54,20 @@ void TitleScene::continueGame() {
 void TitleScene::draw(const platform::Renderer& renderer) const {
     for (int eye = 0; eye < renderer.eyeCount(); eye++) {
         renderer.beginTop(eye, platform::rgba(0x1a, 0x2a, 0x14, 0xFF));
-        renderer.drawSprite(atlas_prop_tree_idx, 40.0f, 30.0f, 0.6f, eye, 3.0f);
-        renderer.drawSprite(atlas_crop_wheat_3_idx, 320.0f, 90.0f, 0.4f, eye, 3.0f);
-        renderer.drawSprite(atlas_player_down_0_idx, 180.0f, 60.0f, 0.5f, eye, 3.0f);
-        renderer.drawText("MyFarm", 140.0f, 20.0f, 0.2f, eye, 1.0f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
+        // Laid out for 400x240, centered in whatever size the view is.
+        const float ox = (platform::topW() - 400.0f) / 2.0f;
+        const float oy = (platform::topH() - 240.0f) / 2.0f;
+        renderer.drawSprite(atlas_prop_tree_idx, ox + 40.0f, oy + 30.0f, 0.6f, eye, 3.0f);
+        renderer.drawSprite(atlas_crop_wheat_3_idx, ox + 320.0f, oy + 90.0f, 0.4f, eye, 3.0f);
+        renderer.drawSprite(atlas_player_down_0_idx, ox + 180.0f, oy + 60.0f, 0.5f, eye, 3.0f);
+        renderer.drawText("MyFarm", ox + 140.0f, oy + 20.0f, 0.2f, eye, 1.0f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
 
         uint32_t newGameColor = selection_ == 0 ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF) : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
-        renderer.drawText("New Game", 160.0f, 160.0f, 0.2f, eye, 0.7f, newGameColor);
+        renderer.drawText("New Game", ox + 160.0f, oy + 160.0f, 0.2f, eye, 0.7f, newGameColor);
 
         if (hasSave_) {
             uint32_t continueColor = selection_ == 1 ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF) : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
-            renderer.drawText("Continue", 160.0f, 185.0f, 0.2f, eye, 0.7f, continueColor);
+            renderer.drawText("Continue", ox + 160.0f, oy + 185.0f, 0.2f, eye, 0.7f, continueColor);
         }
     }
 

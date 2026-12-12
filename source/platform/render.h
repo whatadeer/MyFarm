@@ -2,12 +2,6 @@
 
 #include <cstdint>
 
-#if defined(__3DS__)
-#include <3ds.h>
-#include <citro2d.h>
-#include <citro3d.h>
-#endif
-
 namespace platform {
 
 // RGBA8 packed exactly like citro2d's C2D_Color32 (r in the low byte), so
@@ -17,21 +11,27 @@ constexpr uint32_t rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
            (static_cast<uint32_t>(b) << 16) | (static_cast<uint32_t>(a) << 24);
 }
 
-// Logical screen sizes the scenes draw in. Every backend presents these
-// two surfaces - the 3DS as its two physical screens, the raylib build as
-// a world view plus a slide-up/stacked touch panel.
-inline constexpr float kTopW = 400.0f;
-inline constexpr float kTopH = 240.0f;
+// Logical sizes the scenes draw in. The world view ("top") follows the
+// window: its size changes when the window does, so scene code reads it
+// through topW()/topH() every frame instead of assuming a fixed screen. It
+// never drops below kMinTopW x kMinTopH (the original 3DS top screen) or
+// grows past kMaxTopW x kMaxTopH. The panel ("bottom": inventory, skills,
+// chests, crafting) stays a fixed 320x240 surface, scaled to fit.
+inline constexpr float kMinTopW = 400.0f;
+inline constexpr float kMinTopH = 240.0f;
+inline constexpr float kMaxTopW = 640.0f;
+inline constexpr float kMaxTopH = 480.0f;
 inline constexpr float kBottomW = 320.0f;
 inline constexpr float kBottomH = 240.0f;
 
-// citro2d/citro3d boot, the sprite atlas, and the stereoscopic dual-eye
-// draw helpers - reuses the exact pattern proven in the sibling
-// homeassist-ds project's source/ui_common.c (stereo_shift()): draw the
-// same scene twice per frame, once per eye render target, with each
-// sprite's X position offset by depth * slider (sign flipped per eye).
-// Only the top screen is stereoscopic; the bottom (touch) screen renders
-// once, flat.
+// Current world-view size in logical pixels, fixed for the whole frame
+// (updated by Renderer::beginFrame()).
+float topW();
+float topH();
+
+// Draws the two logical surfaces. The `eye` / `stereoDepth` parameters
+// are left over from the 3DS's stereoscopic screen: they are accepted and
+// ignored (eyeCount() is always 1).
 class Renderer {
 public:
     bool init();
@@ -68,29 +68,17 @@ public:
     void fillRect(float x, float y, float w, float h, uint32_t color, float z = 0.0f) const;
     void fillCircle(float cx, float cy, float radius, uint32_t color, float z = 0.0f) const;
 
-    // How many times a frame the top screen is drawn: 2 on the 3DS (one
-    // per eye for the stereoscopic slider), 1 everywhere else.
+    // How many times a frame the top screen is drawn. Always 1 now; kept
+    // so the scenes' per-eye loops still compile.
     int eyeCount() const;
 
     bool ready() const;
 
 private:
-#if defined(__3DS__)
-    C3D_RenderTarget* top_ = nullptr;
-    C3D_RenderTarget* topRight_ = nullptr;
-    C3D_RenderTarget* bottom_ = nullptr;
-    C2D_SpriteSheet atlas_ = nullptr;
-    C2D_Font font_ = nullptr;
-    C2D_TextBuf textBuf_ = nullptr;
-#else
     bool ready_ = false;
-#endif
 };
 
-// STEREO_MAX_PARALLAX_PX * osGet3DSliderState() * depth, sign flipped per
-// eye - same technique as homeassist-ds/source/ui_common.c's
-// stereo_shift(), ported here since this project draws through the
-// Renderer class rather than free functions.
+// Always 0 (no stereoscopy). Kept for the scenes' draw calls.
 float stereoShift(float depth, int eye);
 
 } // namespace platform

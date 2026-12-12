@@ -1,6 +1,7 @@
 #include "platform_raylib/layout.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "platform/render.h"
 
@@ -45,6 +46,26 @@ void placeTouchControls(Layout& l, Rectangle area) {
     l.buttons[kVBag] = {0, 0, 0, 0};
 }
 
+// Picks the world view's logical size for `area` (window pixels) and where
+// it lands. Aims for ~300 logical rows (about nine tiles tall), kept
+// between kMin* and kMax* in each direction; when the area's shape can't
+// satisfy both, the view is letterboxed inside it.
+void fitView(Layout& l, Rectangle area) {
+    constexpr float kTargetRows = 300.0f;
+    float lo = std::max(area.width / kMaxTopW, area.height / kMaxTopH); // zoomed out as far as allowed
+    float hi = std::min(area.width / kMinTopW, area.height / kMinTopH); // zoomed in as far as needed
+    float s = area.height / kTargetRows;
+    if (lo <= hi) s = std::clamp(s, lo, hi);
+    else s = hi;
+    if (s <= 0.0f) s = 1.0f;
+    float vw = std::clamp(std::floor(area.width / s), kMinTopW, kMaxTopW);
+    float vh = std::clamp(std::floor(area.height / s), kMinTopH, kMaxTopH);
+    l.viewW = vw;
+    l.viewH = vh;
+    float dw = vw * s, dh = vh * s;
+    l.top = {area.x + (area.width - dw) * 0.5f, area.y + (area.height - dh) * 0.5f, dw, dh};
+}
+
 } // namespace
 
 Layout computeLayout(int width, int height) {
@@ -55,14 +76,16 @@ Layout computeLayout(int width, int height) {
     l.portrait = H > W * 1.05f;
 
     if (l.portrait) {
-        float topH = W * kTopH / kTopW;
+        // World view gets up to 3/4 of the width in height (never more than
+        // half the window); the panel fills the width below it.
+        float topH = std::min(W * 0.75f, H * 0.5f);
         float bottomScale = W / kBottomW;
         // Keep at least ~30% of the height for the thumbs when touch is on.
         float maxBottomH = H - topH - (l.touchUi ? H * 0.3f : 0.0f);
         if (bottomScale * kBottomH > maxBottomH) bottomScale = std::max(0.5f, maxBottomH / kBottomH);
         float bw = kBottomW * bottomScale;
         float bh = kBottomH * bottomScale;
-        l.top = {0, 0, W, topH};
+        fitView(l, {0, 0, W, topH});
         l.bottom = {(W - bw) * 0.5f, topH, bw, bh};
         l.showBottom = true;
         if (l.touchUi) placeTouchControls(l, {0, topH + bh, W, H - topH - bh});
@@ -70,16 +93,16 @@ Layout computeLayout(int width, int height) {
     }
 
     l.showBottom = gPanelOpen;
-    // World : panel = 1 : 0.75 scale, side by side.
-    float span = l.showBottom ? kTopW + kBottomW * 0.75f : kTopW;
-    float s = std::min(W / span, H / kTopH);
-    float tw = kTopW * s, th = kTopH * s;
-    float x0 = (W - span * s) * 0.5f;
-    l.top = {x0, (H - th) * 0.5f, tw, th};
+    float worldW = W;
     if (l.showBottom) {
-        float bw = kBottomW * s * 0.75f, bh = kBottomH * s * 0.75f;
-        l.bottom = {x0 + tw, (H - bh) * 0.5f, bw, bh};
+        // Panel docked on the right: at most a third of the width and 60%
+        // of the height; the world view takes everything else.
+        float ps = std::min(H * 0.6f / kBottomH, W * 0.33f / kBottomW);
+        float bw = kBottomW * ps, bh = kBottomH * ps;
+        worldW = W - bw;
+        l.bottom = {worldW, (H - bh) * 0.5f, bw, bh};
     }
+    fitView(l, {0, 0, worldW, H});
     if (l.touchUi) {
         // Overlay the lower half of the window.
         placeTouchControls(l, {0, H * 0.45f, W, H * 0.55f});

@@ -518,8 +518,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
     float camX = minePos_.x;
     float camY = minePos_.y;
     // Clamp the camera to the room so the void never shows.
-    float halfW = kTopScreenW / 2.0f / kScreenTilePx;
-    float halfH = kTopScreenH / 2.0f / kScreenTilePx;
+    float halfW = platform::topW() / 2.0f / kScreenTilePx;
+    float halfH = platform::topH() / 2.0f / kScreenTilePx;
     if (camX < halfW) camX = halfW;
     if (camX > kMineW - halfW) camX = kMineW - halfW;
     if (camY < halfH) camY = halfH;
@@ -550,10 +550,10 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                                         atlas_node_ruby_idx, atlas_node_diamond_idx,
                                         atlas_node_emerald_idx, atlas_node_amethyst_idx};
 
-    int32_t tileMinX = static_cast<int32_t>(std::floor(camX)) - 7;
-    int32_t tileMaxX = static_cast<int32_t>(std::floor(camX)) + 7;
-    int32_t tileMinY = static_cast<int32_t>(std::floor(camY)) - 5;
-    int32_t tileMaxY = static_cast<int32_t>(std::floor(camY)) + 5;
+    int32_t tileMinX = static_cast<int32_t>(std::floor(camX)) - visibleTileRadiusX();
+    int32_t tileMaxX = static_cast<int32_t>(std::floor(camX)) + visibleTileRadiusX();
+    int32_t tileMinY = static_cast<int32_t>(std::floor(camY)) - visibleTileRadiusY();
+    int32_t tileMaxY = static_cast<int32_t>(std::floor(camY)) + visibleTileRadiusY();
 
     // Ground + walls + rails. Out-of-bounds tiles render as solid rock,
     // so the map border reads as thick mountain (dark tops above the
@@ -561,8 +561,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
     for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
         for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
             bool oob = tx < 0 || ty < 0 || tx >= kMineW || ty >= kMineH;
-            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
             uint8_t k = oob ? 1 : mine_[ty][tx];
             auto openCell = [&](int32_t x, int32_t y) {
                 return x >= 0 && y >= 0 && x < kMineW && y < kMineH && mine_[y][x] != 1 &&
@@ -760,15 +760,15 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
         float depth;
         bool flip = false;
     };
-    constexpr int kMaxDrawables = 320;
+    constexpr int kMaxDrawables = 1200; // sized for the largest world view (kMaxTopW x kMaxTopH, 640x480)
     Drawable items[kMaxDrawables];
     int count = 0;
     for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
         for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
             if (tx < 0 || ty < 0 || tx >= kMineW || ty >= kMineH) continue;
             if (count >= kMaxDrawables - 2) break;
-            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
             float baseY = static_cast<float>(ty) + 1.0f;
             uint8_t k = mine_[ty][tx];
             if (k != 1 && k != 6) {
@@ -802,8 +802,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
     }
     for (const MineEnemy& e : foes_) {
         if (e.hurtT > 0.0f && (animFrame_ % 4) < 2) continue; // hit flash
-        float cx = (e.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-        float feetY = (e.y - camY) * kScreenTilePx + kTopScreenH / 2.0f + 12.0f;
+        float cx = (e.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float feetY = (e.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 12.0f;
         if (count >= kMaxDrawables - 2) break;
         if (e.kind == 0) {
             int f = e.hopping ? 2 : (animFrame_ / 16) % 2;
@@ -842,8 +842,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
     }
     // Player (blinks while invulnerable).
     if (invulnT_ <= 0.0f || (animFrame_ % 6) < 3) {
-        float cx = (minePos_.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-        float feetY = (minePos_.y - camY) * kScreenTilePx + kTopScreenH / 2.0f + 16.0f;
+        float cx = (minePos_.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float feetY = (minePos_.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 16.0f;
         bool acting = actionTimer_ > 0;
         float half = acting ? 32.0f : 24.0f;
         float height = acting ? 64.0f : 48.0f;
@@ -871,17 +871,17 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
 
     // It's dark down here - a heavy tint, pushed back by your torchlight
     // and the exit lantern.
-    renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH, platform::rgba(6, 4, 12, 120));
-    float pcx = (minePos_.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-    float pcy = (minePos_.y - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+    renderer.fillRect(0.0f, 0.0f, platform::topW(), platform::topH(), platform::rgba(6, 4, 12, 120));
+    float pcx = (minePos_.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+    float pcy = (minePos_.y - camY) * kScreenTilePx + platform::topH() / 2.0f;
     renderer.fillCircle(pcx, pcy, 78.0f, platform::rgba(255, 200, 110, 26));
     renderer.fillCircle(pcx, pcy, 44.0f, platform::rgba(255, 214, 128, 30));
     for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
         for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
             if (tx < 0 || ty < 0 || tx >= kMineW || ty >= kMineH) continue;
             if (mine_[ty][tx] != 3) continue;
-            float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float gy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float gy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
             renderer.fillCircle(gx, gy, 40.0f, platform::rgba(255, 190, 96, 34));
         }
     }
@@ -921,7 +921,7 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
     }
     char depth[24];
     snprintf(depth, sizeof(depth), "Floor %d", mineFloor_);
-    renderer.drawText(depth, 330.0f, 8.0f, 0.95f, eye, 0.55f, platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
+    renderer.drawText(depth, platform::topW() - 70.0f, 8.0f, 0.95f, eye, 0.55f, platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
 }
 
 void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
@@ -929,10 +929,10 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     float camY = state_->playerPos.y;
     int64_t now = core::nowSeconds();
 
-    int32_t tileMinX = static_cast<int32_t>(std::floor(camX)) - 7;
-    int32_t tileMaxX = static_cast<int32_t>(std::floor(camX)) + 7;
-    int32_t tileMinY = static_cast<int32_t>(std::floor(camY)) - 5;
-    int32_t tileMaxY = static_cast<int32_t>(std::floor(camY)) + 5;
+    int32_t tileMinX = static_cast<int32_t>(std::floor(camX)) - visibleTileRadiusX();
+    int32_t tileMaxX = static_cast<int32_t>(std::floor(camX)) + visibleTileRadiusX();
+    int32_t tileMinY = static_cast<int32_t>(std::floor(camY)) - visibleTileRadiusY();
+    int32_t tileMaxY = static_cast<int32_t>(std::floor(camY)) + visibleTileRadiusY();
 
     static const int kGrassVariants[6] = {atlas_tile_grass_1_idx, atlas_tile_grass_2_idx,
                                           atlas_tile_grass_3_idx, atlas_tile_grass_4_idx,
@@ -1041,8 +1041,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
         for (int32_t tx = tileMinX; tx <= tileMaxX; tx++) {
             const core::Tile& tile = state_->world.tileAt(tx, ty);
-            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
             // Interior band: anything outside a stamped room is void.
             if (ty > kInteriorViewY && tile.terrain != core::Terrain::Floor) {
                 renderer.fillRect(sx, sy, kScreenTilePx, kScreenTilePx,
@@ -1410,7 +1410,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     // (the visible area can't overflow the queue on singles); every
     // SECOND push guards on kQueueMax - 1, and two-part sprites guard on
     // kQueueMax - 2 so both halves land or neither.
-    constexpr int kQueueMax = 280;
+    constexpr int kQueueMax = 1200; // sized for the largest world view (kMaxTopW x kMaxTopH, 640x480)
     Drawable items[kQueueMax];
     int count = 0;
 
@@ -1434,8 +1434,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             const core::Tile& tile = state_->world.tileAt(tx, ty);
             // Void tiles in the interior band draw nothing.
             if (ty > kInteriorViewY && tile.terrain != core::Terrain::Floor) continue;
-            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
             float baseY = static_cast<float>(ty) + 1.0f;
 
             if (tile.hasCrop) {
@@ -2077,8 +2077,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                                            {atlas_cat1_0_idx, atlas_cat1_1_idx},
                                            {atlas_cat2_0_idx, atlas_cat2_1_idx}};
 
-        float cx = (wx - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-        float feetY = (wy - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+        float cx = (wx - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float feetY = (wy - camY) * kScreenTilePx + platform::topH() / 2.0f;
         bool chicken = a.species == core::AnimalSpecies::Chicken;
         bool cow = a.species == core::AnimalSpecies::Cow;
         bool grown = core::elapsedAtLeast(a.tamedAt, now, core::kBabyGrowSec);
@@ -2132,8 +2132,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     for (const core::GroundItem& g : state_->groundItems) {
         if (g.x < tileMinX || g.x > tileMaxX || g.y < tileMinY || g.y > tileMaxY) continue;
         if (count >= kQueueMax - 1) break;
-        float sx = (static_cast<float>(g.x) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-        float sy = (static_cast<float>(g.y) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+        float sx = (static_cast<float>(g.x) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float sy = (static_cast<float>(g.y) - camY) * kScreenTilePx + platform::topH() / 2.0f;
         items[count++] = {static_cast<float>(g.y) + 1.0f, sx, sy, spriteForItem(g.item), 0.52f};
     }
 
@@ -2182,8 +2182,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
 
         for (const WildAnimal& w : wild_) {
             if (w.x < tileMinX || w.x > tileMaxX + 1 || w.y < tileMinY || w.y > tileMaxY + 1) continue;
-            float cx = (w.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float feetY = (w.y - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float cx = (w.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float feetY = (w.y - camY) * kScreenTilePx + platform::topH() / 2.0f;
             bool movingNow = std::fabs(w.tx - w.x) + std::fabs(w.ty - w.y) > 0.05f;
             int fastFrame = (animFrame_ / 8) % 2;
             int slowFrame = (animFrame_ / 24) % 2;
@@ -2307,8 +2307,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
 
     // Player (24x24-normalized frames; action poses are 32x32).
     {
-        float cx = (state_->playerPos.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-        float feetY = (state_->playerPos.y - camY) * kScreenTilePx + kTopScreenH / 2.0f + 16.0f;
+        float cx = (state_->playerPos.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float feetY = (state_->playerPos.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 16.0f;
         bool acting = actionTimer_ > 0 && !swimming_;
         float half = acting ? 32.0f : 24.0f;
         float height = acting ? 64.0f : 48.0f;
@@ -2368,8 +2368,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             };
             int spr = cloneWork_.moving ? kCloneWalk[cloneWork_.dir][2 + (animFrame_ / 8) % 2]
                                    : kCloneWalk[cloneWork_.dir][(animFrame_ / 32) % 2];
-            float ccx = (cl.pos.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float cFeetY = (cl.pos.y - camY) * kScreenTilePx + kTopScreenH / 2.0f + 16.0f;
+            float ccx = (cl.pos.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float cFeetY = (cl.pos.y - camY) * kScreenTilePx + platform::topH() / 2.0f + 16.0f;
             items[count++] = {cl.pos.y + 0.5f, ccx - 24.0f, cFeetY - 48.0f, spr, 0.8f, false,
                               platform::rgba(140, 220, 255, 255)};
             static const int kTaskIcons[5] = {-1, atlas_tool_axe_idx, atlas_tool_pickaxe_idx,
@@ -2398,8 +2398,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         for (const TreePoof& p : poofs_) {
             int f = static_cast<int>(p.t / 0.06f);
             if (f > 12 || count >= kQueueMax - 1) continue;
-            float psx = (static_cast<float>(p.tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-            float psy = (static_cast<float>(p.ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+            float psx = (static_cast<float>(p.tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+            float psy = (static_cast<float>(p.ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
             // Frames are cut 11px down from the sheet's 64x48 cell (see
             // TREEFALL_BOX in prep_assets.py), hence -56 + 11*2.
             items[count++] = {static_cast<float>(p.ty) + 1.01f, psx - 64.0f, psy - 34.0f,
@@ -2413,8 +2413,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         core::Vec2f foff = facingOffset();
         int32_t bx = static_cast<int32_t>(std::floor(state_->playerPos.x + foff.x));
         int32_t by = static_cast<int32_t>(std::floor(state_->playerPos.y + foff.y));
-        float bsx = (static_cast<float>(bx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-        float bsy = (static_cast<float>(by) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+        float bsx = (static_cast<float>(bx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+        float bsy = (static_cast<float>(by) - camY) * kScreenTilePx + platform::topH() / 2.0f;
         static const int kBob[4] = {atlas_bob_0_idx, atlas_bob_1_idx, atlas_bob_2_idx,
                                     atlas_bob_3_idx};
         int spr = fishing_.state == 2 ? ((animFrame_ / 6) % 2 ? atlas_bite_1_idx : atlas_bite_0_idx)
@@ -2450,7 +2450,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     // --- Atmosphere: night tint, warm light glows, weather ------------------
     float dark = core::darkness(now);
     if (dark > 0.01f) {
-        renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH,
+        renderer.fillRect(0.0f, 0.0f, platform::topW(), platform::topH(),
                           platform::rgba(10, 14, 38, static_cast<uint8_t>(dark * 150.0f)));
         // Lamps, campfires, and Christmas trees push back the dark.
         for (int32_t ty = tileMinY; ty <= tileMaxY; ty++) {
@@ -2462,8 +2462,8 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                     tile.placed != core::Placed::JackOLantern && !small) {
                     continue;
                 }
-                float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-                float gy = (static_cast<float>(ty) + 0.5f - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+                float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + platform::topW() / 2.0f;
+                float gy = (static_cast<float>(ty) + 0.5f - camY) * kScreenTilePx + platform::topH() / 2.0f;
                 bool flame = tile.placed == core::Placed::Campfire ||
                              tile.placed == core::Placed::JackOLantern || small;
                 float flicker = flame ? 3.0f * std::sin(static_cast<float>(animFrame_) * 0.31f +
@@ -2499,13 +2499,16 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
         bool snowfall = core::biomeAt(state_->worldSeed,
                                       static_cast<int32_t>(std::floor(camX)),
                                       static_cast<int32_t>(std::floor(camY))) == core::Biome::Snow;
-        for (int i = 0; i < 44; i++) {
+        // 44 drops per 400x240 of view, spread over the whole view.
+        const float vw = platform::topW(), vh = platform::topH();
+        const int drops = static_cast<int>(44.0f * vw * vh / (400.0f * 240.0f));
+        for (int i = 0; i < drops; i++) {
             uint32_t h = visHash(i * 31 + 7, 991);
             float fall = snowfall ? 0.9f : 5.5f;
-            float x0 = static_cast<float>(h % 400);
-            float y = std::fmod(static_cast<float>(h / 7 % 240) +
+            float x0 = static_cast<float>(h % static_cast<uint32_t>(vw));
+            float y = std::fmod(static_cast<float>(h / 7 % static_cast<uint32_t>(vh)) +
                                     static_cast<float>(animFrame_) * fall,
-                                260.0f) -
+                                vh + 20.0f) -
                       10.0f;
             float x = x0 + (snowfall
                                 ? std::sin((static_cast<float>(animFrame_) + h) * 0.04f) * 7.0f
@@ -2531,8 +2534,8 @@ void WorldScene::drawBuildGhost(const platform::Renderer& renderer, int eye) con
     bool valid = canPlaceTerrain(item, tx, ty) && canAffordCost(kBuildables[buildGhostIdx_].cost);
 
     float camX = state_->playerPos.x, camY = state_->playerPos.y;
-    float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-    float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+    float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+    float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
 
     uint32_t rectColor = valid ? platform::rgba(0x50, 0xE0, 0x50, 0x60) : platform::rgba(0xE0, 0x50, 0x50, 0x60);
     renderer.fillRect(sx + platform::stereoShift(0.02f, eye), sy, kScreenTilePx, kScreenTilePx, rectColor);
@@ -2549,7 +2552,7 @@ void WorldScene::drawPromptBar(const platform::Renderer& renderer, int eye, cons
     // screen plane (zero stereo depth) - parallax made them hard to read.
     // 16px source at 3x scale = 48px so the glyphs are actually legible.
     float x = 6.0f;
-    const float y = 188.0f;
+    const float y = platform::topH() - 52.0f;
     uint32_t col = platform::rgba(0xFF, 0xFF, 0xEE, 0xFF);
     if (aLbl[0]) {
         renderer.drawSprite(atlas_ui_btn_a_idx, x, y, 0.0f, eye, 3.0f);
@@ -2577,8 +2580,8 @@ void WorldScene::drawSeedGhost(const platform::Renderer& renderer, int eye) cons
     // build) with the same green/red legality tint.
     if (held.item == core::kItemWood) {
         float camX0 = state_->playerPos.x, camY0 = state_->playerPos.y;
-        float gx = (static_cast<float>(tx) - camX0) * kScreenTilePx + kTopScreenW / 2.0f;
-        float gy = (static_cast<float>(ty) - camY0) * kScreenTilePx + kTopScreenH / 2.0f;
+        float gx = (static_cast<float>(tx) - camX0) * kScreenTilePx + platform::topW() / 2.0f;
+        float gy = (static_cast<float>(ty) - camY0) * kScreenTilePx + platform::topH() / 2.0f;
         bool ok = canPlaceTerrain(core::kItemWorkbench, tx, ty) &&
                   canAffordCost(core::kCostWorkbench);
         uint32_t rc = ok ? platform::rgba(0x50, 0xE0, 0x50, 0x50) : platform::rgba(0xE0, 0x50, 0x50, 0x50);
@@ -2608,8 +2611,8 @@ void WorldScene::drawSeedGhost(const platform::Renderer& renderer, int eye) cons
     if (spr < 0) return;
 
     float camX = state_->playerPos.x, camY = state_->playerPos.y;
-    float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + kTopScreenW / 2.0f;
-    float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + kTopScreenH / 2.0f;
+    float sx = (static_cast<float>(tx) - camX) * kScreenTilePx + platform::topW() / 2.0f;
+    float sy = (static_cast<float>(ty) - camY) * kScreenTilePx + platform::topH() / 2.0f;
 
     uint32_t rectColor = valid ? platform::rgba(0x50, 0xE0, 0x50, 0x50) : platform::rgba(0xE0, 0x50, 0x50, 0x50);
     renderer.fillRect(sx + platform::stereoShift(0.02f, eye), sy, kScreenTilePx, kScreenTilePx, rectColor);
@@ -2870,7 +2873,9 @@ void WorldScene::drawPauseMenu(const platform::Renderer& renderer) const {
         for (int i = 0; i < kPauseOptionCount; i++) {
             uint32_t color = i == pauseSelection_ ? platform::rgba(0xFF, 0xE8, 0x80, 0xFF)
                                                   : platform::rgba(0xFF, 0xFF, 0xFF, 0xFF);
-            renderer.drawText(kPauseOptions[i], 150.0f, 80.0f + i * 24.0f, 0.3f, eye, 0.6f, color);
+            // Centered on the original 400x240 layout.
+            float ox = (platform::topW() - 400.0f) / 2.0f, oy = (platform::topH() - 240.0f) / 2.0f;
+            renderer.drawText(kPauseOptions[i], ox + 150.0f, oy + 80.0f + i * 24.0f, 0.3f, eye, 0.6f, color);
         }
     }
     renderer.beginBottom(platform::rgba(0x10, 0x10, 0x18, 0xFF));
@@ -2893,7 +2898,7 @@ void WorldScene::drawChestPeek(const platform::Renderer& renderer, int eye) cons
     constexpr int kRows = core::kInventorySlots / kCols;
     float panelW = kCols * kCell + 12.0f;
     float panelH = kRows * kCell + 12.0f;
-    float x0 = (kTopScreenW - panelW) / 2.0f;
+    float x0 = (platform::topW() - panelW) / 2.0f;
     float y0 = 6.0f;
     // Tan pixel frame around a dark well, echoing the HUD dialog boxes.
     renderer.fillRect(x0 - 3.0f, y0 - 3.0f, panelW + 6.0f, panelH + 6.0f,

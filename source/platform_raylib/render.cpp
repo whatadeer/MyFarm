@@ -1,10 +1,11 @@
 // raylib backend for platform::Renderer (web + desktop).
 //
-// The scenes keep drawing two logical screens - beginTop() and
-// beginBottom() - exactly as on the 3DS. Each lands in its own render
-// texture (drawn at kSuper x resolution so text and scaled sprites stay
-// crisp), and endFrame() composes them into the window per layout.h, with
-// the touch controls on top. No stereoscopy: eyeCount() is 1.
+// The scenes draw two logical surfaces - beginTop() (the world view, sized
+// to the window each frame) and beginBottom() (the 320x240 panel). Each
+// lands in its own render texture (drawn at kSuper x resolution so text and
+// scaled sprites stay crisp), and endFrame() composes them into the window
+// per layout.h, with the touch controls on top. No stereoscopy: eyeCount()
+// is 1.
 #include "platform/render.h"
 
 #include <cmath>
@@ -40,6 +41,21 @@ RenderTexture2D gBottom{};
 Font gFont{};
 bool gOwnFont = false;
 enum class Target { None, Top, Bottom } gTarget = Target::None;
+
+// This frame's layout, fixed at beginFrame() so the world view's size
+// can't change between the scenes drawing it and endFrame() presenting it.
+rl::Layout gLayout{};
+int gTopTexW = 0, gTopTexH = 0;
+
+// (Re)creates the world-view render texture when its logical size changes.
+void ensureTopTexture(int w, int h) {
+    if (w == gTopTexW && h == gTopTexH && gTop.id != 0) return;
+    if (gTop.id != 0) UnloadRenderTexture(gTop);
+    gTop = LoadRenderTexture(w * kSuper, h * kSuper);
+    SetTextureFilter(gTop.texture, TEXTURE_FILTER_BILINEAR);
+    gTopTexW = w;
+    gTopTexH = h;
+}
 
 Color toColor(uint32_t c) {
     return Color{static_cast<unsigned char>(c & 0xFF), static_cast<unsigned char>((c >> 8) & 0xFF),
@@ -121,6 +137,9 @@ void drawTouchControls(const rl::Layout& l) {
 
 float stereoShift(float, int) { return 0.0f; }
 
+float topW() { return gLayout.viewW; }
+float topH() { return gLayout.viewH; }
+
 bool Renderer::init() {
     gAtlas = LoadTexture(rl::assetPath("atlas.png").c_str());
     if (gAtlas.id == 0) {
@@ -129,9 +148,9 @@ bool Renderer::init() {
     }
     SetTextureFilter(gAtlas, TEXTURE_FILTER_POINT);
 
-    gTop = LoadRenderTexture(static_cast<int>(kTopW) * kSuper, static_cast<int>(kTopH) * kSuper);
+    gLayout = rl::computeLayout(GetScreenWidth(), GetScreenHeight());
+    ensureTopTexture(static_cast<int>(gLayout.viewW), static_cast<int>(gLayout.viewH));
     gBottom = LoadRenderTexture(static_cast<int>(kBottomW) * kSuper, static_cast<int>(kBottomH) * kSuper);
-    SetTextureFilter(gTop.texture, TEXTURE_FILTER_BILINEAR);
     SetTextureFilter(gBottom.texture, TEXTURE_FILTER_BILINEAR);
 
     // Sprout Lands' own pixel font if the asset step found it, raylib's
@@ -151,16 +170,21 @@ bool Renderer::init() {
 void Renderer::shutdown() {
     if (gOwnFont) UnloadFont(gFont);
     UnloadRenderTexture(gTop);
+    gTop = RenderTexture2D{};
+    gTopTexW = gTopTexH = 0;
     UnloadRenderTexture(gBottom);
     UnloadTexture(gAtlas);
     ready_ = false;
 }
 
-void Renderer::beginFrame() const {}
+void Renderer::beginFrame() const {
+    gLayout = rl::computeLayout(GetScreenWidth(), GetScreenHeight());
+    ensureTopTexture(static_cast<int>(gLayout.viewW), static_cast<int>(gLayout.viewH));
+}
 
 void Renderer::endFrame() const {
     endTarget();
-    rl::Layout l = rl::computeLayout(GetScreenWidth(), GetScreenHeight());
+    const rl::Layout& l = gLayout;
     BeginDrawing();
     ClearBackground(Color{14, 18, 10, 255});
     blit(gTop, l.top);
