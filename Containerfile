@@ -12,7 +12,11 @@
 # release binaries are linked against a newer glibc/libstdc++ than this
 # (Debian 12 bookworm-based) image has, so they're built from source here
 # instead, against the same base image, to guarantee they'll actually run.
-FROM devkitpro/devkitarm AS tools-builder
+# Base image tag is pinned (devkitPro tags by build date) so builds are
+# reproducible and Dependabot can bump it; keep both FROM lines in step.
+# makerom/bannertool below are pinned by git tag - Dependabot cannot see
+# those, so check their release pages when bumping.
+FROM devkitpro/devkitarm:20260610 AS tools-builder
 
 RUN git clone --depth 1 --recursive --branch makerom-v0.19.0 \
         https://github.com/profi200/Project_CTR.git /tmp/Project_CTR && \
@@ -24,7 +28,7 @@ RUN git clone --depth 1 --branch 1.2.3 \
     cmake -B /tmp/3ds-bannertool/build -S /tmp/3ds-bannertool -DCMAKE_BUILD_TYPE=Release && \
     cmake --build /tmp/3ds-bannertool/build
 
-FROM devkitpro/devkitarm
+FROM devkitpro/devkitarm:20260610
 
 COPY --from=tools-builder /tmp/Project_CTR/makerom/bin/makerom /opt/devkitpro/tools/bin/makerom
 COPY --from=tools-builder /tmp/3ds-bannertool/build/bannertool /opt/devkitpro/tools/bin/bannertool

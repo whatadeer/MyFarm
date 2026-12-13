@@ -41,6 +41,15 @@
     `tools/prep_assets.py` using palettes sampled from Cup Nooble's own
     sprites. The pack license explicitly welcomes "making your own
     sprites in this style"; these are ours, offered in homage.
+  - The survival-RPG sprites in `art/rpg/` (Wildcraft glyph seeds and
+    plants, enchanted soil, spell effects and projectiles, HUD, status
+    and skill icons, stations, tiered tools and weapons, armour, warm
+    clothing, potions, foods, ingredients, key items, ghosts and spirit
+    villagers, the biome shrines, and the four biome bosses) are likewise
+    ORIGINAL works made in homage to the Sprout Lands packs, drawn
+    in-code by `tools/gen_rpg_art.py` and its `tools/rpg_art_*.py` batch
+    modules with palettes
+    sampled from Cup Nooble's sprites; no pack pixels are copied.
 - Button-prompt glyphs (the A/B/X/Y/L/R icons in the HUD): from the
   **Controllers & Keyboard** pack by **Vryell**
   ([vryell.itch.io](https://vryell.itch.io/)) - purchased pack; the source
