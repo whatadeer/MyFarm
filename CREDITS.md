@@ -2,7 +2,7 @@
 
 - Art & sound: some or all assets are made by **Cup Nooble** - from the
   **Sprout Lands** asset packs (Basic pack, Premium pack, Sorry pack - the
-  Sorry pack also provides every sound effect - and the UI Packs (Basic +
+  Sorry pack also provides a handful of the sound effects - and the UI Packs (Basic +
   Premium) for the interface frames and weather icons,
   [cupnooble.carrd.co](https://cupnooble.carrd.co)).
   - Basic pack and Sorry pack license: free for non-commercial use;
@@ -50,6 +50,16 @@
     in-code by `tools/gen_rpg_art.py` and its `tools/rpg_art_*.py` batch
     modules with palettes
     sampled from Cup Nooble's sprites; no pack pixels are copied.
+- Sound effects: most clips derive from **Kenney**'s *Game Assets 1* audio
+  (RPG, Foley, UI and Jingle packs, [kenney.nl](https://www.kenney.nl)),
+  licensed **CC0 1.0** (public domain; credit appreciated, not required -
+  thank you, Kenney). `tools/prep_audio.py` trims, resamples, pitches and
+  layers them into `sfx/`; the source packs live in the gitignored
+  `itch/Kenney/`. The animal calls, magic casts, snow/water footsteps, the
+  level-up jingle, the music and the ambience (birds, crickets, rain,
+  wind, drips, fire) are procedural - synthesised by this project's own
+  code (`tools/prep_audio.py`, `source/core/music.cpp`,
+  `source/core/ambience.cpp`).
 - Button-prompt glyphs (the A/B/X/Y/L/R icons in the HUD): from the
   **Controllers & Keyboard** pack by **Vryell**
   ([vryell.itch.io](https://vryell.itch.io/)) - purchased pack; the source
