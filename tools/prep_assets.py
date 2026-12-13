@@ -24,8 +24,6 @@ Re-run with: python tools/prep_assets.py
 Requires: Pillow (`pip install -r tools/requirements.txt`)
 """
 import colorsys
-import struct
-import wave
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -125,7 +123,6 @@ PIKNIK_FOODS = PLANT2 / "piknik/piknik_foods.png"
 # (rows 14-15). Its items sheet pairs two crops per row.
 PLANTS_V2 = PLANT2 / "farming plants v2.png"
 ITEMS_V2 = PLANT2 / "farming plants items v2.png"
-AUDIO = SORRY / "Audio"
 # Weather icons (premium UI pack emoji set) - replace the bottom-screen
 # clock's plain "Clear"/"Raining"/"Snowing" text with real symbols.
 WEATHER_ICONS = ITCH / "Sprout Lands - UI Pack - Premium pack/emojis/emoji style ui/weather/Weather_Icons_small.png"
@@ -2186,59 +2183,13 @@ def main():
     convert_audio()
 
 
-# Game-event name -> source WAV in the Sorry pack's Audio folder. The WAVs
-# are 22050Hz 16-bit stereo padded with long silence; they get downmixed to
-# mono, silence-trimmed, and written as raw PCM16 to sfx/*.pcm, which the
-# Makefile copies into romfs:/sfx/ (see platform/audio.cpp for playback).
-SOUNDS = {
-    "till": "squick_1.wav",
-    "dig": "squick_2.wav",
-    "chop": "punch_1.wav",
-    "mine": "punch_3.wav",
-    "demolish": "punch_5.wav",
-    "plant": "blup_1.wav",
-    "place": "blup_2.wav",
-    "harvest": "bing_1.wav",
-    "levelup": "flute_1.wav",
-    "deny": "boo_1.wav",
-    "ui": "bip_1.wav",
-    # The rest of the pack's WAVs, mapped to the events they fit:
-    "bite": "phone_2.wav",            # fish on the line - attention ring
-    "splash": "squick_squick_1.wav",  # reel-in catch / entering water
-    "eat": "squick_squick_2.wav",     # drinking a potion
-    "hurt": "boo_2.wav",              # player takes damage
-    "hit": "punch_2.wav",             # striking an enemy
-    "kill": "punch_6.wav",            # enemy defeated
-    "bonk": "punch_4.wav",            # hammer-bonking a rock
-    "mail": "phone_1.wav",            # checking the mailbox
-    "chime": "flute_2.wav",           # furniture variant cycle
-    "tame": "flute_3.wav",            # taming a wild animal
-    "descend": "flute_4.wav",         # riding the mineshaft down
-}
-
-
 def convert_audio():
-    SFX_DIR.mkdir(exist_ok=True)
-    for old in SFX_DIR.glob("*.pcm"):
-        old.unlink()
-    for name, src in SOUNDS.items():
-        with wave.open(str(AUDIO / src)) as w:
-            assert w.getsampwidth() == 2 and w.getframerate() == 22050
-            raw = w.readframes(w.getnframes())
-            ch = w.getnchannels()
-        samples = struct.unpack(f"<{len(raw)//2}h", raw)
-        if ch == 2:
-            samples = [(samples[i] + samples[i+1]) // 2 for i in range(0, len(samples), 2)]
-        # Trim: keep from just before the first audible sample to shortly
-        # after the last, capped at 2s so nothing hogs romfs/linear memory.
-        thresh = 350
-        first = next((i for i, s in enumerate(samples) if abs(s) > thresh), 0)
-        last = next((i for i in range(len(samples)-1, -1, -1) if abs(samples[i]) > thresh), 0)
-        start = max(0, first - 220)          # ~10ms lead-in
-        end = min(len(samples), last + 3310, start + 44100)  # +150ms tail, cap 2s
-        trimmed = samples[start:end]
-        (SFX_DIR / f"{name}.pcm").write_bytes(struct.pack(f"<{len(trimmed)}h", *trimmed))
-        print(f"wrote sfx/{name}.pcm ({len(trimmed)/22050.0:.2f}s from {src})")
+    # Sound effects moved to tools/prep_audio.py (Kenney + Sorry pack +
+    # procedural recipes, several variants per event, sfx/<event>_<n>.pcm).
+    # It needs numpy + soundfile for Kenney's .ogg files, so it runs in its
+    # own container - see its docstring. Nothing to do here any more; this
+    # stub stays so the call above doesn't wipe the new bank.
+    print("sfx: run tools/prep_audio.py (see its docstring) to rebuild sfx/")
 
 
 if __name__ == "__main__":
