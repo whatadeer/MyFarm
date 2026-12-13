@@ -99,6 +99,19 @@ static void test_placed_interactions() {
     CHECK_STREQ(labelA(c), "Open");
     c.tile.placed = Placed::Manor;
     CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    // Hammer + A on a Cottage restyles it (wood/roof); houses with a
+    // single style still let you in, and A without the Hammer enters.
+    c.tile.placed = Placed::Cottage;
+    CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    CHECK_STREQ(labelA(c), "Enter");
+    c.selected = core::kItemHammer;
+    CHECK(core::resolveActionA(c) == ActionA::Restyle);
+    CHECK_STREQ(labelA(c), "Restyle");
+    c.tile.placed = Placed::Manor;
+    CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    c.tile.placed = Placed::Hut;
+    CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    c.selected = core::kItemNone;
     c.tile.placed = Placed::Beehive;
     CHECK_STREQ(labelA(c), "Collect");
     c.tile.placed = Placed::Workbench;

@@ -11,6 +11,9 @@
 //   yard              jump to the nearest graveyard (Fall biome)
 //   spawn KIND [VAR]  a wild critter beside you (12 mouse, 13 ghost, ...)
 //   mine FLOOR        straight down to a mine floor
+//   tile X Y PLACED [TIER] [TERRAIN]  clear a tile and set its Placed number (20 Cottage,
+//                     21 Hut, 22 Manor, 0 clear), decoTier and Terrain number
+//                     (0 grass, 1 dirt, 4 path, 5 floor) - for staging shots
 //   find DECO [TIER] [BIOME]  stand facing the nearest ready node of that
 //                     Decoration number (1 tree, 2 rock, ...), optionally
 //                     of one tier and/or biome number
@@ -118,6 +121,20 @@ extern "C" const char* myfarm_dev(const char* cmd) {
     } else if (std::sscanf(cmd, "mine %d", &n) == 1 && scenes::WorldScene::devInstance()) {
         scenes::WorldScene::devInstance()->devEnterMine(n);
         std::snprintf(buf, sizeof(buf), "mine floor %d", n);
+    } else if (std::strncmp(cmd, "tile ", 5) == 0) {
+        int tx = 0, ty = 0, placed = 0, tier = -1, terrain = -1;
+        if (std::sscanf(cmd, "tile %d %d %d %d %d", &tx, &ty, &placed, &tier, &terrain) >= 3) {
+            core::Tile& t = st->world.tileAt(tx, ty);
+            t.placed = static_cast<core::Placed>(placed);
+            t.decoration = core::Decoration::None; // a clean stage
+            if (tier >= 0) t.decoTier = static_cast<uint8_t>(tier);
+            if (terrain >= 0) t.terrain = static_cast<core::Terrain>(terrain);
+            st->world.markDirty(tx, ty);
+            std::snprintf(buf, sizeof(buf), "tile %d,%d placed=%d tier=%d terrain=%d", tx, ty,
+                          placed, t.decoTier, static_cast<int>(t.terrain));
+        } else {
+            std::snprintf(buf, sizeof(buf), "usage: tile X Y PLACED [TIER] [TERRAIN]");
+        }
     } else if (std::strncmp(cmd, "yard", 4) == 0) {
         // Jump to the nearest graveyard's walkway (Fall biome).
         int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));

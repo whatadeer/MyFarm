@@ -283,6 +283,8 @@ void WorldScene::update(float dt, const platform::InputState& input) {
         }
     }
 
+    updateHouseDoor(dt);
+
     // Grass regrowth sweep (every ~half second): bare dirt near the
     // player heals back to grass once its clock (stamped when the dirt
     // was bared) runs out. Old saves' unstamped dirt just stays dirt.
@@ -1125,6 +1127,44 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
     }
 }
 
+// --- Village-house doors (step 7e) ------------------------------------------
+// Find the house whose door the player stands in front of and swing it
+// toward open; the last door, once the player walks off, swings shut and
+// is then forgotten. Rules (distance, frames) live in core/house_art.
+void WorldScene::updateHouseDoor(float dt) {
+    float px = state_->playerPos.x, py = state_->playerPos.y;
+    bool want = false;
+    if (houseDoor_.valid) {
+        core::Placed p = state_->world.tileAt(houseDoor_.tx, houseDoor_.ty).placed;
+        want = core::houseDoorWantsOpen(p, px - static_cast<float>(houseDoor_.tx),
+                                        py - static_cast<float>(houseDoor_.ty));
+        if (!core::isVillageHouse(p)) houseDoor_.valid = false; // demolished
+    }
+    if (!want && mineFloor_ == 0 &&
+        (!houseDoor_.valid || houseDoor_.anim.phase == core::DoorPhase::Closed)) {
+        // Look for a new door: anchors sit 1..3 rows north of the player.
+        int32_t pcx = static_cast<int32_t>(std::floor(px));
+        int32_t pcy = static_cast<int32_t>(std::floor(py));
+        for (int32_t ty = pcy - 3; ty <= pcy && !want; ty++) {
+            for (int32_t tx = pcx - 2; tx <= pcx + 2; tx++) {
+                core::Placed p = state_->world.tileAt(tx, ty).placed;
+                if (core::houseDoorWantsOpen(p, px - static_cast<float>(tx),
+                                             py - static_cast<float>(ty))) {
+                    houseDoor_.valid = true;
+                    houseDoor_.tx = tx;
+                    houseDoor_.ty = ty;
+                    houseDoor_.anim = core::DoorAnim{};
+                    want = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!houseDoor_.valid) return;
+    core::tickDoor(houseDoor_.anim, dt, want);
+    if (!want && houseDoor_.anim.phase == core::DoorPhase::Closed) houseDoor_.valid = false;
+}
+
 WorldScene::TreePoof WorldScene::makeTreePoof(int32_t tx, int32_t ty, uint8_t decoTier) const {
     if (decoTier >= 2) return {tx, ty, 0.0f, 4, false}; // fruit trees, the giant
     uint8_t species = 0;
@@ -1609,6 +1649,8 @@ void WorldScene::doContextualAction() {
             // Overworld walls toggle tall facade <-> low interior trim
             // (the 9-slice kit) - open-roof houses look great trimmed.
             if (tile.placed == core::Placed::Wall) variants = 2;
+            // Village houses (Hammer + A): the Cottage's wood/roof styles.
+            if (core::isVillageHouse(tile.placed)) variants = core::houseStyleCount(tile.placed);
             tile.decoTier = static_cast<uint8_t>((tile.decoTier + 1) % variants);
             state_->world.markDirty(tx, ty);
             platform::playSfx(platform::Sfx::Chime);
