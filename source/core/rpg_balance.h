@@ -7,6 +7,7 @@
 #include "core/balance.h"
 #include "core/chunk.h"
 #include "core/daylight.h"
+#include "core/inventory.h"
 #include "core/item_db.h"
 #include "core/skills.h"
 
@@ -23,30 +24,19 @@ namespace core {
 namespace rpg {
 
 // --- Skills -----------------------------------------------------------------
-// TODO(rpg-merge): append these five to core::Skill in skills.h with the SAME
-// values (10-14), bump kSkillCount to 15, add their names to kSkillNames,
-// and bump the save version so save.cpp writes/reads 15 XP slots (see
-// rpg-integration.md). They level on the existing curve (core::levelForXp).
-enum class RpgSkill : uint8_t {
-    Cooking = 10,
-    Smithing = 11,
-    Alchemy = 12,
-    Combat = 13,
-    Spiritcraft = 14,
-};
+// The five RPG skills are core::Skill 10-14 (skills.h). RpgSkill stays as
+// a name for them so the RPG modules read the same.
+using RpgSkill = Skill;
 constexpr int kRpgSkillFirst = 10;
 constexpr int kRpgSkillCount = 5;
-constexpr int kAllSkillCount = kRpgSkillFirst + kRpgSkillCount; // 15
-constexpr const char* kRpgSkillNames[kRpgSkillCount] = {
-    "Cooking", "Smithing", "Alchemy", "Combat", "Spiritcraft",
-};
+constexpr int kAllSkillCount = kSkillCount; // 15
+static_assert(kRpgSkillFirst + kRpgSkillCount == kSkillCount);
 
 // Any skill as one index: core::Skill 0-9, RpgSkill 10-14. Recipes and
 // milestones gate on either kind (wool clothes are a Herding thing,
 // charcoal a Logging thing).
 using SkillIdx = uint8_t;
 constexpr SkillIdx sk(Skill s) { return static_cast<SkillIdx>(s); }
-constexpr SkillIdx sk(RpgSkill s) { return static_cast<SkillIdx>(s); }
 
 // --- Spells (IDs only; the table is magic.cpp) -------------------------------
 enum class School : uint8_t { Bloom = 0, Frost = 1, Ember = 2, Hollow = 3, None = 255 };
@@ -77,13 +67,9 @@ enum SpellId : uint8_t {
 };
 
 // --- Items ------------------------------------------------------------------
-// TODO(rpg-merge): append every entry below to core::ItemIdValue in
-// item_db.h (in this order, after the port's own appends), add the
-// matching kItemTable rows from kRpgItemDefs, then delete kRpgItemBase and
-// this table. Until then the IDs sit in a range of their own (0x4000+)
-// that can never collide with a real ItemId. Copper ore is NOT new: the
-// existing kItemOre becomes "Copper Ore" (rename its kItemTable name).
-constexpr ItemId kRpgItemBase = 0x4000;
+// The RPG items live at the end of core::ItemIdValue (kItemRpgFirst on),
+// with their kItemTable rows at the end of item_db.cpp. Append only.
+constexpr ItemId kRpgItemBase = kItemRpgFirst;
 
 enum RpgItemId : ItemId {
     // Materials
@@ -163,6 +149,7 @@ enum RpgItemId : ItemId {
     kRpgItemEnd = kRpgGlyphSeedFirst + kSpellCount,
 };
 constexpr int kRpgItemCount = kRpgItemEnd - kRpgItemBase;
+static_assert(static_cast<int>(kRpgItemEnd) == static_cast<int>(kItemCount), "item_db.h's RPG range must match RpgItemId");
 
 inline bool isRpgItem(ItemId id) { return id >= kRpgItemBase && id < kRpgItemEnd; }
 constexpr ItemId glyphSeedFor(SpellId s) {
@@ -174,146 +161,22 @@ inline bool isGlyphSeed(ItemId id) {
 inline SpellId spellOfSeed(ItemId id) { return static_cast<SpellId>(id - kRpgGlyphSeedFirst); }
 
 // Row layout matches core::ItemDef so the merge is a copy-paste.
-// TODO(rpg-merge): ItemCategory has no Weapon/Armour/Food yet - weapons and
-// armour ride on Tool (never stacked, never dropped on knockout), dishes and
-// potions on Crop (edible). Add real categories when the inventory UI wants
-// to sort by them.
-constexpr ItemDef kRpgItemDefs[kRpgItemCount] = {
-    {"Copper Bar", ItemCategory::Material, 99},
-    {"Gold Ore", ItemCategory::Material, 99},
-    {"Gold Bar", ItemCategory::Material, 99},
-    {"Wool", ItemCategory::Material, 99},
-    {"Sap Flask", ItemCategory::Material, 99},
-    {"Bloom Heart Shard", ItemCategory::Material, 1},
-    {"Frost Heart Shard", ItemCategory::Material, 1},
-    {"Ember Heart Shard", ItemCategory::Material, 1},
-    {"Hollow Heart Shard", ItemCategory::Material, 1},
-    {"Truffle", ItemCategory::Material, 99},
-    {"Glowcap", ItemCategory::Material, 99},
-    {"Skullcap", ItemCategory::Material, 99},
-    {"Wood Sword", ItemCategory::Tool, 1},
-    {"Stone Sword", ItemCategory::Tool, 1},
-    {"Copper Sword", ItemCategory::Tool, 1},
-    {"Gold Sword", ItemCategory::Tool, 1},
-    {"Emerald Blade", ItemCategory::Tool, 1},
-    {"Diamond Blade", ItemCategory::Tool, 1},
-    {"Ruby Blade", ItemCategory::Tool, 1},
-    {"Amethyst Blade", ItemCategory::Tool, 1},
-    {"Wool Hood", ItemCategory::Tool, 1},
-    {"Wool Coat", ItemCategory::Tool, 1},
-    {"Wool Boots", ItemCategory::Tool, 1},
-    {"Copper Helm", ItemCategory::Tool, 1},
-    {"Copper Mail", ItemCategory::Tool, 1},
-    {"Copper Boots", ItemCategory::Tool, 1},
-    {"Gold Helm", ItemCategory::Tool, 1},
-    {"Gold Plate", ItemCategory::Tool, 1},
-    {"Gold Boots", ItemCategory::Tool, 1},
-    {"Crystal Helm", ItemCategory::Tool, 1},
-    {"Crystal Plate", ItemCategory::Tool, 1},
-    {"Crystal Boots", ItemCategory::Tool, 1},
-    {"Roast Minnow", ItemCategory::Crop, 20},
-    {"Toasted Mushroom", ItemCategory::Crop, 20},
-    {"Fried Egg", ItemCategory::Crop, 20},
-    {"Honey Tea", ItemCategory::Crop, 20},
-    {"Berry Tart", ItemCategory::Crop, 20},
-    {"Bread", ItemCategory::Crop, 20},
-    {"Veggie Soup", ItemCategory::Crop, 20},
-    {"Fish Stew", ItemCategory::Crop, 20},
-    {"Pancakes", ItemCategory::Crop, 20},
-    {"Garden Salad", ItemCategory::Crop, 20},
-    {"Pumpkin Soup", ItemCategory::Crop, 20},
-    {"Cauliflower Gratin", ItemCategory::Crop, 20},
-    {"Fruit Bowl", ItemCategory::Crop, 20},
-    {"Seafood Platter", ItemCategory::Crop, 20},
-    {"Starfruit Glaze", ItemCategory::Crop, 20},
-    {"Hearth Feast", ItemCategory::Crop, 20},
-    {"Truffle Omelette", ItemCategory::Crop, 20},
-    {"Sea Chowder", ItemCategory::Crop, 20},
-    {"Stamina Tonic", ItemCategory::Crop, 20},
-    {"Warming Brew", ItemCategory::Crop, 20},
-    {"Sap Tincture", ItemCategory::Crop, 20},
-    {"Ironskin Elixir", ItemCategory::Crop, 20},
-    {"Swiftfoot Draught", ItemCategory::Crop, 20},
-    {"Night Ward", ItemCategory::Crop, 20},
-    {"Glyph Fertilizer", ItemCategory::Material, 20},
-    {"Greater Healing", ItemCategory::Crop, 20},
-    {"Elixir of Return", ItemCategory::Crop, 5},
-    {"Philosopher's Sap", ItemCategory::Crop, 5},
-    {"Forge", ItemCategory::Placeable, 99},
-    {"Cauldron", ItemCategory::Placeable, 99},
-    {"Sap Tap", ItemCategory::Placeable, 99},
-    {"Greenhouse", ItemCategory::Placeable, 99},
-    {"Spirit Lantern", ItemCategory::Placeable, 99},
-    {"Hot Spring", ItemCategory::Placeable, 99},
-    {"Quicken Glyph", ItemCategory::Seed, 99},
-    {"Mend Glyph", ItemCategory::Seed, 99},
-    {"Thornwall Glyph", ItemCategory::Seed, 99},
-    {"Verdant Burst Glyph", ItemCategory::Seed, 99},
-    {"Frostbolt Glyph", ItemCategory::Seed, 99},
-    {"Preserve Glyph", ItemCategory::Seed, 99},
-    {"Chill Ward Glyph", ItemCategory::Seed, 99},
-    {"Blizzard Glyph", ItemCategory::Seed, 99},
-    {"Kindle Glyph", ItemCategory::Seed, 99},
-    {"Stoke Glyph", ItemCategory::Seed, 99},
-    {"Fireball Glyph", ItemCategory::Seed, 99},
-    {"Phoenix Ash Glyph", ItemCategory::Seed, 99},
-    {"Shade Step Glyph", ItemCategory::Seed, 99},
-    {"Grave Sight Glyph", ItemCategory::Seed, 99},
-    {"Hollow Helper Glyph", ItemCategory::Seed, 99},
-    {"Mirror Bind Glyph", ItemCategory::Seed, 99},
-};
-
-// Def lookup across both ranges (existing kItemTable and the RPG table).
+// Def lookup (kept so RPG code reads the same as before the merge).
 inline const ItemDef* anyItemDef(ItemId id) {
-    if (isRpgItem(id)) return &kRpgItemDefs[id - kRpgItemBase];
     if (id > kItemNone && id < kItemCount) return &kItemTable[id];
     return nullptr;
 }
 
-// --- A minimal item bag ------------------------------------------------------
-// The RPG modules spend/receive items through this instead of
-// core::Inventory, because Inventory looks up maxStack in kItemTable and
-// would index out of range on an RPG id before the merge.
-// TODO(rpg-merge): once the IDs live in ItemIdValue, replace ItemBag with
-// core::Inventory (countOf -> Inventory::count, take -> remove, give -> add).
-struct ItemCount {
-    ItemId item = kItemNone;
-    uint16_t count = 0;
-};
-using ItemBag = std::vector<ItemCount>;
-
-inline int countOf(const ItemBag& bag, ItemId item) {
-    int n = 0;
-    for (const ItemCount& s : bag)
-        if (s.item == item) n += s.count;
-    return n;
-}
-inline void give(ItemBag& bag, ItemId item, int n) {
-    if (n <= 0) return;
-    for (ItemCount& s : bag)
-        if (s.item == item) {
-            s.count = static_cast<uint16_t>(s.count + n);
-            return;
-        }
-    bag.push_back({item, static_cast<uint16_t>(n)});
-}
-inline bool take(ItemBag& bag, ItemId item, int n) {
-    if (countOf(bag, item) < n) return false;
-    for (size_t i = 0; i < bag.size() && n > 0;) {
-        if (bag[i].item != item) {
-            i++;
-            continue;
-        }
-        int t = bag[i].count < n ? bag[i].count : n;
-        bag[i].count = static_cast<uint16_t>(bag[i].count - t);
-        n -= t;
-        if (bag[i].count == 0)
-            bag.erase(bag.begin() + static_cast<long>(i));
-        else
-            i++;
-    }
-    return true;
-}
+// --- Items carried -----------------------------------------------------------
+// The RPG modules spend and receive items through core::Inventory: remove()
+// is all-or-nothing, and add() returns how many fit. What doesn't fit is
+// reported back (an `overflow` count) so the scene can drop it at the
+// player's feet instead of losing it.
+using ItemBag = Inventory;
+inline int countOf(const ItemBag& bag, ItemId item) { return bag.countOf(item); }
+inline bool take(ItemBag& bag, ItemId item, int n) { return bag.remove(item, n); }
+// Returns how many did NOT fit.
+inline int give(ItemBag& bag, ItemId item, int n) { return n <= 0 ? 0 : n - bag.add(item, n); }
 
 // Deterministic RNG matching the xorshift32 the rest of core uses.
 inline uint32_t rpgRand(uint32_t& s) {

@@ -2,7 +2,8 @@
 
   OUT_DIR/atlas.h, atlas_rects.inc, assets/atlas.png   (tools/build_atlas.py)
   OUT_DIR/assets/sfx/*.pcm     the clips tools/prep_assets.py trimmed into romfs/sfx (or sfx/)
-  OUT_DIR/assets/font.ttf      Sprout Lands' pixel font, if the UI pack is in itch/
+  OUT_DIR/assets/font.ttf      the UI font: assets/fonts/Jersey10.ttf (SIL OFL,
+                               committed, so every build - CI included - has it)
   OUT_DIR/assets/icons/        PWA / home-screen icons upscaled from meta/icon.png
 
 Usage: python tools/web_assets.py OUT_DIR
@@ -15,7 +16,11 @@ import sys
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The committed font comes first so local builds and the published one
+# look the same. (The Sprout Lands UI pack's font can't be committed - its
+# license forbids redistributing the pack - so it's only a fallback.)
 FONT_CANDIDATES = [
+    "assets/fonts/Jersey10.ttf",
     "itch/SproutLands/Sprout Lands - UI Pack - Basic pack/fonts/pixelFont-7-8x14-sproutLands.ttf",
     "itch/SproutLands/Sprout Lands - UI Pack - Premium pack/fonts/Font files TTF/pixelFont-7-8x14-sproutLands.ttf",
 ]
@@ -53,7 +58,7 @@ def main():
             print(f"font: {rel}")
             break
     else:
-        print("font: Sprout Lands UI pack not found in itch/ - using raylib's default font")
+        print("font: none found - using raylib's default font")
 
     icons = os.path.join(assets, "icons")
     os.makedirs(icons, exist_ok=True)
@@ -64,7 +69,13 @@ def main():
         scaled = icon.resize((size, size), Image.NEAREST)
         bg.alpha_composite(scaled)
         bg.convert("RGB").save(os.path.join(icons, f"icon-{size}.png"))
-    print("icons: 180/192/512")
+    # Maskable (Android adaptive) icon: the launcher crops to a circle or
+    # squircle, so the art sits inside the middle 70% safe zone.
+    bg = Image.new("RGBA", (512, 512), (0x30, 0x40, 0x20, 0xFF))
+    inner = 358
+    bg.alpha_composite(icon.resize((inner, inner), Image.NEAREST), ((512 - inner) // 2, (512 - inner) // 2))
+    bg.convert("RGB").save(os.path.join(icons, "icon-512-maskable.png"))
+    print("icons: 180/192/512 + maskable")
 
 
 if __name__ == "__main__":

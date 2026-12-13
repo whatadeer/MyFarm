@@ -2,6 +2,8 @@
 // byte buffer (no file I/O - that's platform/save_io.cpp, a thin sdmc
 // wrapper not worth testing without a real 3DS), and rejection of anything
 // that doesn't look like a well-formed save.
+#include <cstring>
+
 #include "core/crop.h"
 #include "core/save.h"
 #include "minitest.h"
@@ -24,6 +26,17 @@ static void test_round_trip_preserves_everything() {
     state.skillXp[static_cast<int>(Skill::Mycology)] = 12; // v13 slot
     state.clockOffset = 123456; // bed-sleep fast-forward (v7)
     state.stamina = 63.5f;      // mid-recovery sprint fuel (v12)
+    core::CloneData cl; // v10, its work spot + clock (v14), many of them (v15)
+    cl.pos = {20.5f, 21.5f};
+    cl.task = 4;
+    cl.home = {18.5f, 19.5f};
+    cl.lastTick = 1700000000;
+    state.clones.push_back(cl);
+    cl.pos = {-3.5f, 7.5f};
+    cl.task = 7;
+    cl.home = {-4.5f, 7.5f};
+    cl.lastTick = 1700000123;
+    state.clones.push_back(cl);
 
     TamedAnimal hen;
     hen.species = AnimalSpecies::Chicken;
@@ -86,6 +99,15 @@ static void test_round_trip_preserves_everything() {
     CHECK(loaded.skillXp[static_cast<int>(Skill::Mycology)] == 12);
     CHECK(loaded.clockOffset == 123456);
     CHECK(loaded.stamina == 63.5f);
+    CHECK(loaded.clones.size() == 2);
+    if (loaded.clones.size() == 2) {
+        CHECK(loaded.clones[0].task == 4);
+        CHECK(loaded.clones[0].pos.x == 20.5f && loaded.clones[0].pos.y == 21.5f);
+        CHECK(loaded.clones[0].home.x == 18.5f && loaded.clones[0].home.y == 19.5f);
+        CHECK(loaded.clones[0].lastTick == 1700000000);
+        CHECK(loaded.clones[1].task == 7 && loaded.clones[1].home.x == -4.5f);
+        CHECK(loaded.clones[1].lastTick == 1700000123);
+    }
 
     // Axe-only starter kit from newGame() should have round-tripped too -
     // into the v11 tool belt, not the general grid (every other tool is
@@ -141,6 +163,103 @@ static void test_unmodified_chunk_regenerates_identically() {
     CHECK(original.decoration == reloaded.decoration);
 }
 
+static void test_rpg_round_trip() {
+    GameState state = GameState::newGame(4242);
+    state.skillXp[static_cast<int>(Skill::Cooking)] = 11;
+    state.skillXp[static_cast<int>(Skill::Spiritcraft)] = 1234;
+    state.hp = 9;
+    state.survival.fullness = 41.5f;
+    state.survival.warmth = 12.0f;
+    state.survival.wetSec = 3.0f;
+    state.survival.preservePct = 150;
+    state.survival.returnCharm = true;
+    state.survival.phoenixPct = 75;
+    state.armour.slot[1] = rpg::kRpgCopperMail;
+    state.magic.sap = 33.0f;
+    state.magic.schoolsUnlocked = 0b0011;
+    state.magic.bossesDefeated = 0b0001;
+    state.magic.harvests[rpg::kSpellQuicken] = 4;
+    state.magic.bossLastKill[0] = 1'700'000'000;
+    state.magic.stokeCharges = -2;
+    state.village.lessonsTaught[2] = 3;
+    state.village.taughtRecipes = 0x8000'0000'0000'0001ull;
+    state.village.blueprints = 0b10;
+    rpg::Spirit sp;
+    sp.kind = rpg::SpiritKind::Angler;
+    sp.seed = 0xDEADBEEF;
+    sp.trust = 7;
+    sp.nextRequestAt = 1'800'000'000;
+    sp.homeX = -40;
+    sp.homeY = 22;
+    state.village.spirits.push_back(sp);
+    state.sapTaps.push_back({5, -6, 123456});
+    MineSatchel sa;
+    sa.floor = 12;
+    sa.x = 3;
+    sa.y = 9;
+    sa.items.add(kItemStone, 17);
+    state.mineSatchels.push_back(sa);
+    Tile& t = state.world.tileAt(4, 4);
+    t.tilled = true;
+    t.enchanted = true;
+    t.quickened = true;
+    state.world.markDirty(4, 4);
+
+    GameState loaded(0);
+    CHECK(deserializeSave(serializeSave(state), &loaded));
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Cooking)] == 11);
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Spiritcraft)] == 1234);
+    CHECK(loaded.hp == 9);
+    CHECK(loaded.survival.fullness == 41.5f && loaded.survival.warmth == 12.0f);
+    CHECK(loaded.survival.wetSec == 3.0f && loaded.survival.preservePct == 150);
+    CHECK(loaded.survival.returnCharm && loaded.survival.phoenixPct == 75);
+    CHECK(loaded.armour.slot[1] == rpg::kRpgCopperMail && loaded.armour.slot[0] == kItemNone);
+    CHECK(loaded.magic.sap == 33.0f && loaded.magic.schoolsUnlocked == 0b0011);
+    CHECK(loaded.magic.bossesDefeated == 1 && loaded.magic.harvests[rpg::kSpellQuicken] == 4);
+    CHECK(loaded.magic.bossLastKill[0] == 1'700'000'000 && loaded.magic.stokeCharges == -2);
+    CHECK(loaded.village.lessonsTaught[2] == 3);
+    CHECK(loaded.village.taughtRecipes == 0x8000'0000'0000'0001ull);
+    CHECK(loaded.village.blueprints == 0b10);
+    CHECK(loaded.village.spirits.size() == 1);
+    if (loaded.village.spirits.size() == 1) {
+        const rpg::Spirit& l = loaded.village.spirits[0];
+        CHECK(l.kind == rpg::SpiritKind::Angler && l.seed == 0xDEADBEEF && l.trust == 7);
+        CHECK(l.nextRequestAt == 1'800'000'000 && l.homeX == -40 && l.homeY == 22);
+    }
+    CHECK(loaded.sapTaps.size() == 1 && loaded.sapTaps[0].y == -6 &&
+          loaded.sapTaps[0].lastCollectedAt == 123456);
+    CHECK(loaded.mineSatchels.size() == 1 && loaded.mineSatchels[0].floor == 12 &&
+          loaded.mineSatchels[0].items.countOf(kItemStone) == 17);
+    Tile lt = loaded.world.tileAt(4, 4);
+    CHECK(lt.tilled && lt.enchanted && lt.quickened);
+}
+
+// A pre-RPG save is this file minus the v16 block at the end (with empty
+// RPG vectors that block is a fixed 185 bytes) and version 15 in byte 4.
+static void test_pre_rpg_save_loads_with_defaults() {
+    GameState state = GameState::newGame(77);
+    state.skillXp[static_cast<int>(Skill::Farming)] = 500;
+    state.world.tileAt(2, 2).tilled = true;
+    state.world.markDirty(2, 2);
+    std::vector<uint8_t> bytes = serializeSave(state);
+    bytes.resize(bytes.size() - 185);
+    bytes[4] = 15;
+    GameState loaded(0);
+    CHECK(deserializeSave(bytes, &loaded));
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Farming)] == 500);
+    CHECK(loaded.skillXp[static_cast<int>(Skill::Combat)] == 0);
+    CHECK(loaded.hp == kMaxHp);
+    CHECK(loaded.survival.fullness == rpg::kFullnessMax);
+    CHECK(loaded.magic.sap == rpg::kSapBase && loaded.magic.schoolsUnlocked == 0);
+    CHECK(loaded.village.spirits.empty() && loaded.sapTaps.empty());
+    Tile lt = loaded.world.tileAt(2, 2);
+    CHECK(lt.tilled && !lt.enchanted && !lt.quickened);
+    // And the v16 file itself is not a truncation of something longer.
+    std::vector<uint8_t> whole = serializeSave(state);
+    whole.resize(whole.size() - 1);
+    CHECK(!deserializeSave(whole, &loaded));
+}
+
 static void test_bad_magic_rejected() {
     std::vector<uint8_t> bytes = serializeSave(GameState::newGame(1));
     bytes[0] = 'X';
@@ -162,13 +281,62 @@ static void test_truncated_buffer_rejected() {
     CHECK(!deserializeSave(bytes, &loaded));
 }
 
+// A v14 save held at most one clone behind an exists flag; it must load
+// as a one-clone list (and a v14 save without one as an empty list).
+static void test_v14_single_clone_migrates() {
+    GameState state = GameState::newGame(77);
+    CloneData cl;
+    cl.pos = {31.5f, -12.5f};
+    cl.task = 2;
+    cl.home = {30.5f, -12.5f};
+    cl.lastTick = 1700000777;
+    state.clones.push_back(cl);
+    std::vector<uint8_t> v15 = serializeSave(state);
+    // Find the v15 clone block: u32 count 1, then pos.x as little-endian f32.
+    float fx = cl.pos.x;
+    uint8_t fb[4];
+    std::memcpy(fb, &fx, 4);
+    const uint8_t pat[8] = {1, 0, 0, 0, fb[0], fb[1], fb[2], fb[3]};
+    size_t at = 0;
+    int hits = 0;
+    for (size_t i = 0; i + 8 <= v15.size(); i++) {
+        if (std::memcmp(&v15[i], pat, 8) == 0) {
+            at = i;
+            hits++;
+        }
+    }
+    CHECK(hits == 1);
+    if (hits != 1) return;
+    for (int exists = 0; exists <= 1; exists++) {
+        // v14: one u8 exists flag in place of the u32 count, same fields.
+        std::vector<uint8_t> v14(v15.begin(), v15.begin() + static_cast<long>(at));
+        v14.push_back(static_cast<uint8_t>(exists));
+        v14.insert(v14.end(), v15.begin() + static_cast<long>(at) + 4, v15.end());
+        v14[4] = 14;
+        GameState loaded(0);
+        CHECK(deserializeSave(v14, &loaded));
+        if (exists) {
+            CHECK(loaded.clones.size() == 1);
+            if (loaded.clones.size() == 1) {
+                CHECK(loaded.clones[0].task == 2 && loaded.clones[0].pos.x == 31.5f);
+                CHECK(loaded.clones[0].home.x == 30.5f && loaded.clones[0].lastTick == 1700000777);
+            }
+        } else {
+            CHECK(loaded.clones.empty());
+        }
+    }
+}
+
 int main() {
     printf("test_save:\n");
     RUN(test_round_trip_preserves_everything);
     RUN(test_unmodified_chunk_regenerates_identically);
+    RUN(test_rpg_round_trip);
+    RUN(test_pre_rpg_save_loads_with_defaults);
     RUN(test_bad_magic_rejected);
     RUN(test_version_mismatch_rejected);
     RUN(test_truncated_buffer_rejected);
+    RUN(test_v14_single_clone_migrates);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

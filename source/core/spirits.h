@@ -96,6 +96,7 @@ struct RequestReward {
     ItemId gift = kItemNone; // glyph seed or Sap Flasks when nothing is left to teach
     uint8_t giftCount = 0;
     int xp = 0;              // Spiritcraft
+    int overflow = 0;        // gift that didn't fit in the bag: drop it nearby
 };
 
 // Answers the open request from `bag` (all-or-nothing). Trust +1, the

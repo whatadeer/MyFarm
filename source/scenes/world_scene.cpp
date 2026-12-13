@@ -1,6 +1,7 @@
 #include "scenes/world_scene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include "platform/log.h"
 #include "platform/save_io.h"
 #include "platform/screenshot.h"
+#include "platform/system.h"
 #include "scenes/world_scene_internal.h"
 
 namespace scenes {
@@ -32,6 +34,16 @@ void WorldScene::onEnter() {
     selectedTool_ = 0; // defaults to the tool bar's first slot (the Axe)
     paused_ = false;
     pauseSelection_ = 0;
+    pausePage_ = PausePage::Main;
+    pauseScroll_ = 0;
+    quitRequested_ = false;
+    autosaveTimer_ = 0.0f;
+    // A Quit to Title from the mine or mid-cast must not carry over.
+    mineFloor_ = 0;
+    riding_ = false;
+    foes_.clear();
+    craftOpen_ = false;
+    fishing_.state = 0;
     chestOpen_ = false;
     hudTab_ = HudTab::Inventory;
     buildGhostIdx_ = 0;
@@ -85,12 +97,11 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
     }
     if (after > before) {
         setStatus("%s Lv %d!", core::kSkillNames[static_cast<int>(skill)], after);
-        if (skill == core::Skill::Building) {
-            for (const Buildable& b : kBuildables) {
-                if (b.level == after) {
-                    setStatus("Building Lv %d - new blueprints!", after);
-                    break;
-                }
+        for (const Buildable& b : kBuildables) {
+            if (b.skill == skill && b.level > before && b.level <= after && b.blueprint < 0) {
+                setStatus("%s Lv %d - new blueprints!", core::kSkillNames[static_cast<int>(skill)],
+                          after);
+                break;
             }
         }
         platform::playSfx(platform::Sfx::LevelUp);
@@ -107,6 +118,11 @@ void WorldScene::awardXp(core::Skill skill, int amount) {
             emote_.extra = atlas_player_right_1_idx;
         } else if (skill == core::Skill::Swimming) {
             emote_.extra = atlas_swim_right_0_idx;
+        } else if (static_cast<int>(skill) >= static_cast<int>(core::Skill::Cooking)) {
+            static const int kRpgSkillIcon[5] = {atlas_rpg_skill_cooking_idx, atlas_rpg_skill_smithing_idx,
+                                                 atlas_rpg_skill_alchemy_idx, atlas_rpg_skill_combat_idx,
+                                                 atlas_rpg_skill_spiritcraft_idx};
+            emote_.extra = kRpgSkillIcon[static_cast<int>(skill) - static_cast<int>(core::Skill::Cooking)];
         } else {
             emote_.extra = spriteForItem(kSkillIcon[static_cast<int>(skill)]);
         }
@@ -127,6 +143,7 @@ bool WorldScene::sprintReady(const platform::InputState& input) const {
 }
 
 void WorldScene::sprintTick(bool active, bool inWater, float dt) {
+    sprintingNow_ = active;
     float maxSt = maxStamina();
     if (active) {
         float drain = core::kRunStaminaPerSec;
@@ -150,7 +167,8 @@ void WorldScene::sprintTick(bool active, bool inWater, float dt) {
             awardXp(inWater ? core::Skill::Swimming : core::Skill::Athletics, whole);
         }
     } else {
-        float regen = core::kStaminaRegenPerSec * (inWater ? core::kStaminaRegenSwimMul : 1.0f);
+        float regen = core::kStaminaRegenPerSec * (inWater ? core::kStaminaRegenSwimMul : 1.0f) *
+                      survivalTick_.staminaRegenMul; // chilled, hungry or tonic'd
         state_->stamina += regen * dt;
         if (exhausted_ && state_->stamina >= maxSt * core::kExhaustRecoverFrac) {
             exhausted_ = false;
@@ -250,16 +268,45 @@ void WorldScene::cycleHudTab(int dir) {
 void WorldScene::cycleBuildGhost(int dir) {
     // Skip anything above the player's Building level - locked buildables
     // simply don't appear in the cycle until the level is earned.
-    int lvl = state_ ? state_->skillLevel(core::Skill::Building) : 1;
     for (int i = 0; i < kBuildableCount; i++) {
         buildGhostIdx_ = (buildGhostIdx_ + dir + kBuildableCount) % kBuildableCount;
-        if (kBuildables[buildGhostIdx_].level <= lvl) return;
+        if (buildableUnlocked(kBuildables[buildGhostIdx_])) return;
     }
     buildGhostIdx_ = 0; // list starts with level-1 entries, always legal
 }
 
-void WorldScene::update(float dt, const platform::InputState& input) {
+void WorldScene::update(float dt, const platform::InputState& rawInput) {
     if (!state_) return;
+
+    // A mouse click on the world turns the farmer toward the cursor and
+    // acts like A (left) or B (right) on the tile in front of them.
+    platform::InputState input = rawInput;
+    if (input.worldClick != 0 && !paused_ && !chestOpen_ && !craftOpen_) {
+        if (fishing_.state == 0 && !riding_) {
+            float px = platform::topW() * 0.5f, py = platform::topH() * 0.5f;
+            if (mineFloor_ > 0) {
+                // The mine camera stops at the room's edges (see drawMine).
+                float halfW = platform::topW() / 2.0f / kScreenTilePx;
+                float halfH = platform::topH() / 2.0f / kScreenTilePx;
+                float camX = std::clamp(minePos_.x, halfW, kMineW - halfW);
+                float camY = std::clamp(minePos_.y, halfH, kMineH - halfH);
+                px += (minePos_.x - camX) * kScreenTilePx;
+                py += (minePos_.y - camY) * kScreenTilePx;
+            }
+            float dx = input.worldX - px, dy = input.worldY - py;
+            if (std::fabs(dx) > std::fabs(dy)) {
+                state_->facing = dx > 0 ? core::Facing::Right : core::Facing::Left;
+            } else {
+                state_->facing = dy > 0 ? core::Facing::Down : core::Facing::Up;
+            }
+        }
+        if (input.worldClick == 1) {
+            input.actionPressed = true;
+            input.confirmPressed = true;
+        } else {
+            input.cancelPressed = true;
+        }
+    }
 
     animFrame_++;
 
@@ -326,6 +373,21 @@ void WorldScene::update(float dt, const platform::InputState& input) {
         }
     }
 
+    // A save picked in Settings > Import save has replaced save.dat: back
+    // to the title (without saving over it) so Continue loads it.
+    if (platform::importedSaveReady()) {
+        quitRequested_ = true;
+        quitSaves_ = false;
+        return;
+    }
+    if (platform::importedSaveRejected()) setStatus("That file isn't a MyFarm save.");
+
+    autosaveTimer_ += dt;
+    if (autosaveTimer_ >= kAutosaveSec) {
+        autosaveTimer_ = 0.0f;
+        platform::saveToDisk(*state_);
+    }
+
     // SELECT: screenshot, anywhere - overworld, mine, even paused. The
     // framebuffer still holds the last presented frame at this point.
     if (input.selectPressed) {
@@ -356,6 +418,9 @@ void WorldScene::update(float dt, const platform::InputState& input) {
         return;
     }
 
+    updateSurvival(dt);
+    updateNight(dt);
+
     if (mineFloor_ > 0) {
         updateMine(dt, input);
         return;
@@ -364,13 +429,13 @@ void WorldScene::update(float dt, const platform::InputState& input) {
     if (fishing_.state != 0) {
         updateFishing(dt, input);
         updateWildAnimals(dt);
-        updateClone(dt);
+        updateClones(dt);
         return;
     }
 
     handleFieldInput(dt, input);
     updateWildAnimals(dt);
-    updateClone(dt);
+    updateClones(dt);
 }
 
 void WorldScene::updateFishing(float dt, const platform::InputState& input) {
@@ -467,6 +532,7 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
         // Tab/build controls still work from the cart seat.
         if (input.lPressed) cycleHudTab(-1);
         if (input.rPressed) cycleHudTab(1);
+        applyHotbarInput(input);
         return;
     }
 
@@ -510,6 +576,7 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
     // already outruns walking there, and cleats haven't been invented.
     bool sprinting = !onIce && sprintReady(input);
     if (sprinting) speed *= swimming_ ? core::kSwimSprintMul : core::kRunSpeedMul;
+    speed *= survivalTick_.speedMul; // freezing slows you, Swiftfoot speeds you
 
     if (onIce) {
         // Slippery: input only steers, momentum carries, letting go glides.
@@ -558,6 +625,15 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
     };
     if (velX_ != 0.0f && !tryMove(velX_ * dt, 0.0f)) velX_ = 0.0f;
     if (velY_ != 0.0f && !tryMove(0.0f, velY_ * dt)) velY_ = 0.0f;
+    // A hit's shove (night foes, bosses), fading fast.
+    if (knockX_ != 0.0f || knockY_ != 0.0f) {
+        if (!tryMove(knockX_ * dt, 0.0f)) knockX_ = 0.0f;
+        if (!tryMove(0.0f, knockY_ * dt)) knockY_ = 0.0f;
+        float f = 1.0f - 6.0f * dt;
+        knockX_ = f > 0.0f ? knockX_ * f : 0.0f;
+        knockY_ = f > 0.0f ? knockY_ * f : 0.0f;
+        if (std::fabs(knockX_) + std::fabs(knockY_) < 0.2f) knockX_ = knockY_ = 0.0f;
+    }
     moving_ = std::fabs(velX_) + std::fabs(velY_) > 0.3f;
     // Drain only when the sprint actually moves you (shoving a wall at
     // full tilt is free); regen whenever not sprinting.
@@ -597,6 +673,8 @@ void WorldScene::handleFieldInput(float dt, const platform::InputState& input) {
     // on the tile you're facing IS the build UI).
     if (input.lPressed) cycleHudTab(-1);
     if (input.rPressed) cycleHudTab(1);
+    applyHotbarInput(input);
+    if (input.dropPressed) dropSelected();
     if (buildModeActive()) {
         if (input.xPressed) cycleBuildGhost(-1);
         if (input.yPressed) cycleBuildGhost(1);
@@ -675,65 +753,256 @@ void WorldScene::handleInventoryTap(float x, float y) {
     }
 }
 
-void WorldScene::handleCraftInput(const platform::InputState& input) {
-    if (input.cancelPressed || input.menuPressed) {
-        craftOpen_ = false;
-        return;
+int WorldScene::pauseRows(PauseItem* out) const {
+    int n = 0;
+    switch (pausePage_) {
+        case PausePage::Main:
+            out[n++] = {PauseRow::Resume};
+            out[n++] = {PauseRow::Save};
+            out[n++] = {PauseRow::TeleportHome};
+            out[n++] = {PauseRow::Settings};
+            out[n++] = {PauseRow::QuitToTitle};
+            break;
+        case PausePage::Settings:
+            out[n++] = {PauseRow::Music};
+            out[n++] = {PauseRow::Sound};
+            if (platform::fullscreenSupported()) out[n++] = {PauseRow::Fullscreen};
+            out[n++] = {PauseRow::Controls};
+            if (platform::saveTransferSupported()) {
+                out[n++] = {PauseRow::ExportSave};
+                out[n++] = {PauseRow::ImportSave};
+            }
+            out[n++] = {PauseRow::Back};
+            break;
+        case PausePage::Controls:
+            for (int a = 0; a < static_cast<int>(platform::Action::Count); a++) out[n++] = {PauseRow::Bind, a};
+            out[n++] = {PauseRow::ResetKeys};
+            out[n++] = {PauseRow::Back};
+            break;
     }
-    if (input.upPressed) craftSel_ = (craftSel_ + kRecipeCount - 1) % kRecipeCount;
-    if (input.downPressed) craftSel_ = (craftSel_ + 1) % kRecipeCount;
-    if (!input.confirmPressed) return;
+    return n;
+}
 
-    const Recipe& r = kRecipes[craftSel_];
-    int owned = state_->toolBelt.countOf(r.item);
-    if (owned > 0) {
-        setStatus("Already have a %s", core::kItemTable[r.item].name);
-        platform::playSfx(platform::Sfx::Deny);
-        return;
-    }
-    if (!canAffordCost(r.cost)) {
-        if (r.cost.stone > 0) {
-            setStatus("Need %d Wood %d Stone", r.cost.wood, r.cost.stone);
-        } else {
-            setStatus("Need %d Wood", r.cost.wood);
+void WorldScene::pauseRowText(const PauseItem& item, char* label, size_t llen, char* value, size_t vlen) const {
+    value[0] = 0;
+    auto pct = [](float v) { return static_cast<int>(v * 100.0f + 0.5f); };
+    switch (item.row) {
+        case PauseRow::Resume: snprintf(label, llen, "Resume"); break;
+        case PauseRow::Save: snprintf(label, llen, "Save"); break;
+        case PauseRow::TeleportHome: snprintf(label, llen, "Teleport Home"); break;
+        case PauseRow::Settings: snprintf(label, llen, "Settings"); break;
+        case PauseRow::QuitToTitle: snprintf(label, llen, "Save & Quit to Title"); break;
+        case PauseRow::Music:
+            snprintf(label, llen, "Music");
+            snprintf(value, vlen, "< %d%% >", pct(platform::musicVolume()));
+            break;
+        case PauseRow::Sound:
+            snprintf(label, llen, "Sound");
+            snprintf(value, vlen, "< %d%% >", pct(platform::sfxVolume()));
+            break;
+        case PauseRow::Fullscreen:
+            snprintf(label, llen, "Fullscreen");
+            snprintf(value, vlen, "%s", platform::isFullscreen() ? "On" : "Off");
+            break;
+        case PauseRow::Controls: snprintf(label, llen, "Controls"); break;
+        case PauseRow::ExportSave: snprintf(label, llen, "Download save file"); break;
+        case PauseRow::ImportSave: snprintf(label, llen, "Load save file..."); break;
+        case PauseRow::Back: snprintf(label, llen, "Back"); break;
+        case PauseRow::Bind: {
+            auto a = static_cast<platform::Action>(item.arg);
+            snprintf(label, llen, "%s", platform::actionName(a));
+            bool waiting = platform::rebindActive() && pauseSelection_ >= 0 &&
+                           pauseSelection_ == item.arg; // Bind rows come first
+            snprintf(value, vlen, "%s", waiting ? "press a key..." : platform::actionKeyLabel(a));
+            break;
         }
-        platform::playSfx(platform::Sfx::Deny);
-        return;
+        case PauseRow::ResetKeys: snprintf(label, llen, "Reset to defaults"); break;
     }
-    if (r.cost.wood > 0) state_->inventory.remove(core::kItemWood, r.cost.wood);
-    if (r.cost.stone > 0) state_->inventory.remove(core::kItemStone, r.cost.stone);
-    // Its own fixed tool-bar slot - unlike a general item, crafting a tool
-    // can never fail for lack of room.
-    state_->toolBelt.add(r.item);
-    setStatus("Crafted %s!", core::kItemTable[r.item].name);
-    platform::playSfx(platform::Sfx::Harvest);
+}
+
+int WorldScene::pauseVisibleRows() const {
+    int fit = static_cast<int>((platform::topH() - 84.0f) / kPauseRowH);
+    return fit < 3 ? 3 : fit;
+}
+
+float WorldScene::pauseRowsTop(int visible) const {
+    return std::floor((platform::topH() - visible * kPauseRowH) * 0.5f + 12.0f);
+}
+
+void WorldScene::openPausePage(PausePage page, int selection) {
+    pausePage_ = page;
+    pauseSelection_ = selection;
+    pauseScroll_ = 0;
 }
 
 void WorldScene::handlePauseInput(const platform::InputState& input) {
-    if (input.upPressed) {
-        pauseSelection_ = (pauseSelection_ + kPauseOptionCount - 1) % kPauseOptionCount;
-    } else if (input.downPressed) {
-        pauseSelection_ = (pauseSelection_ + 1) % kPauseOptionCount;
+    if (platform::rebindActive()) return; // the platform is waiting for a key
+    if (rebindShown_) { // the key arrived (or Esc): drop the prompt
+        rebindShown_ = false;
+        statusFrames_ = 0;
     }
 
+    PauseItem rows[kMaxPauseRows];
+    int n = pauseRows(rows);
+    if (pauseSelection_ >= n) pauseSelection_ = 0;
+
+    if (input.upPressed) {
+        pauseSelection_ = (pauseSelection_ + n - 1) % n;
+    } else if (input.downPressed) {
+        pauseSelection_ = (pauseSelection_ + 1) % n;
+    }
+
+    // Keep the selection on screen (Controls scrolls).
+    int visible = pauseVisibleRows() < n ? pauseVisibleRows() : n;
+    if (pauseSelection_ < pauseScroll_) pauseScroll_ = pauseSelection_;
+    if (pauseSelection_ >= pauseScroll_ + visible) pauseScroll_ = pauseSelection_ - visible + 1;
+
     if (input.cancelPressed || input.menuPressed) {
-        paused_ = false;
+        if (pausePage_ == PausePage::Controls) {
+            openPausePage(PausePage::Settings, 3);
+        } else if (pausePage_ == PausePage::Settings) {
+            openPausePage(PausePage::Main, 3); // back on "Settings"
+        } else {
+            paused_ = false;
+        }
         return;
     }
 
-    if (input.confirmPressed) {
-        switch (pauseSelection_) {
-            case 0:
-                platform::saveToDisk(*state_);
-                setStatus("Saved");
-                break;
-            case 1:
-                teleportHome();
-                break;
-            default:
-                break; // Resume - just closes the menu
+    bool activate = input.confirmPressed;
+    int adjust = input.leftPressed ? -1 : (input.rightPressed ? 1 : 0);
+    if (input.viewTapped) {
+        float top = pauseRowsTop(visible);
+        int row = static_cast<int>(std::floor((input.viewY - top) / kPauseRowH));
+        if (row >= 0 && row < visible) {
+            pauseSelection_ = pauseScroll_ + row;
+            activate = true;
         }
-        paused_ = false;
+    }
+    if (input.hotbarStep != 0 && n > visible) { // the wheel scrolls long pages
+        pauseSelection_ = std::clamp(pauseSelection_ + input.hotbarStep, 0, n - 1);
+    }
+    if (!activate && adjust == 0) return;
+
+    // Volume rows: left/right step by a quarter; A/tap steps down and
+    // wraps from off back to full.
+    auto stepVolume = [&](float v) {
+        float step = adjust != 0 ? 0.25f * static_cast<float>(adjust) : -0.25f;
+        float nv = v + step;
+        if (adjust == 0 && v <= 0.001f) nv = 1.0f;
+        return nv < 0.0f ? 0.0f : (nv > 1.0f ? 1.0f : nv);
+    };
+
+    const PauseItem& item = rows[pauseSelection_];
+    if (adjust != 0 && item.row != PauseRow::Music && item.row != PauseRow::Sound) return;
+    switch (item.row) {
+        case PauseRow::Resume:
+            paused_ = false;
+            break;
+        case PauseRow::Save:
+            platform::saveToDisk(*state_);
+            autosaveTimer_ = 0.0f;
+            setStatus("Saved");
+            paused_ = false;
+            break;
+        case PauseRow::TeleportHome:
+            teleportHome();
+            paused_ = false;
+            break;
+        case PauseRow::Settings:
+            openPausePage(PausePage::Settings, 0);
+            break;
+        case PauseRow::QuitToTitle:
+            paused_ = false;
+            quitRequested_ = true;
+            quitSaves_ = true;
+            break;
+        case PauseRow::Music:
+            platform::setMusicVolume(stepVolume(platform::musicVolume()));
+            platform::saveSettings();
+            break;
+        case PauseRow::Sound:
+            platform::setSfxVolume(stepVolume(platform::sfxVolume()));
+            platform::saveSettings();
+            platform::playSfx(platform::Sfx::Ui);
+            break;
+        case PauseRow::Fullscreen:
+            platform::toggleFullscreen();
+            break;
+        case PauseRow::Controls:
+            openPausePage(PausePage::Controls, 0);
+            break;
+        case PauseRow::ExportSave:
+            platform::saveToDisk(*state_);
+            autosaveTimer_ = 0.0f;
+            setStatus(platform::exportSave() ? "Save file downloaded" : "Couldn't download the save");
+            break;
+        case PauseRow::ImportSave:
+            // Replaces this farm (it's kept as the backup) once a valid
+            // file is picked - see update().
+            platform::beginImportSave();
+            break;
+        case PauseRow::Back:
+            if (pausePage_ == PausePage::Controls) openPausePage(PausePage::Settings, 3);
+            else openPausePage(PausePage::Main, 3);
+            break;
+        case PauseRow::Bind:
+            platform::beginRebind(static_cast<platform::Action>(item.arg));
+            setStatus("Press a key for %s (Esc cancels)", platform::actionName(static_cast<platform::Action>(item.arg)));
+            rebindShown_ = true;
+            break;
+        case PauseRow::ResetKeys:
+            platform::resetBindings();
+            setStatus("Controls reset");
+            break;
+    }
+}
+
+void WorldScene::applyHotbarInput(const platform::InputState& input) {
+    if (input.hotbarSlot >= core::kToolSlots) {
+        // 7/8/9/0: the bag's first four slots (seeds, saplings, food...).
+        int idx = input.hotbarSlot - core::kToolSlots;
+        if (idx < core::Inventory::slotCount()) {
+            if (idx == selectedSlot_ || state_->inventory.slot(idx).item == core::kItemNone) {
+                selectedSlot_ = -1;
+                selectedTool_ = -1;
+            } else {
+                selectedSlot_ = idx;
+                selectedTool_ = -1;
+            }
+            platform::playSfx(platform::Sfx::Ui);
+        }
+    } else if (input.hotbarSlot >= 0) {
+        int idx = input.hotbarSlot;
+        if (idx == selectedTool_ || state_->toolBelt.slot(idx).item == core::kItemNone) {
+            selectedTool_ = -1; // same convention as tapping the slot again
+            selectedSlot_ = -1;
+        } else {
+            selectedTool_ = idx;
+            selectedSlot_ = -1;
+        }
+        platform::playSfx(platform::Sfx::Ui);
+    }
+    if (input.hotbarStep != 0) {
+        // One ring over everything you could hold: tools, then the bag.
+        const int total = core::kToolSlots + core::Inventory::slotCount();
+        int cur = selectedTool_ >= 0 ? selectedTool_
+                  : selectedSlot_ >= 0 ? core::kToolSlots + selectedSlot_
+                                       : (input.hotbarStep > 0 ? total - 1 : 0);
+        for (int i = 1; i <= total; i++) {
+            int k = ((cur + input.hotbarStep * i) % total + total) % total;
+            bool filled = k < core::kToolSlots
+                              ? state_->toolBelt.slot(k).item != core::kItemNone
+                              : state_->inventory.slot(k - core::kToolSlots).item != core::kItemNone;
+            if (!filled) continue;
+            if (k < core::kToolSlots) {
+                selectedTool_ = k;
+                selectedSlot_ = -1;
+            } else {
+                selectedSlot_ = k - core::kToolSlots;
+                selectedTool_ = -1;
+            }
+            break;
+        }
     }
 }
 
@@ -996,27 +1265,39 @@ bool WorldScene::tryTame(WildAnimal& wild, int64_t now) {
     return true;
 }
 
+// Per-animal produce: barns can mix cows, pigs, and alpacas, so the
+// product and clock come from each resident, not the building. Shared
+// by your own collecting and the rancher clone's.
+static core::ItemId animalProduct(core::AnimalSpecies s) {
+    switch (s) {
+        case core::AnimalSpecies::Chicken: return core::kItemEgg;
+        case core::AnimalSpecies::Cow: return core::kItemMilk;
+        case core::AnimalSpecies::Pig: return core::kItemMushroom;
+        case core::AnimalSpecies::Alpaca: return core::kItemHay;
+        default: return core::kItemNone; // cats: company only
+    }
+}
+
+static int32_t animalInterval(core::AnimalSpecies s) {
+    switch (s) {
+        case core::AnimalSpecies::Chicken: return core::kEggIntervalSec;
+        case core::AnimalSpecies::Cow: return core::kMilkIntervalSec;
+        case core::AnimalSpecies::Pig: return core::kTruffleIntervalSec;
+        default: return core::kAlpacaHayIntervalSec;
+    }
+}
+
+// A grown resident of the building at (tx, ty) with produce due.
+static bool animalProduceDue(const core::TamedAnimal& a, int64_t now) {
+    return animalProduct(a.species) != core::kItemNone &&
+           core::elapsedAtLeast(a.tamedAt, now, core::kBabyGrowSec) &&
+           core::elapsedAtLeast(a.lastCollectedAt, now, animalInterval(a.species));
+}
+
 void WorldScene::collectProduce(int32_t tx, int32_t ty, core::Placed building, int64_t now) {
     (void)building;
-    // Per-animal produce: barns can mix cows, pigs, and alpacas now, so
-    // the product and clock come from each resident, not the building.
-    auto productOf = [](core::AnimalSpecies s) {
-        switch (s) {
-            case core::AnimalSpecies::Chicken: return core::kItemEgg;
-            case core::AnimalSpecies::Cow: return core::kItemMilk;
-            case core::AnimalSpecies::Pig: return core::kItemMushroom;
-            case core::AnimalSpecies::Alpaca: return core::kItemHay;
-            default: return core::kItemNone; // cats: company only
-        }
-    };
-    auto intervalOf = [](core::AnimalSpecies s) -> int32_t {
-        switch (s) {
-            case core::AnimalSpecies::Chicken: return core::kEggIntervalSec;
-            case core::AnimalSpecies::Cow: return core::kMilkIntervalSec;
-            case core::AnimalSpecies::Pig: return core::kTruffleIntervalSec;
-            default: return core::kAlpacaHayIntervalSec;
-        }
-    };
+    auto productOf = animalProduct;
+    auto intervalOf = animalInterval;
 
     int collected = 0;
     bool anyBaby = false;
@@ -1186,6 +1467,16 @@ bool WorldScene::canPlaceTerrain(core::ItemId item, int32_t tx, int32_t ty) cons
     if (!walkable && tx == px && ty == py) {
         return false; // don't entomb yourself
     }
+    if (item == core::rpg::kRpgSapTap) {
+        // A tap goes into a living tree, so it needs one right beside it.
+        static const int kN[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        bool tree = false;
+        for (const auto& d : kN) {
+            const core::Tile& n = state_->world.tileAt(tx + d[0], ty + d[1]);
+            if (n.decoration == core::Decoration::Tree && !n.depleted) tree = true;
+        }
+        if (!tree) return false;
+    }
     return true;
 }
 
@@ -1260,6 +1551,20 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
             break;
         }
         case core::kItemCampfire: tile.placed = core::Placed::Campfire; break;
+        case core::rpg::kRpgForge: tile.placed = core::Placed::Forge; break;
+        case core::rpg::kRpgCauldron: tile.placed = core::Placed::Cauldron; break;
+        case core::rpg::kRpgGreenhouse: tile.placed = core::Placed::Greenhouse; break;
+        case core::rpg::kRpgSpiritLantern: tile.placed = core::Placed::SpiritLantern; break;
+        case core::rpg::kRpgHotSpring: tile.placed = core::Placed::HotSpring; break;
+        case core::rpg::kRpgSapTap: {
+            tile.placed = core::Placed::SapTap;
+            core::SapTapData tap;
+            tap.x = tx;
+            tap.y = ty;
+            tap.lastCollectedAt = core::nowSeconds();
+            state_->sapTaps.push_back(tap);
+            break;
+        }
         case core::kItemSign: tile.placed = core::Placed::Sign; break;
         case core::kItemMailbox: tile.placed = core::Placed::Mailbox; break;
         case core::kItemMineShaft: tile.placed = core::Placed::MineShaft; break;
@@ -1270,11 +1575,19 @@ bool WorldScene::applyPlacement(core::Tile& tile, int32_t tx, int32_t ty, core::
         case core::kItemClone:
             // Not a tile at all: the mirror shatters and the clone steps
             // out as a living entity on this spot.
-            state_->clone.exists = true;
-            state_->clone.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
-            state_->clone.task = 0;
-            cloneWork_.hasTarget = false;
-            setStatus("The mirror shatters - your clone steps out!");
+        {
+            core::CloneData born;
+            born.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
+            born.home = born.pos;
+            born.lastTick = core::nowSeconds();
+            state_->clones.push_back(born);
+            if (state_->clones.size() == 1) {
+                setStatus("The mirror shatters - your clone steps out!");
+            } else {
+                setStatus("The mirror shatters - clone #%d steps out!",
+                          static_cast<int>(state_->clones.size()));
+            }
+        }
             platform::playSfx(platform::Sfx::LevelUp);
             return true;
         case core::kItemTrough: tile.placed = core::Placed::Trough; break;
@@ -1314,13 +1627,13 @@ bool WorldScene::placeSelected(core::Tile& tile, int32_t tx, int32_t ty, core::I
 
 bool WorldScene::buildFromMaterials(core::Tile& tile, int32_t tx, int32_t ty, core::ItemId item,
                                      const core::BuildCost& cost) {
-    // The Clone Mirror also demands its specialty crystals (and there
-    // can only ever be one clone).
+    // The Clone Mirror also demands its specialty crystals (and a town
+    // has room for kMaxClones clones).
     static const core::ItemId kGems[4] = {core::kItemRuby, core::kItemDiamond,
                                           core::kItemEmerald, core::kItemAmethyst};
     if (item == core::kItemClone) {
-        if (state_->clone.exists) {
-            setStatus("Your clone already exists!");
+        if (static_cast<int>(state_->clones.size()) >= core::kMaxClones) {
+            setStatus("No more clones - you have %d!", core::kMaxClones);
             platform::playSfx(platform::Sfx::Deny);
             return false;
         }
@@ -1355,11 +1668,7 @@ core::ActionCtxA WorldScene::buildActionCtxA(int32_t tx, int32_t ty, int64_t now
     c.now = now;
     c.selected = selectedStack().item;
     c.groundItem = state_->groundItemAt(tx, ty) != nullptr;
-    if (state_->clone.exists) {
-        float cdx = state_->clone.pos.x - (static_cast<float>(tx) + 0.5f);
-        float cdy = state_->clone.pos.y - (static_cast<float>(ty) + 0.5f);
-        c.cloneNear = cdx * cdx + cdy * cdy < 1.4f;
-    }
+    c.cloneNear = cloneAt(tx, ty) >= 0;
     // First wild animal near the faced tile; ambient fish never count
     // (they'd swallow the cast when facing water).
     for (size_t i = 0; i < wild_.size(); i++) {
@@ -1403,6 +1712,20 @@ core::ActionCtxA WorldScene::buildActionCtxA(int32_t tx, int32_t ty, int64_t now
     int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
     int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
     c.standingOnRail = state_->world.tileAt(px, py).terrain == core::Terrain::Rail;
+    c.canEat = canEatSelected();
+    // The survival RPG: what's alive around the faced tile.
+    if (!c.interior) {
+        c.foeNear = nightActorNear(tx, ty, false) >= 0 ||
+                    (boss_.active && std::fabs(boss_.x - (static_cast<float>(tx) + 0.5f)) <= 1.6f &&
+                     std::fabs(boss_.y - (static_cast<float>(ty) + 0.5f)) <= 1.6f);
+        c.ghostNear = nightActorNear(tx, ty, true) >= 0;
+        c.spiritNear = spiritNear(tx, ty) >= 0;
+    }
+    if (c.tile.placed == core::Placed::Shrine) {
+        int school = c.tile.decoTier & 3;
+        c.shrineRestored = core::rpg::schoolUnlocked(state_->magic, static_cast<core::rpg::School>(school));
+        c.bossReady = !boss_.active && core::rpg::canSummonBoss(state_->magic, school, now);
+    }
     return c;
 }
 
@@ -1456,7 +1779,8 @@ void WorldScene::doContextualAction() {
     // messages, sounds, emotes.
     ActionAux aux;
     const core::ActionCtxA ctx = buildActionCtxA(tx, ty, now, &aux);
-    switch (core::resolveActionA(ctx)) {
+    const core::ActionA a = core::resolveActionA(ctx);
+    switch (a) {
         case core::ActionA::None:
             return;
 
@@ -1505,9 +1829,21 @@ void WorldScene::doContextualAction() {
             collectHoney(tx, ty, now);
             return;
         case core::ActionA::OpenCraft:
-            craftOpen_ = true;
-            craftSel_ = 0;
-            platform::playSfx(platform::Sfx::Ui);
+            openStation(core::rpg::Station::Workbench);
+            return;
+        case core::ActionA::OpenStation:
+            openStation(tile.placed == core::Placed::Forge      ? core::rpg::Station::Forge
+                        : tile.placed == core::Placed::Cauldron ? core::rpg::Station::Cauldron
+                                                                : core::rpg::Station::Campfire);
+            return;
+        case core::ActionA::CollectSap:
+            collectSap(tx, ty, now);
+            return;
+        case core::ActionA::CalmSpirit:
+        case core::ActionA::TalkSpirit:
+        case core::ActionA::OfferShrine:
+        case core::ActionA::SummonBoss:
+            spiritAction(a, tx, ty, now);
             return;
 
         // Sleeping: A on a Bed at night (20:00-6:00) fast-forwards the
@@ -1520,7 +1856,10 @@ void WorldScene::doContextualAction() {
             state_->clockOffset +=
                 static_cast<int64_t>(hoursLeft / 24.0f * static_cast<float>(core::kDayLengthSec)) + 1;
             core::setClockOffset(state_->clockOffset);
-            hp_ = core::kMaxHp;
+            core::rpg::applySleep(state_->survival);
+            state_->hp = static_cast<uint8_t>(maxHp());
+            platform::saveToDisk(*state_);
+            autosaveTimer_ = 0.0f;
             setStatus("Good morning!");
             platform::playSfx(platform::Sfx::LevelUp);
             return;
@@ -1618,11 +1957,26 @@ void WorldScene::doContextualAction() {
 
         // 1.9 The clone on/next to the faced tile: cycle its orders.
         case core::ActionA::InstructClone: {
-            state_->clone.task = static_cast<uint8_t>((state_->clone.task + 1) % 5);
-            cloneWork_.hasTarget = false;
-            static const char* kTaskNames[5] = {"Resting", "Lumberjack", "Miner", "Forager",
-                                                "Farmer"};
-            setStatus("Clone: %s", kTaskNames[state_->clone.task]);
+            int ci = cloneAt(tx, ty);
+            if (ci < 0) return;
+            core::CloneData& cl = state_->clones[static_cast<size_t>(ci)];
+            cl.task = static_cast<uint8_t>((cl.task + 1) % core::kCloneTaskCount);
+            // It works around wherever you give it orders.
+            cl.home = cl.pos;
+            cl.lastTick = core::nowSeconds();
+            if (static_cast<size_t>(ci) < cloneWork_.size()) {
+                CloneWork& cw = cloneWork_[static_cast<size_t>(ci)];
+                if (cw.hasTarget) jobBoard_.release(cw.tx, cw.ty, static_cast<uint32_t>(ci));
+                cw.hasTarget = false;
+                cw.scanT = 0.0f;
+            }
+            static const char* kTaskNames[core::kCloneTaskCount] = {
+                "Resting", "Lumberjack", "Miner", "Forager", "Farmer", "Rancher", "Fisher", "Hauler"};
+            if (state_->clones.size() == 1) {
+                setStatus("Clone: %s", kTaskNames[cl.task]);
+            } else {
+                setStatus("Clone #%d: %s", ci + 1, kTaskNames[cl.task]);
+            }
             platform::playSfx(platform::Sfx::Chime);
             return;
         }
@@ -1989,6 +2343,13 @@ void WorldScene::doContextualAction() {
             }
             return;
         }
+
+        case core::ActionA::Eat:
+            tryEat();
+            return;
+        case core::ActionA::Attack:
+            overworldAttack();
+            return;
     }
 }
 
@@ -2060,6 +2421,14 @@ void WorldScene::doDigAction() {
             for (size_t i = 0; i < state_->chests.size(); i++) {
                 if (state_->chests[i].x == tx && state_->chests[i].y == ty) {
                     state_->chests.erase(state_->chests.begin() + static_cast<long>(i));
+                    break;
+                }
+            }
+        }
+        if (wasPlaced == core::Placed::SapTap) {
+            for (size_t i = 0; i < state_->sapTaps.size(); i++) {
+                if (state_->sapTaps[i].x == tx && state_->sapTaps[i].y == ty) {
+                    state_->sapTaps.erase(state_->sapTaps.begin() + static_cast<long>(i));
                     break;
                 }
             }
@@ -2191,67 +2560,290 @@ void WorldScene::updateWildAnimals(float dt) {
 
 // --- The Clone Mirror ---------------------------------------------------------
 
-void WorldScene::updateClone(float dt) {
-    core::CloneData& cl = state_->clone;
-    if (!cl.exists) return;
-    if (cloneWork_.cd > 0.0f) cloneWork_.cd -= dt;
-    cloneWork_.moving = false;
-    if (cl.task == 0) return; // resting
+// The clone standing on/next to (tx, ty) - the nearest one - or -1.
+int WorldScene::cloneAt(int32_t tx, int32_t ty) const {
+    int best = -1;
+    float bestD = 1.4f;
+    for (size_t i = 0; i < state_->clones.size(); i++) {
+        float dx = state_->clones[i].pos.x - (static_cast<float>(tx) + 0.5f);
+        float dy = state_->clones[i].pos.y - (static_cast<float>(ty) + 0.5f);
+        float d = dx * dx + dy * dy;
+        if (d < bestD) {
+            bestD = d;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
 
+// What counts as a job for this trade right now (skill levels and the
+// clock; per-tile facts are filled in by cloneTileWanted).
+core::CloneJobCtx WorldScene::cloneJobCtx(uint8_t task, int64_t now) const {
+    core::CloneJobCtx jc;
+    jc.task = task;
+    jc.loggingLv = state_->skillLevel(core::Skill::Logging);
+    jc.miningLv = state_->skillLevel(core::Skill::Mining);
+    jc.foragingLv = state_->skillLevel(core::Skill::Foraging);
+    jc.now = now;
+    return jc;
+}
+
+// core/clone_brain's verdict on one live tile, with the facts only the
+// scene can look up (ripeness of wild patches, produce due, shoreline).
+bool WorldScene::cloneTileWanted(core::CloneJobCtx jc, const core::Tile& t, int32_t x, int32_t y,
+                                 uint8_t biome, int64_t now) {
+    jc.biome = biome;
+    if (t.decoration == core::Decoration::WildPumpkin ||
+        t.decoration == core::Decoration::WildSunflower) {
+        jc.wildStage = wildStageAt(t, x, y, now);
+    }
+    if (jc.task == 5) jc.produceReady = cloneProduceReady(t, x, y, now);
+    if (jc.task == 6) jc.shore = t.terrain == core::Terrain::Water && isShore(x, y);
+    return core::cloneWants(jc, t);
+}
+
+// One chunk's jobs for a trade, from the job board: scanned at most once
+// per kJobBoardTtl and shared by every clone of that trade nearby.
+// nullptr when this frame's scan budget is spent (try again next frame).
+const std::vector<core::JobSpot>* WorldScene::cloneChunkJobs(int32_t cx, int32_t cy, uint8_t task,
+                                                             int64_t now) {
+    if (const auto* hit = jobBoard_.cached(cx, cy, task, boardClock_)) return hit;
+    if (!jobBoard_.takeScan()) return nullptr;
+    core::CloneJobCtx jc = cloneJobCtx(task, now);
+    jc.hasSeed = true; // farmers without seed skip bare soil on re-check
+    std::vector<core::JobSpot> jobs;
+    for (int ly = 0; ly < core::kChunkSize; ly++) {
+        for (int lx = 0; lx < core::kChunkSize; lx++) {
+            int32_t x = cx * core::kChunkSize + lx;
+            int32_t y = cy * core::kChunkSize + ly;
+            const core::Tile& t = state_->world.tileAt(x, y);
+            // The biome noise only matters for tree level gates.
+            uint8_t biome = t.decoration == core::Decoration::Tree
+                                ? static_cast<uint8_t>(core::biomeAt(state_->worldSeed, x, y))
+                                : 0;
+            if (cloneTileWanted(jc, t, x, y, biome, now)) jobs.push_back({x, y, biome});
+        }
+    }
+    jobBoard_.store(cx, cy, task, boardClock_, std::move(jobs));
+    return jobBoard_.cached(cx, cy, task, boardClock_);
+}
+
+// A pile within the drop rings of ANY clone's work spot: haulers leave
+// those alone unless a chest has room, or two haulers would carry each
+// other's haul back and forth forever.
+bool WorldScene::pileAtCloneSpot(int32_t x, int32_t y) const {
+    for (const core::CloneData& c : state_->clones) {
+        int32_t hx = static_cast<int32_t>(std::floor(c.home.x));
+        int32_t hy = static_cast<int32_t>(std::floor(c.home.y));
+        if (std::max(std::abs(x - hx), std::abs(y - hy)) <= core::kCloneHomePileRing) return true;
+    }
+    return false;
+}
+
+static int32_t floorDivChunk(int32_t v) {
+    return v >= 0 ? v / core::kChunkSize : -((-v + core::kChunkSize - 1) / core::kChunkSize);
+}
+
+bool WorldScene::cloneFindJob(int32_t* outX, int32_t* outY) {
+    const core::CloneData& cl = state_->clones[cloneCur_];
+    const uint32_t me = static_cast<uint32_t>(cloneCur_);
     int64_t now = core::nowSeconds();
-    int32_t ccx = static_cast<int32_t>(std::floor(cl.pos.x));
-    int32_t ccy = static_cast<int32_t>(std::floor(cl.pos.y));
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    float px = cl.pos.x, py = cl.pos.y;
+    constexpr int R = core::kCloneWorkRadius;
+    float bestD = 1e30f;
+    bool found = false;
+    cloneScanPending_ = false;
 
-    // Periodically scan for the nearest job within the work radius.
-    cloneWork_.scanT -= dt;
-    if (!cloneWork_.hasTarget && cloneWork_.scanT <= 0.0f) {
-        cloneWork_.scanT = 1.0f;
-        int64_t bestD = INT64_MAX;
-        constexpr int R = core::kCloneWorkRadius;
-        // WHAT each task hunts for is core/clone_brain's call - the same
-        // predicate cloneAct honors on arrival, so the clone never walks
-        // to a job it then refuses.
-        core::CloneJobCtx jc;
-        jc.task = cl.task;
-        jc.loggingLv = state_->skillLevel(core::Skill::Logging);
-        jc.miningLv = state_->skillLevel(core::Skill::Mining);
-        jc.foragingLv = state_->skillLevel(core::Skill::Foraging);
-        jc.now = now;
-        for (int32_t sy = ccy - R; sy <= ccy + R; sy++) {
-            for (int32_t sx = ccx - R; sx <= ccx + R; sx++) {
-                const core::Tile& t = state_->world.tileAt(sx, sy);
-                jc.biome = static_cast<int>(core::biomeAt(state_->worldSeed, sx, sy));
-                jc.wildStage = wildStageAt(t, sx, sy, now);
-                if (!core::cloneWants(jc, t)) continue;
-                int64_t d = static_cast<int64_t>(sx - ccx) * (sx - ccx) +
-                            static_cast<int64_t>(sy - ccy) * (sy - ccy);
-                if (d < bestD) {
-                    bestD = d;
-                    cloneWork_.tx = sx;
-                    cloneWork_.ty = sy;
-                    cloneWork_.hasTarget = true;
-                }
+    // Hauler: its jobs are the ground piles, not tiles - walk the list.
+    if (cl.task == 7) {
+        for (const core::GroundItem& g : state_->groundItems) {
+            if (std::abs(g.x - hx) > R || std::abs(g.y - hy) > R) continue;
+            if (jobBoard_.takenByOther(g.x, g.y, me)) continue;
+            float dx = static_cast<float>(g.x) + 0.5f - px, dy = static_cast<float>(g.y) + 0.5f - py;
+            float d = dx * dx + dy * dy;
+            if (d >= bestD) continue;
+            bool atSpot = pileAtCloneSpot(g.x, g.y);
+            if (!core::cloneWantsPile(g.x - hx, g.y - hy, R, atSpot,
+                                      atSpot && cloneChestRoom(g.item))) {
+                continue;
+            }
+            bestD = d;
+            *outX = g.x;
+            *outY = g.y;
+            found = true;
+        }
+        if (found) jobBoard_.claim(*outX, *outY, me);
+        return found;
+    }
+
+    // Everyone else reads the job board for the chunks under its patch,
+    // skips what another clone has claimed, and re-checks the live tile
+    // (lists can be up to kJobBoardTtl old) only for spots that would
+    // beat the best so far.
+    core::CloneJobCtx jc = cloneJobCtx(cl.task, now);
+    jc.hasSeed = cl.task == 4 && cloneHasSeed();
+    for (int32_t cy = floorDivChunk(hy - R); cy <= floorDivChunk(hy + R); cy++) {
+        for (int32_t cx = floorDivChunk(hx - R); cx <= floorDivChunk(hx + R); cx++) {
+            const std::vector<core::JobSpot>* jobs = cloneChunkJobs(cx, cy, cl.task, now);
+            if (!jobs) {
+                cloneScanPending_ = true;
+                continue;
+            }
+            for (const core::JobSpot& j : *jobs) {
+                if (std::abs(j.x - hx) > R || std::abs(j.y - hy) > R) continue;
+                float dx = static_cast<float>(j.x) + 0.5f - px, dy = static_cast<float>(j.y) + 0.5f - py;
+                float d = dx * dx + dy * dy;
+                if (d >= bestD) continue;
+                if (jobBoard_.takenByOther(j.x, j.y, me)) continue;
+                if (!cloneTileWanted(jc, state_->world.tileAt(j.x, j.y), j.x, j.y, j.biome, now)) continue;
+                bestD = d;
+                *outX = j.x;
+                *outY = j.y;
+                found = true;
             }
         }
     }
-    if (!cloneWork_.hasTarget) return;
+    if (found) jobBoard_.claim(*outX, *outY, me);
+    return found;
+}
 
-    // Close enough: act (on the work cooldown). Otherwise walk toward it.
-    float tdx = static_cast<float>(cloneWork_.tx) + 0.5f - cl.pos.x;
-    float tdy = static_cast<float>(cloneWork_.ty) + 0.5f - cl.pos.y;
-    float dist2 = tdx * tdx + tdy * tdy;
-    if (dist2 < 1.3f) {
-        cloneWork_.stuckT = 0.0f;
-        if (cloneWork_.cd <= 0.0f) {
-            cloneWork_.cd = core::kCloneWorkSec;
-            cloneAct(cloneWork_.tx, cloneWork_.ty);
-            cloneWork_.hasTarget = false;
+int WorldScene::cloneCatchUp(int actions) {
+    core::CloneData& cl = state_->clones[cloneCur_];
+    CloneWork& cw = cloneWork_[cloneCur_];
+    const uint32_t me = static_cast<uint32_t>(cloneCur_);
+    if (cw.hasTarget) jobBoard_.release(cw.tx, cw.ty, me);
+    cloneSilent_ = true;
+    int done = 0;
+    for (int i = 0; i < actions; i++) {
+        int32_t tx, ty;
+        if (!cloneFindJob(&tx, &ty)) break; // nothing left until things regrow
+        cl.pos = {static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f};
+        cloneAct(tx, ty);
+        jobBoard_.release(tx, ty, me);
+        done++;
+    }
+    cloneSilent_ = false;
+    cl.pos = cl.home;
+    cw.hasTarget = false;
+    return done;
+}
+
+// Every clone, once per frame: first any catch-up owed for time away
+// (all of them, one status line), then the live work.
+void WorldScene::updateClones(float dt) {
+    if (state_->clones.empty()) return;
+    auto t0 = std::chrono::steady_clock::now();
+    size_t n = state_->clones.size();
+    if (cloneWork_.size() != n) {
+        size_t old = cloneWork_.size();
+        cloneWork_.resize(n);
+        // Stagger first scans across ~1 s so a crowd doesn't wake at once.
+        for (size_t i = old; i < n; i++) cloneWork_[i].scanT = static_cast<float>(i % 32) / 32.0f;
+    }
+    boardClock_ += static_cast<double>(dt);
+    int64_t now = core::nowSeconds();
+
+    int caught = 0;
+    for (size_t i = 0; i < n; i++) {
+        core::CloneData& cl = state_->clones[i];
+        if (cl.task == 0 || cl.lastTick <= 0) continue;
+        int owed = core::cloneCatchUpActions(now - cl.lastTick);
+        if (cl.task == 6) owed /= 2; // every catch waits on a bite
+        if (owed <= 0) continue;
+        jobBoard_.beginFrame(1 << 30); // a one-off pass: no per-frame budget
+        cloneCur_ = i;
+        caught += cloneCatchUp(owed);
+    }
+    if (caught > 0) {
+        setStatus(n == 1 ? "Clone caught up: %d jobs" : "Clones caught up: %d jobs", caught);
+        cloneLastCatchUp_ = caught;
+        cloneLastCatchUpMs_ =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    for (core::CloneData& cl : state_->clones) cl.lastTick = now;
+
+    jobBoard_.beginFrame(core::kJobBoardScanBudget);
+    for (size_t i = 0; i < n; i++) {
+        cloneCur_ = i;
+        updateClone(dt);
+    }
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    clonePerfMs_ = clonePerfMs_ * 0.95 + ms * 0.05;
+    if (ms > clonePerfPeakMs_) clonePerfPeakMs_ = ms;
+}
+
+void WorldScene::updateClone(float dt) {
+    core::CloneData& cl = state_->clones[cloneCur_];
+    CloneWork& cw = cloneWork_[cloneCur_];
+    const uint32_t me = static_cast<uint32_t>(cloneCur_);
+    int64_t now = core::nowSeconds();
+
+    if (cw.cd > 0.0f) cw.cd -= dt;
+    cw.moving = false;
+    if (cl.task == 0) return; // resting
+
+    // Periodically ask the job board for the nearest job around its work
+    // spot. If this frame's scan budget ran out first, try again soon.
+    cw.scanT -= dt;
+    if (!cw.hasTarget && cw.scanT <= 0.0f) {
+        cw.hasTarget = cloneFindJob(&cw.tx, &cw.ty);
+        cw.scanT = cloneScanPending_ && !cw.hasTarget ? 0.05f : 1.0f;
+    }
+
+    // Out of sight (well past the edge of any view): no walking, no
+    // collisions - it just gets on with the job, like catch-up does.
+    // Nobody sees the shortcut, and a whole town costs next to nothing.
+    float pdx = cl.pos.x - state_->playerPos.x, pdy = cl.pos.y - state_->playerPos.y;
+    if (std::fabs(pdx) > kCloneLodTiles || std::fabs(pdy) > kCloneLodTiles) {
+        if (!cw.hasTarget) {
+            cl.pos = cl.home;
+            return;
         }
+        if (cw.cd > 0.0f) return;
+        cw.cd = core::kCloneWorkSec + core::kCloneCatchUpTravelSec;
+        if (cl.task == 6) {
+            cw.cd += core::castBiteDelay(
+                rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
+        }
+        cl.pos = {static_cast<float>(cw.tx) + 0.5f, static_cast<float>(cw.ty) + 0.5f};
+        cloneSilent_ = true;
+        cloneAct(cw.tx, cw.ty);
+        cloneSilent_ = false;
+        jobBoard_.release(cw.tx, cw.ty, me);
+        cw.hasTarget = false;
         return;
     }
 
+    // Close enough: act (on the work cooldown). Otherwise walk toward the
+    // job - or, with nothing to do, back to its spot.
+    float gx = cw.hasTarget ? static_cast<float>(cw.tx) + 0.5f : cl.home.x;
+    float gy = cw.hasTarget ? static_cast<float>(cw.ty) + 0.5f : cl.home.y;
+    float tdx = gx - cl.pos.x;
+    float tdy = gy - cl.pos.y;
+    float dist2 = tdx * tdx + tdy * tdy;
+    if (cw.hasTarget && dist2 < 1.3f) {
+        cw.stuckT = 0.0f;
+        if (cw.cd <= 0.0f) {
+            cw.cd = core::kCloneWorkSec;
+            // A fisher waits on the bite like you do.
+            if (cl.task == 6) {
+                cw.cd += core::castBiteDelay(
+                    rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
+            }
+            cloneAct(cw.tx, cw.ty);
+            jobBoard_.release(cw.tx, cw.ty, me);
+            cw.hasTarget = false;
+        }
+        return;
+    }
+    if (!cw.hasTarget && dist2 < 0.25f) return; // home, idle
+
     // Greedy per-axis walk (same rules as everyone else: no water, no
     // cliff-hopping). If blocked too long, give up on this target.
+    int32_t ccx = static_cast<int32_t>(std::floor(cl.pos.x));
+    int32_t ccy = static_cast<int32_t>(std::floor(cl.pos.y));
     float len = std::sqrt(dist2);
     float step = 2.0f * dt;
     bool frozen = core::biomeAt(state_->worldSeed, ccx, ccy) == core::Biome::Snow;
@@ -2271,19 +2863,24 @@ void WorldScene::updateClone(float dt) {
     };
     bool movedX = std::fabs(tdx) > 0.05f && tryStep(tdx / len * step, 0.0f);
     bool movedY = std::fabs(tdy) > 0.05f && tryStep(0.0f, tdy / len * step);
-    cloneWork_.moving = movedX || movedY;
-    if (cloneWork_.moving) {
-        cloneWork_.stuckT = 0.0f;
+    cw.moving = movedX || movedY;
+    if (cw.moving) {
+        cw.stuckT = 0.0f;
         if (std::fabs(tdx) > std::fabs(tdy)) {
-            cloneWork_.dir = tdx > 0 ? 3 : 2; // right / left
+            cw.dir = tdx > 0 ? 3 : 2; // right / left
         } else {
-            cloneWork_.dir = tdy > 0 ? 0 : 1; // down / up
+            cw.dir = tdy > 0 ? 0 : 1; // down / up
         }
     } else {
-        cloneWork_.stuckT += dt;
-        if (cloneWork_.stuckT > 3.0f) {
-            cloneWork_.stuckT = 0.0f;
-            cloneWork_.hasTarget = false; // path's no good - pick another job
+        cw.stuckT += dt;
+        if (cw.stuckT > 3.0f) {
+            cw.stuckT = 0.0f;
+            if (cw.hasTarget) {
+                jobBoard_.release(cw.tx, cw.ty, me);
+                cw.hasTarget = false; // path's no good - pick another job
+            } else {
+                cl.pos = cl.home; // walled off from its spot: it's magic, it blinks back
+            }
         }
     }
 }
@@ -2291,11 +2888,11 @@ void WorldScene::updateClone(float dt) {
 void WorldScene::cloneAct(int32_t tx, int32_t ty) {
     core::Tile& t = state_->world.tileAt(tx, ty);
     int64_t now = core::nowSeconds();
-    core::CloneData& cl = state_->clone;
+    core::CloneData& cl = state_->clones[cloneCur_];
     int tier = clampTier(t.decoTier);
     bool nearPlayer =
-        std::fabs(cl.pos.x - state_->playerPos.x) + std::fabs(cl.pos.y - state_->playerPos.y) <
-        12.0f;
+        !cloneSilent_ &&
+        std::fabs(cl.pos.x - state_->playerPos.x) + std::fabs(cl.pos.y - state_->playerPos.y) < 12.0f;
 
     switch (cl.task) {
         case 1: // lumberjack - same per-variation gates as the player
@@ -2317,7 +2914,7 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                 core::GatherYield take =
                     core::rollGatherYield(core::Decoration::Tree, t.decoTier, rngState_);
                 cloneDeposit(take.item, take.count);
-                poofs_.push_back(makeTreePoof(tx, ty, t.decoTier));
+                if (!cloneSilent_) poofs_.push_back(makeTreePoof(tx, ty, t.decoTier));
                 state_->world.markDirty(tx, ty);
                 if (nearPlayer) platform::playSfx(platform::Sfx::Chop);
             }
@@ -2386,54 +2983,169 @@ void WorldScene::cloneAct(int32_t tx, int32_t ty) {
                 }
             }
             break;
+        case 5: { // rancher: everything due in the coop/barn, or the honey
+            if (t.placed == core::Placed::Beehive) {
+                core::HiveData* hive = state_->hiveAt(tx, ty);
+                if (hive && core::elapsedAtLeast(hive->lastCollectedAt, now, core::kHoneyIntervalSec)) {
+                    hive->lastCollectedAt = now;
+                    cloneDeposit(core::kItemHoney, 1);
+                    if (nearPlayer) platform::playSfx(platform::Sfx::Harvest);
+                }
+                break;
+            }
+            int got = 0;
+            for (core::TamedAnimal& a : state_->animals) {
+                if (a.homeX != tx || a.homeY != ty || !animalProduceDue(a, now)) continue;
+                a.lastCollectedAt = now;
+                cloneDeposit(animalProduct(a.species), 1);
+                got++;
+            }
+            if (got > 0 && nearPlayer) platform::playSfx(platform::Sfx::Harvest);
+            break;
+        }
+        case 6: { // fisher: the same catch table as your rod
+            if (t.terrain != core::Terrain::Water) break;
+            core::CatchRoll c = core::rollCatch(state_->skillLevel(core::Skill::Fishing), rngState_);
+            cloneDeposit(c.item, 1);
+            if (nearPlayer) platform::playSfx(platform::Sfx::Splash);
+            break;
+        }
+        case 7: { // hauler: carry the pile to a chest (or its spot)
+            for (size_t i = 0; i < state_->groundItems.size(); i++) {
+                core::GroundItem g = state_->groundItems[i];
+                if (g.x != tx || g.y != ty) continue;
+                state_->groundItems.erase(state_->groundItems.begin() + static_cast<long>(i));
+                cloneDeposit(g.item, g.count);
+                if (nearPlayer) platform::playSfx(platform::Sfx::Ui);
+                break;
+            }
+            break;
+        }
         default:
             break;
     }
 }
 
+bool WorldScene::cloneProduceReady(const core::Tile& t, int32_t x, int32_t y, int64_t now) {
+    if (t.placed == core::Placed::Beehive) {
+        const core::HiveData* hive = state_->hiveAt(x, y);
+        return hive && core::elapsedAtLeast(hive->lastCollectedAt, now, core::kHoneyIntervalSec);
+    }
+    if (t.placed != core::Placed::Coop && t.placed != core::Placed::Barn) return false;
+    for (const core::TamedAnimal& a : state_->animals) {
+        if (a.homeX == x && a.homeY == y && animalProduceDue(a, now)) return true;
+    }
+    return false;
+}
+
+bool WorldScene::isShore(int32_t x, int32_t y) {
+    static const int kN[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const auto& n : kN) {
+        const core::Tile& nt = state_->world.tileAt(x + n[0], y + n[1]);
+        if (nt.terrain != core::Terrain::Water && nt.terrain != core::Terrain::Hole) return true;
+    }
+    return false;
+}
+
+bool WorldScene::cloneChestRoom(core::ItemId item) {
+    const core::CloneData& cl = state_->clones[cloneCur_];
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    for (const core::ChestData& c : state_->chests) {
+        int64_t d = static_cast<int64_t>(c.x - hx) * (c.x - hx) + static_cast<int64_t>(c.y - hy) * (c.y - hy);
+        if (d > static_cast<int64_t>(core::kCloneChestRadius) * core::kCloneChestRadius) continue;
+        core::Inventory probe = c.items;
+        if (probe.add(item, 1) > 0) return true;
+    }
+    return false;
+}
+
 void WorldScene::cloneDeposit(core::ItemId item, int count) {
     if (count <= 0) return;
-    int32_t ccx = static_cast<int32_t>(std::floor(state_->clone.pos.x));
-    int32_t ccy = static_cast<int32_t>(std::floor(state_->clone.pos.y));
-    // Nearest chest with room wins.
-    core::ChestData* best = nullptr;
-    int64_t bestD = INT64_MAX;
-    for (core::ChestData& c : state_->chests) {
-        int64_t d = static_cast<int64_t>(c.x - ccx) * (c.x - ccx) +
-                    static_cast<int64_t>(c.y - ccy) * (c.y - ccy);
-        if (d <= static_cast<int64_t>(core::kCloneChestRadius) * core::kCloneChestRadius &&
-            d < bestD) {
-            bestD = d;
-            best = &c;
-        }
-    }
+    const core::CloneData& cl = state_->clones[cloneCur_];
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    // Nearest chest to its work spot with room wins.
     int left = count;
-    if (best) left -= best->items.add(item, left);
-    if (left > 0) {
-        // No chest (or full): leave it on the ground at the clone's feet.
-        if (core::GroundItem* existing = state_->groundItemAt(ccx, ccy)) {
-            if (existing->item == item) {
-                existing->count = static_cast<uint16_t>(existing->count + left);
+    std::vector<std::pair<int64_t, core::ChestData*>> chests;
+    for (core::ChestData& c : state_->chests) {
+        int64_t d = static_cast<int64_t>(c.x - hx) * (c.x - hx) + static_cast<int64_t>(c.y - hy) * (c.y - hy);
+        if (d <= static_cast<int64_t>(core::kCloneChestRadius) * core::kCloneChestRadius) chests.push_back({d, &c});
+    }
+    std::sort(chests.begin(), chests.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto& [d, c] : chests) {
+        if (left <= 0) break;
+        left -= c->items.add(item, left);
+    }
+    if (left <= 0) return;
+
+    // No chest (or all full): pile it at its work spot - on a tile that's
+    // free or already holds the same item, never on top of something else
+    // (one pile per tile; that used to lose the haul). Piling at the spot
+    // rather than at each job keeps the haul in one place to collect.
+    int32_t ccx = hx;
+    int32_t ccy = hy;
+    int64_t depositNow = core::nowSeconds();
+    for (int r = 0; r <= core::kCloneHomePileRing; r++) {
+        for (int32_t y = ccy - r; y <= ccy + r; y++) {
+            for (int32_t x = ccx - r; x <= ccx + r; x++) {
+                if (std::max(std::abs(x - ccx), std::abs(y - ccy)) != r) continue; // ring only
+                // Not in the pond, not inside a tree: somewhere you can walk to it.
+                if (core::blocksMovement(state_->world.tileAt(x, y), false, depositNow)) continue;
+                core::GroundItem* existing = state_->groundItemAt(x, y);
+                if (existing && existing->item == item && existing->count + left <= 0xFFFF) {
+                    existing->count = static_cast<uint16_t>(existing->count + left);
+                    return;
+                }
+                if (!existing) {
+                    core::GroundItem drop;
+                    drop.x = x;
+                    drop.y = y;
+                    drop.item = item;
+                    drop.count = static_cast<uint16_t>(left);
+                    state_->groundItems.push_back(drop);
+                    return;
+                }
             }
-        } else {
-            core::GroundItem drop;
-            drop.x = ccx;
-            drop.y = ccy;
-            drop.item = item;
-            drop.count = static_cast<uint16_t>(left);
-            state_->groundItems.push_back(drop);
         }
     }
+    // Seven tiles' worth of other piles all around: pocket it in the
+    // nearest chest regardless of distance rather than lose it.
+    for (core::ChestData& c : state_->chests) {
+        left -= c.items.add(item, left);
+        if (left <= 0) return;
+    }
+    LOG("clone: no room anywhere for %d x item %d", left, static_cast<int>(item));
+}
+
+bool WorldScene::cloneHasSeed() {
+    const core::CloneData& cl = state_->clones[cloneCur_];
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    int farming = state_->skillLevel(core::Skill::Farming);
+    for (const core::ChestData& c : state_->chests) {
+        int64_t d = static_cast<int64_t>(c.x - hx) * (c.x - hx) + static_cast<int64_t>(c.y - hy) * (c.y - hy);
+        if (d > static_cast<int64_t>(core::kCloneChestRadius) * core::kCloneChestRadius) continue;
+        for (int i = 0; i < core::kCropSpeciesCount; i++) {
+            if (farming < core::kCropSpeciesTable[i].farmingReq) continue;
+            if (c.items.countOf(core::kCropSpeciesTable[i].seedItem) > 0) return true;
+        }
+    }
+    return false;
 }
 
 int WorldScene::cloneTakeSeed() {
-    int32_t ccx = static_cast<int32_t>(std::floor(state_->clone.pos.x));
-    int32_t ccy = static_cast<int32_t>(std::floor(state_->clone.pos.y));
+    const core::CloneData& cl = state_->clones[cloneCur_];
+    int32_t hx = static_cast<int32_t>(std::floor(cl.home.x));
+    int32_t hy = static_cast<int32_t>(std::floor(cl.home.y));
+    int farming = state_->skillLevel(core::Skill::Farming);
     for (core::ChestData& c : state_->chests) {
-        int64_t d = static_cast<int64_t>(c.x - ccx) * (c.x - ccx) +
-                    static_cast<int64_t>(c.y - ccy) * (c.y - ccy);
+        int64_t d = static_cast<int64_t>(c.x - hx) * (c.x - hx) + static_cast<int64_t>(c.y - hy) * (c.y - hy);
         if (d > static_cast<int64_t>(core::kCloneChestRadius) * core::kCloneChestRadius) continue;
         for (int i = 0; i < core::kCropSpeciesCount; i++) {
+            // Same Farming gate as your own planting.
+            if (farming < core::kCropSpeciesTable[i].farmingReq) continue;
             core::ItemId seed = core::kCropSpeciesTable[i].seedItem;
             if (c.items.countOf(seed) > 0 && c.items.remove(seed, 1)) return i;
         }
@@ -2465,7 +3177,6 @@ void WorldScene::enterMine() {
     // The overworld position stays parked beside the shaft, so saving or
     // exiting from any depth is always safe.
     mineFloor_ = 1;
-    hp_ = core::kMaxHp;
     invulnT_ = 0.0f;
     atkT_ = 0.0f;
     fishing_.state = 0;
@@ -2497,6 +3208,24 @@ void WorldScene::generateMineFloor() {
     for (int i = 0; i < plan.foeCount; i++) {
         foes_.push_back(core::foeFromSpawn(plan.foes[i]));
     }
+    // A satchel left on this floor by a knockout: floors are carved anew
+    // each visit, so it waits at the arrival point and comes back to you.
+    for (size_t i = 0; i < state_->mineSatchels.size(); i++) {
+        core::MineSatchel& sa = state_->mineSatchels[i];
+        if (sa.floor != mineFloor_) continue;
+        bool all = true;
+        for (int k = 0; k < core::Inventory::slotCount(); k++) {
+            const core::ItemStack& st = sa.items.slot(k);
+            if (st.item == core::kItemNone) continue;
+            int got = state_->inventory.add(st.item, st.count);
+            sa.items.setSlot(k, got == st.count ? static_cast<core::ItemId>(core::kItemNone) : st.item,
+                             static_cast<uint16_t>(st.count - got));
+            if (got < st.count) all = false;
+        }
+        if (all) state_->mineSatchels.erase(state_->mineSatchels.begin() + static_cast<long>(i));
+        setStatus(all ? "You found your satchel." : "You found your satchel, but your bag is full.");
+        break;
+    }
 }
 
 bool WorldScene::mineBlocked(float x, float y) const {
@@ -2509,9 +3238,10 @@ bool WorldScene::mineBlocked(float x, float y) const {
     return core::mineCellBlocked(mine_[ty][tx]);
 }
 
-void WorldScene::hurtPlayer(float fromX, float fromY) {
+void WorldScene::hurtPlayer(float fromX, float fromY, int raw) {
     if (invulnT_ > 0.0f) return;
-    hp_--;
+    int defense = core::rpg::totalDefense(state_->armour, state_->survival.ironskinSec > 0.0f);
+    damagePlayer(core::rpg::damageTaken(raw, defense));
     invulnT_ = core::kInvulnSec;
     float dx = minePos_.x - fromX;
     float dy = minePos_.y - fromY;
@@ -2521,22 +3251,6 @@ void WorldScene::hurtPlayer(float fromX, float fromY) {
         pKnockY_ = dy / len * 7.0f;
     }
     platform::playSfx(platform::Sfx::Hurt);
-    if (hp_ <= 0) {
-        exitMine("You blacked out... and woke at the shaft.");
-    }
-}
-
-bool WorldScene::tryEat() {
-    if (hp_ >= core::kMaxHp) return false;
-    const core::ItemStack& sel = selectedStack();
-    int heal = core::healValueOf(sel.item); // the menu lives in core/mine_combat
-    if (heal <= 0) return false;
-    if (!state_->inventory.remove(sel.item, 1)) return false;
-    hp_ += heal;
-    if (hp_ > core::kMaxHp) hp_ = core::kMaxHp;
-    setStatus("Yum. +%d HP", heal);
-    platform::playSfx(platform::Sfx::Eat);
-    return true;
 }
 
 void WorldScene::attackSwing() {
@@ -2546,10 +3260,17 @@ void WorldScene::attackSwing() {
     platform::playSfx(platform::Sfx::Hit);
 
     const core::ItemStack& sel = selectedStack();
-    int dmg = (sel.item == core::kItemAxe || sel.item == core::kItemPickaxe) ? 2 : 1;
+    // Weapon stats (damage, reach, swing time) are core/gear's table; a
+    // weapon your Combat level can't wield swings like bare hands.
+    core::ItemId held = core::rpg::canWield(sel.item, state_->skillLevel(core::Skill::Combat))
+                            ? sel.item
+                            : static_cast<core::ItemId>(core::kItemNone);
+    const core::rpg::WeaponDef& w = core::rpg::weaponDef(held);
+    atkT_ = w.cooldownSec;
+    int dmg = w.damage;
     core::Vec2f off = facingOffset();
-    float cx = minePos_.x + off.x * 0.9f;
-    float cy = minePos_.y + off.y * 0.9f;
+    float cx = minePos_.x + off.x * w.reach;
+    float cy = minePos_.y + off.y * w.reach;
 
     // Hit test + knockback are core/mine_combat's math; drops, XP, and
     // the sounds stay here.
@@ -2563,7 +3284,7 @@ void WorldScene::attackSwing() {
                 state_->inventory.add(core::kItemOre, core::kGoldSpiderBonusOre);
                 setStatus("The golden spider! +%d Ore", core::kGoldSpiderBonusOre);
             }
-            awardXp(core::Skill::Mining, core::foeKillXp(e.kind));
+            awardXp(core::Skill::Combat, core::foeKillXp(e.kind));
             platform::playSfx(platform::Sfx::Kill);
             foes_.erase(foes_.begin() + static_cast<long>(i));
             continue;
@@ -2726,7 +3447,8 @@ void WorldScene::updateMine(float dt, const platform::InputState& input) {
         // Sprinting works down here too - a joyride past the slimes,
         // trained as Athletics like any dry-land run.
         bool sprinting = sprintReady(input);
-        float mineSpeed = kMoveTilesPerSecond * (sprinting ? core::kRunSpeedMul : 1.0f);
+        float mineSpeed = kMoveTilesPerSecond * (sprinting ? core::kRunSpeedMul : 1.0f) *
+                          survivalTick_.speedMul;
         float mx = delta.x * mineSpeed + pKnockX_;
         float my = delta.y * mineSpeed + pKnockY_;
         float decay = 1.0f - 6.0f * dt;

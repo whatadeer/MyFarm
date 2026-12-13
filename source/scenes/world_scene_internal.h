@@ -10,15 +10,29 @@
 #include "atlas.h"
 #include "core/balance.h"
 #include "core/item_db.h"
+#include "core/rpg_balance.h"
+#include "core/spirits.h"
 #include "core/tile.h"
+#include "platform/render.h"
 
 namespace scenes {
 
 
 constexpr float kScreenTilePx = 32.0f; // 16px source sprite * 2x on-screen scale
 constexpr float kSpriteScale = 2.0f;
-constexpr float kTopScreenW = 400.0f;
-constexpr float kTopScreenH = 240.0f;
+
+// Atlas sprite for an RPG item (world_scene_rpg.cpp), or -1.
+int rpgSpriteForItem(core::ItemId item);
+// The world view's size follows the window - use platform::topW()/topH().
+
+// How many tiles either side of the camera can show this frame (one spare
+// so sprites slide in rather than pop).
+inline int32_t visibleTileRadiusX() {
+    return static_cast<int32_t>(platform::topW() / 2.0f / kScreenTilePx) + 2;
+}
+inline int32_t visibleTileRadiusY() {
+    return static_cast<int32_t>(platform::topH() / 2.0f / kScreenTilePx) + 2;
+}
 constexpr float kMoveTilesPerSecond = 4.0f;
 constexpr float kPathSpeedMul = 1.4f; // stone paths are worth building
 
@@ -28,7 +42,7 @@ constexpr float kPathSpeedMul = 1.4f; // stone paths are worth building
 constexpr int kReqBubbleFrames = 140;
 constexpr int kReqBubblePopFrames = 8;
 
-// Bottom screen (320x240) is two full-screen tabs (Inventory/Skills)
+// The panel (320x240, the 3DS's old bottom screen) is two full-screen tabs (Inventory/Skills)
 // cycled with L/R, plus a small header row naming the current one.
 constexpr float kBottomW = 320.0f;
 constexpr float kBottomH = 240.0f;
@@ -95,8 +109,11 @@ constexpr float kChestGridX = 16.0f;
 constexpr float kChestTopY = 16.0f;
 constexpr float kChestBotY = 128.0f;
 
-constexpr int kPauseOptionCount = 3;
-constexpr const char* kPauseOptions[kPauseOptionCount] = {"Save", "Teleport Home", "Resume"};
+// Pause menu rows, in world-view pixels.
+constexpr float kPauseRowH = 26.0f;
+constexpr float kPauseTextScale = 0.62f;
+// Autosave cadence while playing (plus on sleep, quit and leaving the page).
+constexpr float kAutosaveSec = 60.0f;
 
 // Buildables, ordered by the Building level that unlocks them (the X/Y
 // cycle only shows what your level can build, so early on the list is
@@ -104,7 +121,9 @@ constexpr const char* kPauseOptions[kPauseOptionCount] = {"Save", "Teleport Home
 struct Buildable {
     core::ItemId item;
     core::BuildCost cost;
-    int level; // required Building skill level
+    int level; // required level in `skill`
+    core::Skill skill = core::Skill::Building;
+    int blueprint = -1; // >= 0: also needs this rpg::Blueprint taught by a spirit
 };
 // Spread across the whole 1-100 Building ladder. The working farm loop
 // (Coop 8, Barn 22, Mine Shaft 30) stays reachable in a normal playthrough;
@@ -154,17 +173,27 @@ constexpr Buildable kBuildables[] = {
     // 40-60: infrastructure and finery.
     {core::kItemWell, core::kCostWell, 40},
     {core::kItemChestSilver, core::kCostChestSilver, 40},
+    // The Clone Mirror's helper is mid-game (it also takes 2 of each
+    // deep-mine gem - see buildFromMaterials).
+    {core::kItemClone, core::kCostClone, 45},
     {core::kItemRail, core::kCostRail, 46},
     {core::kItemSnowman, core::kCostSnowman, 46},
     {core::kItemXmasTree, core::kCostXmasTree, 52},
     {core::kItemPresent, core::kCostPresent, 52},
     {core::kItemChestGold, core::kCostChestGold, 60},
-    // 70-100: the village homes and the endgame automaton (the Clone
-    // Mirror also takes 5 of each deep-mine gem - see buildFromMaterials).
-    {core::kItemHut, core::kCostHut, 70},
-    {core::kItemCottage, core::kCostCottage, 80},
-    {core::kItemManor, core::kCostManor, 90},
-    {core::kItemClone, core::kCostClone, 100},
+    // The survival RPG's stations open with the skill that needs them, and
+    // the two blueprints with a spirit's lesson (docs/design/rpg.md).
+    {core::rpg::kRpgSapTap, core::rpg::kCostSapTap, 5, core::Skill::Logging},
+    {core::rpg::kRpgForge, core::rpg::kCostForge, 10, core::Skill::Mining},
+    {core::rpg::kRpgCauldron, core::rpg::kCostCauldron, 10, core::Skill::Mycology},
+    {core::rpg::kRpgSpiritLantern, core::rpg::kCostSpiritLantern, 1, core::Skill::Building,
+     static_cast<int>(core::rpg::Blueprint::SpiritLantern)},
+    {core::rpg::kRpgHotSpring, core::rpg::kCostHotSpring, 1, core::Skill::Building,
+     static_cast<int>(core::rpg::Blueprint::HotSpring)},
+    // The village homes: spirits move in, so they come early.
+    {core::kItemHut, core::kCostHut, 10},
+    {core::kItemCottage, core::kCostCottage, 25},
+    {core::kItemManor, core::kCostManor, 45},
 };
 constexpr int kBuildableCount = static_cast<int>(sizeof(kBuildables) / sizeof(kBuildables[0]));
 
