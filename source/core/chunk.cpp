@@ -122,6 +122,10 @@ Decoration wildPatchAt(uint32_t worldSeed, int32_t wx, int32_t wy) {
             uint32_t threshold =
                 fill - static_cast<uint32_t>(fill * d2 / (r2 > 0 ? r2 : 1));
             if (local >= threshold) continue;
+            // Autumn grows pumpkins in every patch that isn't a ring.
+            if (kind != 2 && biomeAt(worldSeed, wx, wy) == Biome::Fall) {
+                return Decoration::WildPumpkin;
+            }
             return kind == 0   ? Decoration::WildPumpkin
                    : kind == 1 ? Decoration::WildSunflower
                                : Decoration::Bush;
@@ -174,9 +178,12 @@ int mazeAt(uint32_t worldSeed, int32_t wx, int32_t wy) {
                          static_cast<int32_t>((h >> 16) % (kLattice - kMazeH - 40));
             int32_t lx = wx - ox, ly = wy - oy;
             if (lx < 0 || ly < 0 || lx >= kMazeW || ly >= kMazeH) continue;
-            // Not near spawn, not in the frozen north.
+            // Not near spawn, not in the frozen north, and not in the
+            // autumn south (its graveyards claim the open ground there).
             if (ox > -60 && ox < 60 && oy > -60 && oy < 60) continue;
-            if (biomeAt(worldSeed, ox, oy) == Biome::Snow) continue;
+            Biome mb = biomeAt(worldSeed, ox, oy);
+            if (mb == Biome::Snow) continue;
+            if (mb == Biome::Fall || biomeAt(worldSeed, ox, oy + kMazeH - 1) == Biome::Fall) continue;
             // Twin entrances in the south border, mirrored about the axis.
             if (ly == kMazeH - 1 && (lx == kMazeW / 2 - 1 || lx == kMazeW / 2 + 1)) return 2;
             if (lx == 0 || ly == 0 || lx == kMazeW - 1 || ly == kMazeH - 1) return 1;
@@ -223,6 +230,32 @@ int mazeAt(uint32_t worldSeed, int32_t wx, int32_t wy) {
     return 0;
 }
 
+// Graveyards: one 9x7 plot on ~40% of the 48-tile lattice cells that sit
+// wholly inside the Fall biome. Layout (x 0..8, y 0..6):
+//   rows 1-2 and 4-5: a grave on every odd column
+//   row 3:            stone walkway, end caps at x 0 and 8
+//   x 4, rows 4-6:    dirt path heading out south
+int graveyardAt(uint32_t worldSeed, int32_t wx, int32_t wy) {
+    constexpr int32_t kLattice = 48;
+    constexpr int32_t kYardW = 9, kYardH = 7;
+    int32_t gx = floorDiv(wx, kLattice);
+    int32_t gy = floorDiv(wy, kLattice);
+    uint32_t h = hashCoords(worldSeed, gx, gy, 14);
+    if (h % 100 >= 40) return kYardNone;
+    int32_t ox = gx * kLattice + 4 + static_cast<int32_t>((h >> 8) % (kLattice - kYardW - 8));
+    int32_t oy = gy * kLattice + 4 + static_cast<int32_t>((h >> 16) % (kLattice - kYardH - 8));
+    int32_t lx = wx - ox, ly = wy - oy;
+    if (lx < 0 || ly < 0 || lx >= kYardW || ly >= kYardH) return kYardNone;
+    if (biomeAt(worldSeed, ox, oy) != Biome::Fall ||
+        biomeAt(worldSeed, ox + kYardW - 1, oy) != Biome::Fall) {
+        return kYardNone;
+    }
+    if (ly == 3) return lx == 0 ? kYardWalkLeft : lx == kYardW - 1 ? kYardWalkRight : kYardWalk;
+    if (lx == kYardW / 2 && ly > 3) return kYardDirtPath;
+    if (ly != 0 && ly != kYardH - 1 && (lx % 2) == 1) return kYardGrave;
+    return kYardOpen;
+}
+
 namespace {
 
 // What a tile WOULD generate, as a pure function - callable for any tile
@@ -250,6 +283,14 @@ void rollDeco(uint32_t worldSeed, int32_t wx, int32_t wy, Decoration* deco, uint
         return;
     }
     if (waterAt(worldSeed, wx, wy)) return; // water
+    int yard = graveyardAt(worldSeed, wx, wy);
+    if (yard == kYardGrave) {
+        // Graves: decoTier picks the headstone art (see the draw table).
+        *deco = Decoration::Grave;
+        *tier = static_cast<uint8_t>(hashCoords(worldSeed, wx, wy, 15) % kGraveVariants);
+        return;
+    }
+    if (yard != kYardNone) return; // the yard's walkways stay clear
     Decoration patch = wildPatchAt(worldSeed, wx, wy);
     if (patch != Decoration::None) {
         *deco = patch;
@@ -261,6 +302,33 @@ void rollDeco(uint32_t worldSeed, int32_t wx, int32_t wy, Decoration* deco, uint
         return;
     }
     uint32_t decoRoll = hashCoords(worldSeed, wx, wy, kSaltDecoration) % 1000;
+    if (biomeAt(worldSeed, wx, wy) == Biome::Fall) {
+        // Autumn woods: the usual trees, rocks and logs, with spider
+        // nests in place of berry bushes and the odd lone grave.
+        if (decoRoll < 45) {
+            *deco = Decoration::Tree;
+        } else if (decoRoll < 70) {
+            *deco = Decoration::Rock;
+        } else if (decoRoll < 88) {
+            *deco = Decoration::SpiderNest;
+        } else if (decoRoll < 103) {
+            *deco = Decoration::Mushroom;
+        } else if (decoRoll < 108) {
+            *deco = Decoration::Grave;
+            *tier = static_cast<uint8_t>(hashCoords(worldSeed, wx, wy, 15) % kGraveVariants);
+            return;
+        } else if (decoRoll < 120) {
+            *deco = Decoration::Pebble;
+            return;
+        } else if (decoRoll < 150) {
+            *deco = Decoration::FallenLog;
+            return;
+        }
+        // Fall trees have no fruit tier or ancient giants: slim or big.
+        if (*deco != Decoration::None) *tier = rollTier(worldSeed, wx, wy);
+        if (*deco == Decoration::Tree && *tier > 1) *tier = 1;
+        return;
+    }
     if (decoRoll < 45) {
         *deco = Decoration::Tree;
     } else if (decoRoll < 75) {
@@ -328,6 +396,10 @@ Biome biomeAt(uint32_t worldSeed, int32_t worldX, int32_t worldY) {
     // ground, walkable ice ponds, snow-covered trees.
     int32_t snowLine = -176 - static_cast<int32_t>(hashCoords(worldSeed, bx, 0, 5) % 64);
     if (worldY <= snowLine) return Biome::Snow;
+    // The far south is permanent autumn, past its own jagged line. (The
+    // interior band lives far below; rooms never read as Fall.)
+    int32_t fallLine = 176 + static_cast<int32_t>(hashCoords(worldSeed, bx, 0, 13) % 64);
+    if (worldY >= fallLine && worldY < kInteriorViewY) return Biome::Fall;
     // Spawn's region is always Meadow so the tutorial-ish first screen uses
     // the classic art.
     if (bx == 0 && by == 0) return Biome::Meadow;
@@ -346,7 +418,8 @@ bool elevAt(uint32_t worldSeed, int32_t worldX, int32_t worldY) {
     // cliff crossing).
     if (worldX > -14 && worldX < 14 && worldY > -14 && worldY < 14) return false;
     if (waterAt(worldSeed, worldX, worldY)) return false;
-    if (biomeAt(worldSeed, worldX, worldY) == Biome::Snow) return false;
+    Biome biome = biomeAt(worldSeed, worldX, worldY);
+    if (biome == Biome::Snow || biome == Biome::Fall) return false; // green hill art
     if (mazeAt(worldSeed, worldX, worldY) != 0) return false; // no cliffs in mazes
     // Plateau blobs: candidate center points on a coarse 24-tile lattice,
     // each present ~30% of the time with a jittered center and its own

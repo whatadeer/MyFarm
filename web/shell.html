@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>MyFarm</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e120a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MyFarm">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #0e120a; overflow: hidden;
+               overscroll-behavior: none; touch-action: none;
+               -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  /* The game fills #game, which keeps clear of the notch and home
+     indicator when installed full-screen; main.cpp sizes the canvas to it. */
+  #game { position: fixed; top: env(safe-area-inset-top); right: env(safe-area-inset-right);
+          bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left); }
+  canvas.emscripten { display: block; border: 0; outline: none; image-rendering: pixelated; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            color: #e8d8a0; font: 16px system-ui, sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="status">Loading MyFarm…</div>
+<div id="game"><canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas></div>
+<script>
+  var statusEl = document.getElementById('status');
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.warn(t); },
+    setStatus: function (t) { statusEl.textContent = t || ''; statusEl.style.display = t ? 'flex' : 'none'; },
+    // Saves live in IndexedDB, mounted at /save. Pull them in BEFORE main()
+    // so the title screen's Continue check sees the last session's save.
+    preRun: [function () {
+      FS.mkdir('/save');
+      FS.mount(IDBFS, {}, '/save');
+      addRunDependency('syncfs');
+      FS.syncfs(true, function (err) {
+        if (err) console.warn('MyFarm: could not read saves', err);
+        removeRunDependency('syncfs');
+      });
+    }],
+    onRuntimeInitialized: function () { Module.setStatus(''); }
+  };
+  // Every touchstart/mousedown, in canvas pixels, for the game to drain
+  // each frame (see takeQueuedTaps in source/platform_raylib/input.cpp) -
+  // a tap shorter than one frame would otherwise be missed. Mouse events
+  // that browsers synthesize right after a touch are skipped.
+  Module.pendingTaps = [];
+  (function () {
+    var c = Module.canvas, lastTouch = 0;
+    function queue(x, y) {
+      var r = c.getBoundingClientRect();
+      Module.pendingTaps.push((x - r.left) * c.width / r.width, (y - r.top) * c.height / r.height);
+    }
+    c.addEventListener('touchstart', function (e) {
+      lastTouch = Date.now();
+      for (var i = 0; i < e.changedTouches.length; i++) queue(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+    }, { passive: true });
+    c.addEventListener('mousedown', function (e) {
+      if (e.button === 0 && Date.now() - lastTouch > 800) queue(e.clientX, e.clientY);
+    });
+  })();
+  // Leaving the app (home button, tab switch, closing) autosaves - the
+  // web's version of the 3DS HOME-menu autosave.
+  function autosave() { if (Module.calledRun) { try { Module.ccall('myfarm_autosave', null, [], []); } catch (e) {} } }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) autosave(); });
+  window.addEventListener('pagehide', autosave);
+  // Keep iOS from scrolling/zooming the page under the game.
+  document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

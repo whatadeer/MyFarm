@@ -13,6 +13,7 @@ const NodeBalance* balanceFor(Decoration deco) {
         case Decoration::Rock: return &kRockBalance;
         case Decoration::Bush: return &kBushBalance;
         case Decoration::Mushroom: return &kMushroomBalance;
+        case Decoration::SpiderNest: return &kSpiderNestBalance;
         case Decoration::WildPumpkin:
         case Decoration::WildSunflower: return &kWildPatchBalance;
         default: return nullptr;
@@ -38,6 +39,8 @@ bool blocksMovement(const Tile& tile, bool waterFrozen, int64_t now) {
     if (tile.decoration != Decoration::None) {
         // Hedge-maze walls are always solid (no gather, no regrow).
         if (tile.decoration == Decoration::Hedge) return true;
+        // So are graves (props, not nodes).
+        if (tile.decoration == Decoration::Grave) return true;
         // Loose pebbles and fallen logs are underfoot-small - never block.
         if (tile.decoration == Decoration::Pebble ||
             tile.decoration == Decoration::FallenLog) {

@@ -60,7 +60,8 @@ inline constexpr MineNodeInfo kMineNodes[8] = {
 // Enemy spawn spec. Kinds: 0 = slime, 1 = bat, 2 = small fast bat.
 // Transient combat state (velocity, hit-flash...) is the scene's business.
 struct MineFoeSpawn {
-    uint8_t kind;
+    uint8_t kind;    // 0 slime 1 bat 2 small bat 3 spider 4 ghost 5 golden spider
+    uint8_t variant; // spider color (0 plain, 1 green, 2 purple, 3 red)
     float x, y;
     int hp;
     float aiT; // initial think timer (slime hop / bat wobble phase)
@@ -72,6 +73,12 @@ struct MineFloorPlan {
     MineFoeSpawn foes[8];
     int foeCount;
 };
+
+// A foe kind's hit points before the depth bonus (floor / 4).
+inline int foeBaseHp(uint8_t kind) {
+    static const int kHp[6] = {3, 2, 1, 2, 3, 4};
+    return kind < 6 ? kHp[kind] : 1;
+}
 
 // Carves `floor` into `plan`. `rngState` is the caller's xorshift32 state
 // (the scene's gameplay RNG), advanced in place - the generator is fully

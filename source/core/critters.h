@@ -18,6 +18,7 @@ namespace core {
 // alpaca, cat); the rest are scenery with opinions.
 //  0 chicken  1 cow  2 frog  3 ambient fish  4 pig   5 fox
 //  6 wolf     7 alpaca  8 cat  9 wild slime  10 shroomling  11 deer
+// 12 mouse (black/grey/white)  13 ghost (Fall biome, night only)
 struct WildAnimal {
     uint8_t kind;
     uint8_t variant; // color art index (0 = classic, 1+ = recolors)
@@ -33,8 +34,13 @@ struct WildAnimal {
 // The neighborhood register: given where we are (biome, near a pond,
 // far from spawn), who turns up? Fills kind + variant, consuming the
 // same RNG draws in the same order the scene always did.
+// `night`: ghosts only walk the Fall woods after dark (and the scene
+// sends them home at dawn - see ghostFadesAtDawn).
 void pickWildSpawn(WildAnimal& w, bool nearWater, Biome biome, bool farOut,
-                   uint32_t& rngState);
+                   uint32_t& rngState, bool night = false);
+
+// Ghosts are creatures of the night: true when this one should vanish.
+inline bool ghostFadesAtDawn(const WildAnimal& w, bool night) { return w.kind == 13 && !night; }
 
 // Step-legality callback: may `w` set its wander target onto tile
 // (nx, ny)? The scene answers with blocksMovement + the cliff rule

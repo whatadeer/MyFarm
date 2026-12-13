@@ -24,7 +24,11 @@ static void test_base_takes_match_balance() {
         CHECK(roll(Decoration::Mushroom, t).item == core::kItemMushroom);
         CHECK(roll(Decoration::WildPumpkin, t).item == core::kItemPumpkin);
         CHECK(roll(Decoration::WildSunflower, t).item == core::kItemSunflower);
+        CHECK(roll(Decoration::SpiderNest, t).item == core::kItemSilk);
+        CHECK(roll(Decoration::SpiderNest, t).count == core::kSpiderNestBalance.baseYield[t]);
     }
+    // Graves are props: nothing to gather.
+    CHECK(roll(Decoration::Grave, 0).item == core::kItemNone);
 }
 
 static void test_ancient_tree_pays_ancient() {

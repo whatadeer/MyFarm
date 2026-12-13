@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "core/balance.h"
+
 namespace core {
 
 static uint32_t xorshift32(uint32_t& s) {
@@ -20,29 +22,47 @@ bool mineFoeTick(MineFoe& e, float dt, float playerX, float playerY, BlockedFn b
     float pdy = playerY - e.y;
     float pdist = std::sqrt(pdx * pdx + pdy * pdy);
 
-    if (e.kind == 0) { // slime: hop toward the player in bursts
+    if (e.kind == 0 || e.kind == 3 || e.kind == 5) {
+        // Walkers move in bursts: slimes hop at the player; spiders
+        // scuttle in quicker, shorter dashes; the golden spider scuttles
+        // AWAY once you get close - catch it in a corner.
+        bool spider = e.kind != 0;
         e.aiT -= dt;
         if (e.hopping) {
             if (e.aiT <= 0.0f) {
                 e.hopping = false;
-                e.aiT = 0.6f + static_cast<float>(rnd() % 15) / 10.0f;
+                e.aiT = spider ? 0.3f + static_cast<float>(rnd() % 6) / 10.0f
+                               : 0.6f + static_cast<float>(rnd() % 15) / 10.0f;
                 e.vx = e.vy = 0.0f;
             }
         } else if (e.aiT <= 0.0f) {
             e.hopping = true;
-            e.aiT = 0.5f;
+            e.aiT = spider ? 0.35f : 0.5f;
             float tx, ty;
             if (pdist < 6.0f && pdist > 0.01f) {
-                tx = pdx / pdist;
-                ty = pdy / pdist;
+                float away = (e.kind == 5 && pdist < 4.0f) ? -1.0f : 1.0f;
+                tx = away * pdx / pdist;
+                ty = away * pdy / pdist;
             } else {
                 float ang = static_cast<float>(rnd() % 628) / 100.0f;
                 tx = std::cos(ang);
                 ty = std::sin(ang);
             }
-            e.vx = tx * 2.4f;
-            e.vy = ty * 2.4f;
+            float sp = e.kind == 0 ? 2.4f : 3.4f;
+            e.vx = tx * sp;
+            e.vy = ty * sp;
         }
+    } else if (e.kind == 4) { // ghost: a slow, steady drift through rock
+        if (pdist > 0.2f) {
+            e.vx += (pdx / pdist) * 2.0f * dt;
+            e.vy += (pdy / pdist) * 2.0f * dt;
+        }
+        float mag = std::sqrt(e.vx * e.vx + e.vy * e.vy);
+        if (mag > 1.6f) {
+            e.vx *= 1.6f / mag;
+            e.vy *= 1.6f / mag;
+        }
+        e.aiT += dt;
     } else { // bats: constant swoop, ignore rocks (small ones are quick)
         float sp = e.kind == 2 ? 3.7f : 2.6f;
         if (pdist > 0.2f) {
@@ -59,7 +79,7 @@ bool mineFoeTick(MineFoe& e, float dt, float playerX, float playerY, BlockedFn b
 
     float nx = e.x + e.vx * dt;
     float ny = e.y + e.vy * dt;
-    if (e.kind == 1) { // bats fly over everything but stay in bounds
+    if (e.kind == 1 || e.kind == 4) { // bats/ghosts pass over rock, stay in bounds
         if (nx > 1.2f && nx < kMineW - 1.2f) e.x = nx;
         if (ny > 1.2f && ny < kMineH - 1.2f) e.y = ny;
     } else {
@@ -94,7 +114,20 @@ ItemId rollFoeDrop(uint8_t kind, uint32_t& rngState) {
         return kItemStone;
     }
     if (kind == 1) return r < 25 ? kItemMushroom : kItemNone;
+    if (kind == 3) return static_cast<int>(r) < kSpiderSilkPct ? kItemSilk : kItemNone;
+    if (kind == 4) return static_cast<int>(r) < kGhostCandyPct ? kItemCandy : kItemNone;
+    if (kind == 5) return static_cast<int>(r) < kGoldSpiderPotionPct ? kItemPotion : kItemOre;
     return r < 40 ? kItemCoal : kItemNone; // small bat
+}
+
+int foeKillXp(uint8_t kind) {
+    switch (kind) {
+        case 0: return kXpKillSlime;
+        case 3: return kXpKillSpider;
+        case 4: return kXpKillGhost;
+        case 5: return kXpKillGoldSpider;
+        default: return kXpKillBat;
+    }
 }
 
 int healValueOf(ItemId item) {
@@ -129,6 +162,8 @@ int healValueOf(ItemId item) {
         case kItemBeetroot:
         case kItemEggplant: return 1;
         case kItemStarfruit: return 3;
+        case kItemCandy: return 1;
+        case kItemPumpkinPie: return 4;
         default: return 0;
     }
 }

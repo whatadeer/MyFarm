@@ -12,9 +12,10 @@
 namespace core {
 
 // A live foe. Kinds as spawned by mine_gen: 0 slime, 1 bat, 2 small
-// fast bat.
+// fast bat, 3 spider, 4 ghost, 5 golden spider.
 struct MineFoe {
     uint8_t kind;
+    uint8_t variant; // spider color
     float x, y;
     int hp;
     float hurtT;  // hit-flash timer
@@ -26,6 +27,7 @@ struct MineFoe {
 inline MineFoe foeFromSpawn(const MineFoeSpawn& s) {
     MineFoe e = {};
     e.kind = s.kind;
+    e.variant = s.variant;
     e.x = s.x;
     e.y = s.y;
     e.hp = s.hp;
@@ -51,6 +53,9 @@ bool applyHit(MineFoe& e, float cx, float cy, int dmg);
 // What a dying foe leaves behind (may be kItemNone-free: always drops
 // something for slimes, sometimes nothing for bats).
 ItemId rollFoeDrop(uint8_t kind, uint32_t& rngState);
+
+// Mining XP for a kill.
+int foeKillXp(uint8_t kind);
 
 // Hearts restored by eating this item in the mine; 0 = not food.
 int healValueOf(ItemId item);

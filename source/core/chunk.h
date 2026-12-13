@@ -50,8 +50,27 @@ enum class Biome : uint8_t {
     Cherry = 2,
     Pine = 3,
     Snow = 4, // the far north: snow ground, walkable ice, snowy trees
+    // The far south (appended): permanent autumn - fall grass and trees,
+    // spider nests, and old graveyards. A band past a jagged line at
+    // worldY 176..239, mirroring the Snowlands up north.
+    Fall = 5,
 };
+inline constexpr int kBiomeCount = 6;
 Biome biomeAt(uint32_t worldSeed, int32_t worldX, int32_t worldY);
+
+// Old graveyards: rare walled-less plots in the Fall biome (decided per
+// tile like mazes). Rows of graves either side of a stone walkway, with a
+// dirt path leading out south. Returns one of the GraveyardCell values.
+enum GraveyardCell : int {
+    kYardNone = 0,
+    kYardGrave = 1,
+    kYardWalkLeft = 2,  // stone walkway, west end cap
+    kYardWalk = 3,      // stone walkway, middle
+    kYardWalkRight = 4, // stone walkway, east end cap
+    kYardDirtPath = 5,  // dirt path running south out of the yard
+    kYardOpen = 6,      // inside the yard, nothing here
+};
+int graveyardAt(uint32_t worldSeed, int32_t worldX, int32_t worldY);
 
 // Hedge mazes: rare walled gardens (binary-tree mazes, decidable per
 // tile). Returns 0 outside any maze, 1 hedge wall, 2 maze path.

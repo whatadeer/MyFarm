@@ -83,12 +83,47 @@ static void test_wander_think_and_glide() {
     if (ddx > 0) CHECK(!w.faceLeft);
 }
 
+static void test_fall_woods_crowd() {
+    // The Fall biome adds field mice (three coats) any time and ghosts
+    // only at night; the register elsewhere never produces either.
+    uint32_t rng = 1234;
+    int mice = 0, ghostsDay = 0, ghostsNight = 0;
+    bool coats[3] = {false, false, false};
+    for (int i = 0; i < 3000; i++) {
+        WildAnimal day = {};
+        core::pickWildSpawn(day, false, Biome::Fall, true, rng, false);
+        if (day.kind == 12) {
+            mice++;
+            CHECK(day.variant < 3);
+            coats[day.variant % 3] = true;
+        }
+        if (day.kind == 13) ghostsDay++;
+        WildAnimal night = {};
+        core::pickWildSpawn(night, false, Biome::Fall, true, rng, true);
+        if (night.kind == 13) ghostsNight++;
+        WildAnimal meadow = {};
+        core::pickWildSpawn(meadow, false, Biome::Meadow, true, rng, true);
+        CHECK(meadow.kind != 12 && meadow.kind != 13);
+    }
+    CHECK(mice > 600);
+    CHECK(coats[0] && coats[1] && coats[2]);
+    CHECK(ghostsDay == 0);
+    CHECK(ghostsNight > 600);
+    // Ghosts fade at dawn; nobody else does.
+    WildAnimal g = {};
+    g.kind = 13;
+    CHECK(core::ghostFadesAtDawn(g, false));
+    CHECK(!core::ghostFadesAtDawn(g, true));
+    g.kind = 12;
+    CHECK(!core::ghostFadesAtDawn(g, false));
+}
+
 static void test_taming_rulebook_covers_every_kind() {
     // Every kind the spawn register can produce is either tameable (has
     // a rulebook row) or politely refuses (has a flavor line) - never
     // silence, never both.
     static const uint8_t kTameable[] = {0, 1, 4, 7, 8};
-    for (uint8_t kind = 0; kind <= 11; kind++) {
+    for (uint8_t kind = 0; kind <= 13; kind++) {
         bool tameable = false;
         for (uint8_t t : kTameable) tameable = tameable || t == kind;
         if (tameable) {
@@ -120,6 +155,7 @@ int main() {
     RUN(test_register_respects_place);
     RUN(test_wolves_need_far_pines);
     RUN(test_wander_think_and_glide);
+    RUN(test_fall_woods_crowd);
     RUN(test_taming_rulebook_covers_every_kind);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;

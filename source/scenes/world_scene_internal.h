@@ -120,6 +120,7 @@ constexpr Buildable kBuildables[] = {
     {core::kItemGate, core::kCostGate, 4},
     {core::kItemGateRight, core::kCostGateRight, 4},
     {core::kItemCampfire, core::kCostCampfire, 4},
+    {core::kItemJackOLantern, core::kCostJackOLantern, 4},
     {core::kItemChest, core::kCostChest, 6},
     {core::kItemChair, core::kCostChair, 6},
     {core::kItemStool, core::kCostStool, 6},
@@ -128,12 +129,14 @@ constexpr Buildable kBuildables[] = {
     {core::kItemCoop, core::kCostCoop, 8},
     {core::kItemPath, core::kCostPath, 10},
     {core::kItemBeehive, core::kCostBeehive, 10},
+    {core::kItemCandle, core::kCostCandle, 10},
     {core::kItemFloor, core::kCostFloor, 12},
     {core::kItemWall, core::kCostWall, 12},
     {core::kItemDoor, core::kCostDoor, 12},
     {core::kItemBed, core::kCostBed, 15},
     {core::kItemWoodTable, core::kCostTable, 15},
     {core::kItemRoof, core::kCostRoof, 18},
+    {core::kItemGravestone, core::kCostGravestone, 18},
     {core::kItemBridge, core::kCostBridge, 18},
     {core::kItemMailbox, core::kCostMailbox, 18},
     // 22-35: husbandry and the mine.
@@ -164,6 +167,21 @@ constexpr Buildable kBuildables[] = {
     {core::kItemClone, core::kCostClone, 100},
 };
 constexpr int kBuildableCount = static_cast<int>(sizeof(kBuildables) / sizeof(kBuildables[0]));
+
+// "4W 2S +1 Pumpkin" (short) or "4 Wood 2 Stone +1 Pumpkin" (long).
+inline void formatBuildCost(const core::BuildCost& c, bool shortForm, char* out, size_t n) {
+    int len = 0;
+    out[0] = 0;
+    auto put = [&](const char* fmt, int v, const char* name) {
+        if (len < static_cast<int>(n)) len += snprintf(out + len, n - len, fmt, v, name);
+    };
+    if (c.wood > 0 || (c.stone == 0 && c.extraCount == 0)) {
+        put(shortForm ? "%d%s" : "%d %s", c.wood, shortForm ? "W" : "Wood");
+    }
+    if (c.stone > 0) put(len ? (shortForm ? " %d%s" : " %d %s") : (shortForm ? "%d%s" : "%d %s"),
+                         c.stone, shortForm ? "S" : "Stone");
+    if (c.extraCount > 0) put(len ? " +%d %s" : "%d %s", c.extraCount, core::kItemTable[c.extra].name);
+}
 
 // Workbench recipes: every tool except the starter Axe is crafted here.
 // Stone comes toolless from digging holes (and hammer-bonking rocks), so

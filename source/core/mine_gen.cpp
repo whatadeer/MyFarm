@@ -1,5 +1,7 @@
 #include "core/mine_gen.h"
 
+#include "core/balance.h"
+
 #include <utility>
 
 namespace core {
@@ -255,9 +257,29 @@ void generateMineFloor(int floor, uint32_t& rngState, MineFloorPlan& plan) {
         s.kind = (floor >= 2 && rnd() % 10 < 4) ? 1 : 0;
         // Deep down, half the bats are the small, fast kind.
         if (s.kind == 1 && floor >= 6 && rnd() % 2 == 0) s.kind = 2;
+        // Halloween foes swap in for some slimes and bats deeper down.
+        // Decided by a hash of the spot, not extra RNG draws, so every
+        // floor's layout stays byte-identical to before they existed.
+        uint32_t h = static_cast<uint32_t>(x) * 73856093u ^ static_cast<uint32_t>(y) * 19349663u ^
+                     static_cast<uint32_t>(floor) * 83492791u;
+        h ^= h >> 13;
+        h *= 0x5bd1e995u;
+        h ^= h >> 15;
+        if (s.kind == 0 && floor >= kSpiderFromFloor &&
+            static_cast<int>(h % 100) < kSpiderSharePct) {
+            s.kind = 3;
+            s.variant = static_cast<uint8_t>((h >> 8) % 4);
+            if (floor >= kGoldSpiderFromFloor &&
+                static_cast<int>((h >> 12) % 100) < kGoldSpiderSharePct) {
+                s.kind = 5;
+            }
+        } else if (s.kind == 1 && floor >= kGhostFromFloor &&
+                   static_cast<int>((h >> 4) % 100) < kGhostSharePct) {
+            s.kind = 4;
+        }
         s.x = static_cast<float>(x) + 0.5f;
         s.y = static_cast<float>(y) + 0.5f;
-        s.hp = (s.kind == 0 ? 3 : (s.kind == 1 ? 2 : 1)) + hpBonus;
+        s.hp = foeBaseHp(s.kind) + hpBonus;
         s.aiT = 0.5f + static_cast<float>(rnd() % 20) / 10.0f;
         plan.foes[plan.foeCount++] = s;
         placed++;
