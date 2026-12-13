@@ -52,6 +52,9 @@ and `.variants` say which exist).
 
 ## 1. The raylib backend (`source/platform_raylib/audio.cpp` on `web-port`)
 
+**Done** when main was merged into this branch: the file now follows the
+version below.
+
 Replace the whole file with the version below. It runs the engine at
 44100 Hz (the 22050 Hz clips are resampled by the mixer; music and ambience
 synthesise natively at the output rate, so the web/iOS build sounds better
