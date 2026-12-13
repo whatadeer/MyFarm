@@ -63,6 +63,7 @@ struct CraftOutcome {
     int made = 0;     // items given (outCount, or 2x on a lucky double)
     int xp = 0;       // XP to award in r.skill
     bool stoked = false; // a Stoke charge replaced the Coal
+    int overflow = 0;    // made, but no room in the bag: drop them nearby
 };
 
 // Spends the ingredients and gives the output. Stackable outputs (dishes,

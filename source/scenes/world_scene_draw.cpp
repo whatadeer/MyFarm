@@ -282,7 +282,10 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemGravestone: return atlas_grave_0_idx;
         case core::kItemCandy: return atlas_treat_candy_idx;
         case core::kItemPumpkinPie: return atlas_treat_pie_idx;
-        default: return atlas_tile_grass_0_idx;
+        default: {
+            int rpg = rpgSpriteForItem(item);
+            return rpg >= 0 ? rpg : atlas_tile_grass_0_idx;
+        }
     }
 }
 
@@ -421,14 +424,15 @@ void WorldScene::draw(const platform::Renderer& renderer) const {
         if (mineFloor_ > 0) {
             renderer.beginTop(eye, platform::rgba(0x14, 0x0e, 0x0c, 0xFF));
             drawMine(renderer, eye);
-            drawStaminaBar(renderer, eye, 28.0f); // below the hearts
+            drawStaminaBar(renderer, eye, drawVitals(renderer, eye, true));
         } else {
             renderer.beginTop(eye, platform::rgba(0x30, 0x40, 0x20, 0xFF));
             drawWorld(renderer, eye);
+            drawNight(renderer, eye);
             if (buildModeActive()) drawBuildGhost(renderer, eye);
             else drawSeedGhost(renderer, eye);
             drawPromptBar(renderer, eye, aLbl, bLbl);
-            drawStaminaBar(renderer, eye, 8.0f);
+            drawStaminaBar(renderer, eye, drawVitals(renderer, eye, boss_.active || !night_.empty()));
             if (chestOpen_) drawChestPeek(renderer, eye);
         }
     }
@@ -915,12 +919,7 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
         drawPromptBar(renderer, eye, aLbl, bLbl);
     }
 
-    // Hearts + floor depth, top-left.
-    for (int i = 0; i < 3; i++) {
-        int spr = hp_ >= (i + 1) * 2 ? atlas_heart_full_idx
-                                     : (hp_ == i * 2 + 1 ? atlas_heart_half_idx : atlas_heart_empty_idx);
-        renderer.drawSprite(spr, 8.0f + i * 34.0f, 8.0f, 0.95f, eye, kSpriteScale);
-    }
+    // Floor depth top-right (hearts and meters: drawVitals, after this).
     char depth[24];
     snprintf(depth, sizeof(depth), "Floor %d", mineFloor_);
     renderer.drawText(depth, platform::topW() - 70.0f, 8.0f, 0.95f, eye, 0.55f, platform::rgba(0xE8, 0xD8, 0xA0, 0xFF));
@@ -1840,6 +1839,38 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                     }
                     break;
                 }
+                // The survival RPG's stations and shrines (art/rpg).
+                case core::Placed::Forge:
+                    items[count++] = {baseY, sx, sy, atlas_rpg_station_forge_idx, 0.55f};
+                    break;
+                case core::Placed::Cauldron:
+                    items[count++] = {baseY, sx - 8.0f, sy, atlas_rpg_station_alchemy_idx, 0.55f};
+                    break;
+                case core::Placed::SapTap:
+                    items[count++] = {baseY, sx, sy, atlas_rpg_icon_sap_idx, 0.55f};
+                    break;
+                case core::Placed::Greenhouse:
+                    items[count++] = {baseY, sx, sy, atlas_rpg_plant_bloom_3_idx, 0.55f};
+                    break;
+                case core::Placed::SpiritLantern: {
+                    static const int kWisp[4] = {atlas_rpg_spirit_wisp_0_idx, atlas_rpg_spirit_wisp_1_idx,
+                                                 atlas_rpg_spirit_wisp_2_idx, atlas_rpg_spirit_wisp_3_idx};
+                    items[count++] = {baseY, sx, sy - 8.0f, kWisp[(animFrame_ / 10) % 4], 0.6f};
+                    break;
+                }
+                case core::Placed::HotSpring:
+                    items[count++] = {baseY, sx, sy, atlas_rpg_status_burning_idx, 0.55f};
+                    break;
+                case core::Placed::Shrine: {
+                    static const int kRuined[4] = {atlas_rpg_shrine_bloom_ruined_idx, atlas_rpg_shrine_frost_ruined_idx,
+                                                   atlas_rpg_shrine_ember_ruined_idx, atlas_rpg_shrine_hollow_ruined_idx};
+                    static const int kLit[4] = {atlas_rpg_shrine_bloom_restored_idx, atlas_rpg_shrine_frost_restored_idx,
+                                                atlas_rpg_shrine_ember_restored_idx, atlas_rpg_shrine_hollow_restored_idx};
+                    int school = tile.decoTier & 3;
+                    bool lit = (state_->magic.schoolsUnlocked >> school) & 1;
+                    items[count++] = {baseY, sx - 16.0f, sy - 32.0f, lit ? kLit[school] : kRuined[school], 0.65f};
+                    break;
+                }
                 case core::Placed::Campfire: {
                     items[count++] = {baseY, sx, sy, atlas_place_campfire_idx, 0.55f};
                     static const int kFire[4] = {atlas_fire_0_idx, atlas_fire_1_idx,
@@ -2468,13 +2499,16 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 bool small = tile.placed == core::Placed::Candle;
                 if (tile.placed != core::Placed::Lamp && tile.placed != core::Placed::Campfire &&
                     tile.placed != core::Placed::XmasTree &&
-                    tile.placed != core::Placed::JackOLantern && !small) {
+                    tile.placed != core::Placed::JackOLantern &&
+                    tile.placed != core::Placed::SpiritLantern && tile.placed != core::Placed::Forge &&
+                    tile.placed != core::Placed::HotSpring && !small) {
                     continue;
                 }
                 float gx = (static_cast<float>(tx) + 0.5f - camX) * kScreenTilePx + platform::topW() / 2.0f;
                 float gy = (static_cast<float>(ty) + 0.5f - camY) * kScreenTilePx + platform::topH() / 2.0f;
                 bool flame = tile.placed == core::Placed::Campfire ||
-                             tile.placed == core::Placed::JackOLantern || small;
+                             tile.placed == core::Placed::JackOLantern ||
+                             tile.placed == core::Placed::Forge || small;
                 float flicker = flame ? 3.0f * std::sin(static_cast<float>(animFrame_) * 0.31f +
                                                         static_cast<float>(tx * 7 + ty))
                                       : 0.0f;
@@ -2799,6 +2833,12 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
     // 9-slice at 2x -> 320x194 spanning y46..240, below the held line).
     renderer.drawSpriteFlat(atlas_ui_frame_skills_idx, 0.0f, kFrameSkillsY, 2.0f);
 
+    // Ten rows fill the frame; with more discovered (up to 15) the rows
+    // pack tighter instead of spilling out of it.
+    int discovered = 0;
+    for (int i = 0; i < core::kSkillCount; i++)
+        if (state_->skillXp[i] > 0) discovered++;
+    float rowH = discovered > 10 ? kSkillRowH * 10.0f / static_cast<float>(discovered) : kSkillRowH;
     int row = 0;
     for (int i = 0; i < core::kSkillCount; i++) {
         uint32_t xp = state_->skillXp[i];
@@ -2806,7 +2846,7 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
         // so the list is exactly what the player has actually done, and
         // rows compact upward as things get found.
         if (xp == 0) continue;
-        float y = kTabContentY + row++ * kSkillRowH;
+        float y = kTabContentY + row++ * rowH;
         int level = core::levelForXp(xp);
         int into, span;
         core::xpProgress(xp, &into, &span);
@@ -2819,7 +2859,7 @@ void WorldScene::drawSkillsTab(const platform::Renderer& renderer) const {
         snprintf(label, sizeof(label), "Lv %d", level);
         renderer.drawTextFlat(label, 96.0f, y + 2.0f, 0.34f, platform::rgba(0xFF, 0xFF, 0xFF, 0xFF));
 
-        float barH = 10.0f;
+        float barH = rowH - 3.0f < 10.0f ? rowH - 3.0f : 10.0f;
         renderer.fillRect(kSkillBarX, y + 3.0f, kSkillBarW, barH, platform::rgba(0x14, 0x18, 0x10, 0xFF));
         float fill = span > 0 ? static_cast<float>(into) / static_cast<float>(span) : 0.0f;
         renderer.fillRect(kSkillBarX, y + 3.0f, kSkillBarW * fill, barH, platform::rgba(0x88, 0xC8, 0x40, 0xFF));
@@ -2977,46 +3017,6 @@ void WorldScene::drawStaminaBar(const platform::Renderer& renderer, int eye, flo
     renderer.fillRect(8.0f, y, 56.0f * frac, 5.0f,
                       exhausted_ ? platform::rgba(0xC8, 0x50, 0x38, 0xFF)
                                  : platform::rgba(0x88, 0xC8, 0x40, 0xFF), 0.91f);
-}
-
-void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
-    renderer.beginBottom(platform::rgba(0x20, 0x28, 0x18, 0xFF));
-    renderer.fillRect(0.0f, 0.0f, kBottomW, 24.0f, platform::rgba(0x14, 0x1a, 0x0e, 0xFF));
-    renderer.drawTextFlat("WORKBENCH", 8.0f, 5.0f, 0.5f, platform::rgba(0xE8, 0xE8, 0xC0, 0xFF));
-
-    for (int i = 0; i < kRecipeCount; i++) {
-        const Recipe& r = kRecipes[i];
-        float y = 32.0f + static_cast<float>(i) * 34.0f;
-        if (i == craftSel_) {
-            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, 32.0f,
-                              platform::rgba(0x50, 0x60, 0x30, 0xFF));
-        }
-        renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
-        int owned = state_->toolBelt.countOf(r.item);
-        bool affordable = state_->inventory.countOf(core::kItemWood) >= r.cost.wood &&
-                          state_->inventory.countOf(core::kItemStone) >= r.cost.stone;
-        uint32_t nameCol = owned ? platform::rgba(0x80, 0x88, 0x70, 0xFF)
-                                 : platform::rgba(0xFF, 0xF0, 0xB0, 0xFF);
-        renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f, nameCol);
-        char costBuf[32];
-        if (owned) {
-            snprintf(costBuf, sizeof(costBuf), "Owned");
-        } else if (r.cost.stone > 0) {
-            snprintf(costBuf, sizeof(costBuf), "%d Wood  %d Stone", r.cost.wood, r.cost.stone);
-        } else {
-            snprintf(costBuf, sizeof(costBuf), "%d Wood", r.cost.wood);
-        }
-        renderer.drawTextFlat(costBuf, 40.0f, y + 17.0f, 0.36f,
-                              owned ? platform::rgba(0x80, 0x88, 0x70, 0xFF)
-                              : affordable ? platform::rgba(0xB8, 0xE0, 0x90, 0xFF)
-                                           : platform::rgba(0xC8, 0x70, 0x70, 0xFF));
-    }
-
-    if (statusFrames_ > 0) {
-        renderer.drawTextFlat(statusMsg_, 8.0f, 206.0f, 0.4f, platform::rgba(0xFF, 0xE8, 0x80, 0xFF));
-    }
-    renderer.drawTextFlat("UP/DOWN choose   A craft   B close", 8.0f, 224.0f, 0.38f,
-                          platform::rgba(0x90, 0x98, 0x80, 0xFF));
 }
 
 } // namespace scenes

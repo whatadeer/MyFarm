@@ -3,6 +3,7 @@
 #include "core/spirits.h"
 
 #include "minitest.h"
+#include "bag_helper.h"
 
 using namespace core::rpg;
 

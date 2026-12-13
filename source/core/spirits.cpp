@@ -212,7 +212,7 @@ RequestReward answerRequest(VillageState& v, Spirit& s, ItemBag& bag, int64_t no
         r.gift = kRpgSapFlask;
         r.giftCount = kRequestRewardSapFlasks;
     }
-    give(bag, r.gift, r.giftCount);
+    r.overflow = give(bag, r.gift, r.giftCount);
     return r;
 }
 

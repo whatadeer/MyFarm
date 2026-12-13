@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "minitest.h"
+#include "bag_helper.h"
 
 using namespace core::rpg;
 
@@ -19,17 +20,20 @@ static int run(SurvivalState& s, const Environment& env, int seconds) {
 
 static void test_rpg_item_table_is_complete() {
     // Every RPG id has a named row (a short initializer would leave nulls).
-    for (int i = 0; i < kRpgItemCount; i++) CHECK(kRpgItemDefs[i].name != nullptr);
-    CHECK_STREQ(kRpgItemDefs[kRpgCopperBar - kRpgItemBase].name, "Copper Bar");
-    CHECK_STREQ(kRpgItemDefs[kRpgSapTap - kRpgItemBase].name, "Sap Tap");
+    for (int i = 0; i < kRpgItemCount; i++) CHECK(core::kItemTable[kRpgItemBase + i].name != nullptr);
+    CHECK_STREQ(core::kItemTable[kRpgCopperBar].name, "Copper Bar");
+    CHECK_STREQ(core::kItemTable[kRpgSapTap].name, "Sap Tap");
     CHECK_STREQ(anyItemDef(glyphSeedFor(kSpellMirrorBind))->name, "Mirror Bind Glyph");
     CHECK_STREQ(anyItemDef(kRpgHotSpring)->name, "Hot Spring");
     CHECK_STREQ(anyItemDef(kRpgSeaChowder)->name, "Sea Chowder");
     CHECK_STREQ(anyItemDef(glyphSeedFor(kSpellQuicken))->name, "Quicken Glyph");
     CHECK(anyItemDef(core::kItemWood) != nullptr);
     CHECK(anyItemDef(core::kItemNone) == nullptr);
-    // The RPG range sits clear of every real ItemId.
-    CHECK(static_cast<int>(kRpgItemBase) > static_cast<int>(core::kItemCount));
+    // The RPG range is the tail of the real item table.
+    CHECK(static_cast<int>(kRpgItemEnd) == static_cast<int>(core::kItemCount));
+    CHECK(core::kItemTable[kRpgWoodSword].category == core::ItemCategory::Weapon);
+    CHECK(core::kItemTable[kRpgCopperHelm].category == core::ItemCategory::Armour);
+    CHECK(core::kItemTable[kRpgBread].category == core::ItemCategory::Food);
 }
 
 static void test_fullness_drains_in_forty_minutes() {
@@ -230,16 +234,22 @@ static void test_knockout_drops_half_of_each_stack() {
     SurvivalState s;
     s.fullness = 5.0f;
     s.warmth = 0.0f;
-    ItemBag carried = {{core::kItemWood, 9}, {core::kItemBerries, 1}, {core::kItemAxe, 1},
-                       {kRpgCopperSword, 1}, {kRpgHeartShardFrost, 1}, {kRpgWoolCoat, 1}};
-    ItemBag satchel;
-    KnockoutResult r = knockOut(s, 10, carried, &satchel);
+    ItemBag carried = bagOf({{core::kItemWood, 9}, {core::kItemBerries, 1}, {core::kItemAxe, 1},
+                       {kRpgCopperSword, 1}, {kRpgHeartShardFrost, 1}, {kRpgWoolCoat, 1}});
+    KnockoutResult r = knockOut(s, 10, carried);
+    auto dropped = [&](core::ItemId id) {
+        int n = 0;
+        for (const core::ItemStack& d : r.dropped)
+            if (d.item == id) n += d.count;
+        return n;
+    };
     CHECK(r.sendHome && !r.revivedInPlace);
     CHECK(r.hpAfter == 5);
     CHECK(countOf(carried, core::kItemWood) == 4);
-    CHECK(countOf(satchel, core::kItemWood) == 5); // rounded up
+    CHECK(dropped(core::kItemWood) == 5); // rounded up
     CHECK(countOf(carried, core::kItemBerries) == 0);
-    CHECK(countOf(satchel, core::kItemBerries) == 1);
+    CHECK(dropped(core::kItemBerries) == 1);
+    CHECK(dropped(core::kItemAxe) == 0 && dropped(kRpgCopperSword) == 0);
     // Gear and shards stay.
     CHECK(countOf(carried, core::kItemAxe) == 1);
     CHECK(countOf(carried, kRpgCopperSword) == 1);
@@ -252,15 +262,14 @@ static void test_knockout_drops_half_of_each_stack() {
 static void test_knockout_protections() {
     SurvivalState s;
     s.returnCharm = true;
-    ItemBag carried = {{core::kItemStone, 10}};
-    ItemBag satchel;
-    KnockoutResult r = knockOut(s, 6, carried, &satchel);
+    ItemBag carried = bagOf({{core::kItemStone, 10}});
+    KnockoutResult r = knockOut(s, 6, carried);
     CHECK(r.sendHome);
-    CHECK(countOf(carried, core::kItemStone) == 10 && satchel.empty());
+    CHECK(countOf(carried, core::kItemStone) == 10 && r.dropped.empty());
     CHECK(!s.returnCharm);
 
     s.phoenixPct = 75;
-    r = knockOut(s, 8, carried, &satchel);
+    r = knockOut(s, 8, carried);
     CHECK(r.revivedInPlace && !r.sendHome);
     CHECK(r.hpAfter == 6);
     CHECK(s.phoenixPct == 0);
