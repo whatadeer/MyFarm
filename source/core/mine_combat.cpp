@@ -164,6 +164,9 @@ int healValueOf(ItemId item) {
         case kItemStarfruit: return 3;
         case kItemCandy: return 1;
         case kItemPumpkinPie: return 4;
+        case kItemCandyCane: return kHealCandyCane;
+        case kItemGingerbread: return kHealGingerbread;
+        case kItemCocoa: return kHealCocoa;
         default: return 0;
     }
 }

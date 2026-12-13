@@ -90,6 +90,11 @@ bool ToolBelt::remove(ItemId item) {
     return true;
 }
 
+bool ToolBelt::holdsExactly(ItemId item) const {
+    int idx = toolBarIndexFor(item);
+    return idx >= 0 && slots_[idx].item == item;
+}
+
 int ToolBelt::countOf(ItemId item) const {
     int idx = toolBarIndexFor(item);
     if (idx < 0) return 0;

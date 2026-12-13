@@ -167,6 +167,15 @@ enum ItemIdValue : ItemId {
     kItemGravestone,
     kItemCandy,
     kItemPumpkinPie,
+    // Leftover art - Snowlands winter treats (appended, save-safe): Candy
+    // Canes foraged from snowy bushes, Gingerbread and Hot Cocoa made at
+    // a Campfire.
+    kItemCandyCane,
+    kItemGingerbread,
+    kItemCocoa,
+    // Leftover art: the upgraded Fishing Rod (Ocean Pack fishing_rod_2) -
+    // shares the rod's tool-bar slot; crafting it replaces the old rod.
+    kItemFishingRod2,
     kItemCount,
 };
 

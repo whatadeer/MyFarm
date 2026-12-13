@@ -106,6 +106,7 @@ PINE = PLANT2 / "Pine Tree Biome.png"
 CAMPFIRE = SORRY / "Early Access/Sprout winter/campfire.png"
 FIRE = SORRY / "Early Access/Sprout winter/fire animation.png"
 ROD = SORRY / "Early Access/Ocean Pack/fishing_rod.png"
+ROD2 = SORRY / "Early Access/Ocean Pack/fishing_rod_2.png"
 FISH = SORRY / "Early Access/Ocean Pack/Fish Sprites.png"
 # Dedicated fishing poses (32 cols x 6 rows of 48x48; row 2 is the
 # rod-out waiting loop) + the bobber/splash frames (16px cells, the
@@ -117,6 +118,8 @@ SPLASH = SORRY / "Early Access/Ocean Pack/fishing water splash frames and rod.pn
 # Ambient swimmers (15-frame 16px strips; two frames make a wiggle).
 FISH_SMALL_STRIP = SORRY / "Early Access/Ocean Pack/small fish.png"
 FISH_MED_STRIP = SORRY / "Early Access/Ocean Pack/mediuml fish.png"
+# Leftover art: big fish circling (15 frames of 16px).
+BIG_FISH_STRIP = SORRY / "Early Access/Ocean Pack/big fish 2 swimming in cirkels.png"
 PIKNIK_FOODS = PLANT2 / "piknik/piknik_foods.png"
 # Plants v2 (Sorry pack): 2-row bands per crop; sunflower is band 7
 # (rows 14-15). Its items sheet pairs two crops per row.
@@ -154,12 +157,19 @@ D_SLIME = DUNGEON / "enemies/small_green_slime_animations.png"
 # D_GROUND) and the crate/sack/pot props sheet.
 D_GROUND_DARK = DUNGEON / "tiles/ground_dirt_orange_dark.png"
 D_PROBS = DUNGEON / "tiles/dungeon_probs.png"
+# Leftover art: hole tiles on the darker deep-floor ground.
+D_HOLE_DARK = DUNGEON / "tiles/ground_dirt_orange_darker_hole.png"
+# Leftover art: stone arches, keystones and a portcullis (wall decor/gates).
+D_WALL_DECOR = DUNGEON / "tiles/dungeon_walls_decor_gates.png"
 # Winter: animated presents (frame 0 of each color strip) + snowflake
 # particles for Snowlands snowfall.
 PRESENTS = [WINTER / "present red.png", WINTER / "present red 2.png",
             WINTER / "present red 3.png", WINTER / "present green.png",
             WINTER / "present green 2.png"]
 SNOWFLAKES = WINTER / "snomwflakes.png"
+# Leftover art: Snowlands ground variety and the winter treats.
+SNOW2 = WINTER / "snow tiles 2.png"
+WINTER_ITEMS = WINTER / "winter items.png"
 # UI premium icons: skill stars and animal-mood faces.
 STARS = ITCH / "Sprout Lands - UI Pack - Premium pack/UI Sprites/Icons/special icons/stars.png"
 HAPPY = ITCH / "Sprout Lands - UI Pack - Premium pack/UI Sprites/Icons/special icons/Small Happines-Sadness icons.png"
@@ -241,6 +251,11 @@ SPRITES = {
     # A real hole-in-the-floor tile (the dungeon pack ships four variants;
     # the old crop from the walls sheet read as a cave entrance).
     "mine_hole": (DUNGEON / "tiles/ground_dirt_orange_hole.png", 0, 0, 16, 16),
+    # Leftover art: the deep-tier holes on the darker ground (same sheet
+    # layout - cells 0-1 ladder holes, 2-3 bare pits). core::mineFloorTier
+    # picks: tier 1 = ladder, tier 2 (deepest) = bare pit.
+    "mine_hole_d": (D_HOLE_DARK, 0, 0, 16, 16),
+    "mine_hole_d2": (D_HOLE_DARK, 32, 0, 16, 16),
     # Ore nodes, in depth order: stone, coal, copper, gold, ruby, diamond,
     # emerald, amethyst.
     "node_stone":    (D_ROCKS, 0, 0, 16, 16),
@@ -475,6 +490,8 @@ SPRITES = {
     "tool_watering_can": (PREMIUM_TOOLS, 0, 0, 16, 16),
     "tool_axe":          (PREMIUM_TOOLS, 16, 0, 16, 16),
     "tool_rod":          (ROD, 0, 0, 16, 16),
+    # Leftover art: the Fine Rod (upgraded rod) icon.
+    "tool_rod2":         (ROD2, 0, 0, 16, 16),
 
     # --- Item icons ----------------------------------------------------------
     "item_wood":    (PREMIUM_TOOLS, 32, 16, 16, 16),
@@ -548,6 +565,8 @@ SPRITES = {
     "fishamb_1": (FISH_MED_STRIP, 64, 0, 16, 16),
     "fishamb_s0": (FISH_SMALL_STRIP, 0, 0, 16, 16),
     "fishamb_s1": (FISH_SMALL_STRIP, 64, 0, 16, 16),
+    # Leftover art: the rare big fish circling in ponds (15-frame loop).
+    **{f"bigfish_{i}": (BIG_FISH_STRIP, i * 16, 0, 16, 16) for i in range(15)},
 
     # Animal-area furnishings. The trough's "full of hay" state is a
     # prep-time composite (see main); the tray's 3 fill states are the
@@ -1361,6 +1380,27 @@ def main():
                           "decal_spark": (4, 1), "decal_spark2": (6, 1),
                           "decal_pebbles": (1, 1)}.items():
         emit(nm2, dwalls.crop((cx * 16, cy * 16, cx * 16 + 16, cy * 16 + 16)))
+    # --- Leftover art: wall decor & gates (dungeon_walls_decor_gates) -----
+    # Composited onto the plain wall faces (at_bwall_4 / at_dwall_4, emitted
+    # by the wall kit above): a barred gate under the sheet's keystone arch,
+    # on brick and on boulder faces, plus the carved keystone block as a
+    # brick-face ornament. Picked by core::mineWallDecorAt (pure hash).
+    wdecor = load(D_WALL_DECOR)
+
+    def wall_gate(base):
+        t = base.copy()
+        ImageDraw.Draw(t).rectangle([2, 5, 13, 15], fill=(44, 34, 52, 255))
+        t.alpha_composite(wdecor.crop((80, 96, 96, 108)), (0, 5))  # bars
+        t.alpha_composite(wdecor.crop((48, 96, 64, 104)), (0, 0))  # keystone arch
+        return t
+
+    bwall_face = generated["at_bwall_4"]
+    dwall_face = generated["at_dwall_4"]
+    emit("bface_gate", wall_gate(bwall_face))
+    emit("dface_gate", wall_gate(dwall_face))
+    carved = bwall_face.copy()
+    carved.alpha_composite(wdecor.crop((48, 41, 64, 57)))
+    emit("bface_carved", carved)
     # Brick corner tiles (whole 16x16 cells, brick knob group's central
     # junction, cols 5-6 / rows 3-4) - same treatment as dcorner_* above.
     emit("bcorner_nw", dwalls.crop((6 * 16, 4 * 16, 7 * 16, 5 * 16)))
@@ -1678,12 +1718,46 @@ def main():
     for i, pf in enumerate(PRESENTS):
         emit(f"place_present_{i}", load(pf).crop((0, 0, 16, 16)))
 
+    # --- Leftover art: Snowlands ground variety + winter treats ----------
+    # "snow tiles 2" flats (16px cells): grass tufts, frosted sprigs,
+    # white blooms, red berries, pink roses, leaf clumps. Their snow is a
+    # greener white than snow tiles 1, so the base color is remapped onto
+    # tile_snow_0's to keep the ground seamless. Mixed in by visHash.
+    snow2 = load(SNOW2)
+    snow0 = generated["tile_snow_0"].convert("RGBA")
+    snow_base = max(snow0.getcolors(256))[1]
+    for i, (c, r) in enumerate([(1, 15), (4, 14), (9, 15), (9, 19), (8, 21), (0, 21)]):
+        cell = snow2.crop((c * 16, r * 16, c * 16 + 16, r * 16 + 16)).convert("RGBA")
+        src_base = max(cell.getcolors(256))[1]
+        px = cell.load()
+        for y in range(16):
+            for x in range(16):
+                if px[x, y] == src_base:
+                    px[x, y] = snow_base
+        emit(f"tile_snow_{5 + i}", cell)
+    # Winter treat icons: candy cane, gingerbread man, hot cocoa mug.
+    witems = load(WINTER_ITEMS)
+    emit("item_candycane", witems.crop((0, 48, 16, 64)))
+    emit("item_gingerbread", witems.crop((16, 0, 32, 16)))
+    emit("item_cocoa", witems.crop((16, 48, 32, 64)))
+
     # Deep-mine props (dungeon_probs sheet): crate, sack, tall pot -
     # hash-scattered flavor on mine floors.
     probs = load(D_PROBS)
     emit("prop_crate", normalize(keep_largest(probs.crop((36, 3, 60, 29))), 32, 32))
     emit("prop_sack", normalize(keep_largest(probs.crop((16, 32, 32, 48))), 16, 16))
     emit("prop_pot", normalize(keep_largest(probs.crop((80, 0, 96, 32))), 16, 32))
+    # --- Leftover art: the rest of Dungeon_probs (mine floor props) ---------
+    # Tight alpha-box crops (atlas budget): drawMine's kMinePropArt table
+    # carries the same w/h and bottom-centers each on its cell. Which prop
+    # lands where is core::mineFloorPropAt's pure (floor, x, y) hash.
+    for pname, box in [("prop_orecrate", (36, 37, 60, 63)),
+                       ("prop_orebox", (16, 49, 32, 64)),
+                       ("prop_smallcrate", (2, 33, 14, 47)),
+                       ("prop_jar", (67, 49, 77, 62)),
+                       ("prop_jars", (102, 36, 120, 58)),
+                       ("prop_bigpot", (65, 32, 79, 48))]:
+        emit(pname, probs.crop(box))
 
     # Dedicated fishing wait poses (rod out over the water, 2-frame bob):
     # row 2 of each 48px fishing sheet; side faces right, mirrored for

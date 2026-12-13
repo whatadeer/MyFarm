@@ -14,6 +14,7 @@
 //   tile X Y PLACED [TIER] [TERRAIN]  clear a tile and set its Placed number (20 Cottage,
 //                     21 Hut, 22 Manor, 0 clear), decoTier and Terrain number
 //                     (0 grass, 1 dirt, 4 path, 5 floor) - for staging shots
+//   pond              stand on the nearest open-water shore, facing it
 //   find DECO [TIER] [BIOME]  stand facing the nearest ready node of that
 //                     Decoration number (1 tree, 2 rock, ...), optionally
 //                     of one tier and/or biome number
@@ -135,6 +136,16 @@ extern "C" const char* myfarm_dev(const char* cmd) {
         } else {
             std::snprintf(buf, sizeof(buf), "usage: tile X Y PLACED [TIER] [TERRAIN]");
         }
+    } else if (std::sscanf(cmd, "mtp %d %d", &n, &v) == 2 && scenes::WorldScene::devInstance()) {
+        scenes::WorldScene::devInstance()->devMineTeleport(n, v);
+        std::snprintf(buf, sizeof(buf), "mine cell %d,%d", n, v);
+    } else if (std::sscanf(cmd, "mfind %d", &n) == 1 && scenes::WorldScene::devInstance()) {
+        int fx = 0, fy = 0;
+        if (scenes::WorldScene::devInstance()->devMineFind(n, &fx, &fy)) {
+            std::snprintf(buf, sizeof(buf), "%d %d", fx, fy);
+        } else {
+            std::snprintf(buf, sizeof(buf), "none");
+        }
     } else if (std::strncmp(cmd, "yard", 4) == 0) {
         // Jump to the nearest graveyard's walkway (Fall biome).
         int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
@@ -149,6 +160,28 @@ extern "C" const char* myfarm_dev(const char* cmd) {
                     st->playerPos.x = static_cast<float>(tx + 4) + 0.5f;
                     st->playerPos.y = static_cast<float>(ty) + 0.5f;
                     std::snprintf(buf, sizeof(buf), "graveyard walk at %d,%d", tx, ty);
+                    done = true;
+                }
+            }
+        }
+    } else if (std::strncmp(cmd, "pond", 4) == 0) {
+        // Stand on the shore of the nearest open (unfrozen) water.
+        int32_t px = static_cast<int32_t>(std::floor(st->playerPos.x));
+        int32_t py = static_cast<int32_t>(std::floor(st->playerPos.y));
+        std::snprintf(buf, sizeof(buf), "no pond within 200 tiles");
+        bool done = false;
+        for (int r = 0; r <= 200 && !done; r++) {
+            for (int32_t ty = py - r; ty <= py + r && !done; ty++) {
+                for (int32_t tx = px - r; tx <= px + r && !done; tx++) {
+                    if (std::abs(tx - px) != r && std::abs(ty - py) != r) continue;
+                    if (st->world.tileAt(tx, ty).terrain != core::Terrain::Water) continue;
+                    if (core::biomeAt(st->worldSeed, tx, ty) == core::Biome::Snow) continue;
+                    if (st->world.tileAt(tx - 1, ty).terrain == core::Terrain::Water) continue;
+                    if (core::blocksMovement(st->world.tileAt(tx - 1, ty))) continue;
+                    st->playerPos.x = static_cast<float>(tx - 1) + 0.5f;
+                    st->playerPos.y = static_cast<float>(ty) + 0.5f;
+                    st->facing = core::Facing::Right; // looking out over the water
+                    std::snprintf(buf, sizeof(buf), "shore at %d,%d", tx - 1, ty);
                     done = true;
                 }
             }

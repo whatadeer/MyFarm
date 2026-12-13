@@ -103,6 +103,32 @@ static void test_level_shifts_the_haul() {
     CHECK(bigHigh > bigLow * 2);
 }
 
+static void test_fine_rod() {
+    // Same RNG draw, same stream; the Fine Rod's wait is the plain rod's
+    // scaled by kRod2BiteMul, rain or shine.
+    for (uint32_t seed = 1; seed <= 300; seed++) {
+        for (int rain = 0; rain < 2; rain++) {
+            uint32_t a = seed, b = seed;
+            float plain = core::castBiteDelay(a, rain != 0, core::kItemFishingRod);
+            float fine = core::castBiteDelay(b, rain != 0, core::kItemFishingRod2);
+            CHECK(a == b);
+            CHECK(fine < plain);
+            CHECK(fine > plain * core::kRod2BiteMul - 0.001f &&
+                  fine < plain * core::kRod2BiteMul + 0.001f);
+            CHECK(fine <= core::kBiteMaxSec * core::kRod2BiteMul + 0.001f);
+        }
+        // The default argument is the plain rod.
+        uint32_t c = seed, d = seed;
+        CHECK(core::castBiteDelay(c, false) == core::castBiteDelay(d, false, core::kItemFishingRod));
+    }
+    CHECK(core::kRod2BiteMul > 0.0f && core::kRod2BiteMul < 1.0f);
+    CHECK(core::rodBiteMul(core::kItemFishingRod) == 1.0f);
+    // Unlocks later in the Fishing skill; the plain rod is open from Lv 1.
+    CHECK(core::rodUnlockLevel(core::kItemFishingRod) == 1);
+    CHECK(core::rodUnlockLevel(core::kItemFishingRod2) == core::kRod2FishingLevel);
+    CHECK(core::kRod2FishingLevel > 1);
+}
+
 int main() {
     printf("test_fishing:\n");
     RUN(test_deterministic);
@@ -110,6 +136,7 @@ int main() {
     RUN(test_no_treasure_below_the_gate);
     RUN(test_high_level_everything_reachable);
     RUN(test_level_shifts_the_haul);
+    RUN(test_fine_rod);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

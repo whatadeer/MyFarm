@@ -15,9 +15,11 @@
 #include "core/clock.h"
 #include "core/crop.h"
 #include "core/daylight.h"
+#include "core/fishing.h"
 #include "core/growth_timer.h"
 #include "core/house_art.h"
 #include "core/interior.h"
+#include "core/mine_decor.h"
 #include "core/mine_gen.h"
 #include "core/wall_autotile.h"
 #include "platform/audio.h"
@@ -109,7 +111,8 @@ int WorldScene::playerSprite() const {
             case core::kItemAxe: set = kActsAxe; break;
             case core::kItemPickaxe: set = kActsPick; break;
             case core::kItemHammer: set = kActsHammer; break;
-            case core::kItemFishingRod: set = kActsRod; break;
+            case core::kItemFishingRod:
+            case core::kItemFishingRod2: set = kActsRod; break;
             case core::kItemWateringCan:
             case core::kItemWateringCanFull: set = kActsWater; break;
             default: set = kActsBase; break;
@@ -172,6 +175,7 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemWateringCan: return atlas_tool_watering_can_idx;
         case core::kItemWateringCanFull: return atlas_tool_watering_can_full_idx;
         case core::kItemFishingRod: return atlas_tool_rod_idx;
+        case core::kItemFishingRod2: return atlas_tool_rod2_idx;
         case core::kItemWheatSeed: return atlas_crop_wheat_seed_idx;
         case core::kItemWheat: return atlas_crop_wheat_harvested_idx;
         case core::kItemTurnipSeed: return atlas_crop_turnip_seed_idx;
@@ -281,6 +285,9 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemGravestone: return atlas_grave_0_idx;
         case core::kItemCandy: return atlas_treat_candy_idx;
         case core::kItemPumpkinPie: return atlas_treat_pie_idx;
+        case core::kItemCandyCane: return atlas_item_candycane_idx;
+        case core::kItemGingerbread: return atlas_item_gingerbread_idx;
+        case core::kItemCocoa: return atlas_item_cocoa_idx;
         default: return atlas_tile_grass_0_idx;
     }
 }
@@ -546,7 +553,9 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
         atlas_at_mined_4_idx,  atlas_at_mined_5_idx,  atlas_at_mined_6_idx,  atlas_at_mined_7_idx,
         atlas_at_mined_8_idx,  atlas_at_mined_9_idx,  atlas_at_mined_10_idx, atlas_at_mined_11_idx,
         atlas_at_mined_12_idx, atlas_at_mined_13_idx, atlas_at_mined_14_idx, atlas_at_mined_15_idx};
-    bool deep = mineFloor_ >= 5;
+    // Depth tier (core::mineFloorTier): 1+ = the pack's darker ground.
+    const int tier = core::mineFloorTier(mineFloor_);
+    bool deep = tier >= 1;
     const int* kFloorVariants = deep ? kFloorVariantsD : kFloorVariantsL;
     const int* kAtMine = deep ? kAtMineD : kAtMineL;
     static const int kNodeSprites[8] = {atlas_node_stone_idx, atlas_node_coal_idx,
@@ -598,7 +607,15 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                 // occasional variant so long runs don't read as a flat tile
                 // grid: sprout/pocked boulders, window/moss/crack bricks.
                 if (role == Role::W4 && !cell.isCap && !cell.isCorner) {
-                    if (brick) {
+                    // Leftover art: barred gates and carved keystones
+                    // (core::mineWallDecorAt, pure hash) win over the
+                    // older face variants below.
+                    core::MineWallDecor wd = core::mineWallDecorAt(mineFloor_, tx, ty, brick);
+                    if (wd == core::MineWallDecor::Gate) {
+                        spr = brick ? atlas_bface_gate_idx : atlas_dface_gate_idx;
+                    } else if (wd == core::MineWallDecor::Carving) {
+                        spr = atlas_bface_carved_idx;
+                    } else if (brick) {
                         uint32_t fh = visHash(tx * 3 + 1, ty * 7 + mineFloor_) % 20;
                         if (fh == 0) spr = atlas_bface_window_idx;
                         else if (fh == 1) spr = atlas_bface_moss_idx;
@@ -661,7 +678,14 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
             } else {
                 renderer.drawSprite(kAtMine[m], sx, sy, 0.0f, eye, kSpriteScale);
             }
-            if (k == 2) renderer.drawSprite(atlas_mine_hole_idx, sx, sy, 0.05f, eye, kSpriteScale);
+            if (k == 2) {
+                // The way down: orange ladder hole up top, the darker-ground
+                // ladder hole on deep floors, a bare pit on the deepest.
+                int hole = tier == 0 ? atlas_mine_hole_idx
+                           : tier == 1 ? atlas_mine_hole_d_idx
+                                       : atlas_mine_hole_d2_idx;
+                renderer.drawSprite(hole, sx, sy, 0.05f, eye, kSpriteScale);
+            }
             // Brick-room doorway: a dark passage through the 2-row south
             // wall, with the lantern-topped arch frame on the OUTER face
             // cell only (the arch pieces have transparent interiors).
@@ -673,33 +697,39 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                                         kSpriteScale);
                 }
             }
-            // Abandoned-delving flavor (dungeon props sheet): the odd
-            // crate, sack, or pot on open floor. Purely visual.
+            // Abandoned-delving flavor (Dungeon_probs sheet): crates, ore
+            // heaps, pots and jars on open floor. Purely visual - which
+            // prop sits where is core::mineFloorPropAt's pure hash of
+            // (floor, x, y), so mine layouts never change.
             if (k == 0) {
-                uint32_t ph = visHash(tx * 3 + 1, ty * 5 + mineFloor_ * 17);
-                if (ph % 43 == 0) {
-                    // Tall props (crate/pot) skip spots directly north of
-                    // a wall - their art would dangle over the wall band.
-                    bool wallBelow = ty + 1 < kMineH &&
-                                     (mine_[ty + 1][tx] == 1 || mine_[ty + 1][tx] == 6);
-                    switch ((ph / 43) % 3) {
-                        case 0:
-                            if (!wallBelow) {
-                                renderer.drawSprite(atlas_prop_crate_idx, sx - 16.0f,
-                                                    sy - 32.0f, 0.06f, eye, kSpriteScale);
-                            }
-                            break;
-                        case 1:
-                            renderer.drawSprite(atlas_prop_sack_idx, sx, sy, 0.06f, eye,
-                                                kSpriteScale);
-                            break;
-                        default:
-                            if (!wallBelow) {
-                                renderer.drawSprite(atlas_prop_pot_idx, sx, sy - 32.0f, 0.06f,
-                                                    eye, kSpriteScale);
-                            }
-                            break;
-                    }
+                core::MineProp prop = core::mineFloorPropAt(mineFloor_, tx, ty);
+                // Tall props skip spots directly north of a wall - their
+                // art would dangle over the wall band.
+                bool wallBelow = ty + 1 < kMineH &&
+                                 (mine_[ty + 1][tx] == 1 || mine_[ty + 1][tx] == 6);
+                if (prop != core::MineProp::None && !(wallBelow && core::minePropIsTall(prop))) {
+                    // Sprite + its atlas-px size; drawn bottom-centered
+                    // on the cell.
+                    struct PropArt {
+                        int sprite;
+                        int w, h;
+                    };
+                    static const PropArt kMinePropArt[] = {
+                        {-1, 0, 0},
+                        {atlas_prop_crate_idx, 32, 32},
+                        {atlas_prop_sack_idx, 16, 16},
+                        {atlas_prop_pot_idx, 16, 32},
+                        {atlas_prop_orecrate_idx, 24, 26},
+                        {atlas_prop_orebox_idx, 16, 15},
+                        {atlas_prop_smallcrate_idx, 12, 14},
+                        {atlas_prop_jar_idx, 10, 13},
+                        {atlas_prop_jars_idx, 18, 22},
+                        {atlas_prop_bigpot_idx, 14, 16},
+                    };
+                    const PropArt& art = kMinePropArt[static_cast<int>(prop)];
+                    float px = sx + (16.0f - static_cast<float>(art.w)) * kSpriteScale / 2.0f;
+                    float py = sy + (16.0f - static_cast<float>(art.h)) * kSpriteScale;
+                    renderer.drawSprite(art.sprite, px, py, 0.06f, eye, kSpriteScale);
                 }
             }
             if (k == 4 || k == 5) {
@@ -875,7 +905,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
 
     // It's dark down here - a heavy tint, pushed back by your torchlight
     // and the exit lantern.
-    renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH, platform::rgba(6, 4, 12, 120));
+    renderer.fillRect(0.0f, 0.0f, kTopScreenW, kTopScreenH,
+                      platform::rgba(6, 4, 12, tier >= 2 ? 150 : 120));
     float pcx = (minePos_.x - camX) * kScreenTilePx + kTopScreenW / 2.0f;
     float pcy = (minePos_.y - camY) * kScreenTilePx + kTopScreenH / 2.0f;
     renderer.fillCircle(pcx, pcy, 78.0f, platform::rgba(255, 200, 110, 26));
@@ -944,8 +975,13 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     static const int kWaterFrames[4] = {atlas_tile_water_0_idx, atlas_tile_water_1_idx,
                                         atlas_tile_water_2_idx, atlas_tile_water_3_idx};
 
-    static const int kSnowVariants[4] = {atlas_tile_snow_1_idx, atlas_tile_snow_2_idx,
-                                         atlas_tile_snow_3_idx, atlas_tile_snow_4_idx};
+    // Snow flats: the original four, then the leftover-art set from
+    // "snow tiles 2" (tufts, frosted sprigs, blooms, berries, leaves).
+    static const int kSnowVariants[10] = {
+        atlas_tile_snow_1_idx, atlas_tile_snow_2_idx, atlas_tile_snow_3_idx,
+        atlas_tile_snow_4_idx, atlas_tile_snow_5_idx, atlas_tile_snow_6_idx,
+        atlas_tile_snow_7_idx, atlas_tile_snow_8_idx, atlas_tile_snow_9_idx,
+        atlas_tile_snow_10_idx};
     static const int kIceVariants[4] = {atlas_tile_ice_0_idx, atlas_tile_ice_1_idx,
                                         atlas_tile_ice_2_idx, atlas_tile_ice_3_idx};
 
@@ -1096,7 +1132,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 return atlas_tile_hole_idx;
             };
             uint32_t h = visHash(tx, ty) % 100;
-            int flatBiome = snowHere ? (h < 72 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 72) % 4])
+            int flatBiome = snowHere ? (h < 74 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 74) % 10])
                             : fallHere ? (h < 64 ? atlas_tile_fall_0_idx : kFallVariants[(h - 64) % 8])
                                      : (h < 72 ? atlas_tile_grass_0_idx : kGrassVariants[(h - 72) % 6]);
 
@@ -2254,7 +2290,18 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             // The walk art faces right; mirror it when heading left so
             // nobody moonwalks (idle frames are symmetric enough that the
             // flip carries through harmlessly).
-            if (w.kind == 3) { // ambient fish, half-submerged in the pond
+            if (core::isBigFish(w)) {
+                // Leftover art: the rare big fish, a shadow circling under
+                // the surface (15-frame loop, drawn low in the stack).
+                static const int kBigFish[15] = {
+                    atlas_bigfish_0_idx,  atlas_bigfish_1_idx,  atlas_bigfish_2_idx,
+                    atlas_bigfish_3_idx,  atlas_bigfish_4_idx,  atlas_bigfish_5_idx,
+                    atlas_bigfish_6_idx,  atlas_bigfish_7_idx,  atlas_bigfish_8_idx,
+                    atlas_bigfish_9_idx,  atlas_bigfish_10_idx, atlas_bigfish_11_idx,
+                    atlas_bigfish_12_idx, atlas_bigfish_13_idx, atlas_bigfish_14_idx};
+                items[count++] = {w.y - 0.3f, cx - 16.0f, feetY - 16.0f,
+                                  kBigFish[(animFrame_ / 6) % 15], 0.5f, false};
+            } else if (w.kind == 3) { // ambient fish, half-submerged in the pond
                 int f = movingNow ? fastFrame : slowFrame;
                 int sprite = (w.variant % 2) ? (f ? atlas_fishamb_s1_idx : atlas_fishamb_s0_idx)
                                              : (f ? atlas_fishamb_1_idx : atlas_fishamb_0_idx);
@@ -3001,23 +3048,35 @@ void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
     renderer.fillRect(0.0f, 0.0f, kBottomW, 24.0f, platform::rgba(0x14, 0x1a, 0x0e, 0xFF));
     renderer.drawTextFlat("WORKBENCH", 8.0f, 5.0f, 0.5f, platform::rgba(0xE8, 0xE8, 0xC0, 0xFF));
 
+    // Rows share the band between the title bar and the status line
+    // (y 206), so a sixth recipe (the Fine Rod) squeezes the pitch rather
+    // than running into the footer. Never roomier than the old 34px.
+    constexpr float kListTop = 30.0f, kListBottom = 200.0f;
+    float pitch = (kListBottom - kListTop) / static_cast<float>(kRecipeCount);
+    if (pitch > 34.0f) pitch = 34.0f;
     for (int i = 0; i < kRecipeCount; i++) {
         const Recipe& r = kRecipes[i];
-        float y = 32.0f + static_cast<float>(i) * 34.0f;
+        float y = kListTop + static_cast<float>(i) * pitch;
         if (i == craftSel_) {
-            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, 32.0f,
+            renderer.fillRect(2.0f, y - 2.0f, kBottomW - 4.0f, pitch - 1.0f,
                               platform::rgba(0x50, 0x60, 0x30, 0xFF));
         }
         renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
-        int owned = state_->toolBelt.countOf(r.item);
-        bool affordable = state_->inventory.countOf(core::kItemWood) >= r.cost.wood &&
-                          state_->inventory.countOf(core::kItemStone) >= r.cost.stone;
+        int owned = r.item == core::kItemFishingRod2
+                        ? (state_->toolBelt.holdsExactly(r.item) ? 1 : 0)
+                        : state_->toolBelt.countOf(r.item);
+        bool locked = state_->skillLevel(core::Skill::Fishing) < core::rodUnlockLevel(r.item);
+        bool affordable = !locked && canAffordCost(r.cost);
         uint32_t nameCol = owned ? platform::rgba(0x80, 0x88, 0x70, 0xFF)
                                  : platform::rgba(0xFF, 0xF0, 0xB0, 0xFF);
         renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f, nameCol);
         char costBuf[32];
         if (owned) {
             snprintf(costBuf, sizeof(costBuf), "Owned");
+        } else if (locked) {
+            snprintf(costBuf, sizeof(costBuf), "Fishing Lv %d", core::rodUnlockLevel(r.item));
+        } else if (r.cost.extraCount > 0) {
+            formatBuildCost(r.cost, false, costBuf, sizeof(costBuf));
         } else if (r.cost.stone > 0) {
             snprintf(costBuf, sizeof(costBuf), "%d Wood  %d Stone", r.cost.wood, r.cost.stone);
         } else {
