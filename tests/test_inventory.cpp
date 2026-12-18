@@ -63,9 +63,24 @@ static void test_remove_partial_across_two_slots() {
     CHECK(inv.countOf(kItemWheatSeed) == 19);
 }
 
+static void test_fine_rod_shares_the_rod_slot() {
+    core::ToolBelt belt;
+    belt.add(core::kItemFishingRod);
+    CHECK(belt.countOf(core::kItemFishingRod2) == 1); // slot occupied...
+    CHECK(!belt.holdsExactly(core::kItemFishingRod2)); // ...but not upgraded
+    CHECK(belt.holdsExactly(core::kItemFishingRod));
+    belt.add(core::kItemFishingRod2); // crafting the upgrade replaces it
+    CHECK(belt.holdsExactly(core::kItemFishingRod2));
+    CHECK(!belt.holdsExactly(core::kItemFishingRod));
+    CHECK(core::toolBarIndexFor(core::kItemFishingRod2) ==
+          core::toolBarIndexFor(core::kItemFishingRod));
+    CHECK(core::isToolItem(core::kItemFishingRod2));
+}
+
 int main() {
     printf("test_inventory:\n");
     RUN(test_add_new_item_creates_slot);
+    RUN(test_fine_rod_shares_the_rod_slot);
     RUN(test_add_stacks_into_existing_slot);
     RUN(test_add_respects_max_stack_and_overflow_spills_to_new_slot);
     RUN(test_add_returns_partial_when_inventory_full);

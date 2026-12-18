@@ -8,6 +8,7 @@
 #include "core/clock.h"
 #include "core/critters.h"
 #include "core/game_state.h"
+#include "core/house_art.h"
 #include "core/mine_combat.h"
 #include "core/mine_gen.h"
 #include "scenes/scene.h"
@@ -37,6 +38,10 @@ public:
     static WorldScene* devInstance() { return sDev_; }
     void devSpawnWild(uint8_t kind, uint8_t variant);
     void devEnterMine(int floor);
+    // Mine playtest: stand on cell (x, y) of the current floor; find the
+    // first cell of kind k (writes x/y, false if none).
+    void devMineTeleport(int x, int y);
+    bool devMineFind(int kind, int* x, int* y) const;
 
 private:
     static WorldScene* sDev_;
@@ -263,6 +268,17 @@ private:
     // by the animation, not the tile).
     bool trunkFallPlaying(int32_t tx, int32_t ty) const;
     std::vector<TreePoof> poofs_;
+
+    // Village-house front door (step 7e): the one door near the player
+    // swings open as they approach and shut as they leave. Only the
+    // nearest house animates; every other house draws its door shut.
+    struct HouseDoor {
+        bool valid = false;
+        int32_t tx = 0, ty = 0; // the house's anchor tile
+        core::DoorAnim anim;
+    };
+    HouseDoor houseDoor_;
+    void updateHouseDoor(float dt);
 
     // Clone work state (transient - rebuilt from scans after load).
     struct CloneWork {

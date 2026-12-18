@@ -35,7 +35,9 @@ SRCS_test_mine_gen  := test_mine_gen.cpp $(CORE)/mine_gen.cpp $(CORE)/item_db.cp
 SRCS_test_interior  := test_interior.cpp $(CORE)/interior.cpp $(CORE)/world.cpp \
                        $(CORE)/chunk.cpp $(CORE)/tile.cpp
 SRCS_test_actions   := test_actions.cpp $(CORE)/actions.cpp $(CORE)/tile.cpp \
-                       $(CORE)/crop.cpp $(CORE)/daylight.cpp $(CORE)/item_db.cpp
+                       $(CORE)/crop.cpp $(CORE)/daylight.cpp $(CORE)/item_db.cpp \
+                       $(CORE)/house_art.cpp
+SRCS_test_house_art := test_house_art.cpp $(CORE)/house_art.cpp
 SRCS_test_fishing   := test_fishing.cpp $(CORE)/fishing.cpp $(CORE)/item_db.cpp
 SRCS_test_critters  := test_critters.cpp $(CORE)/critters.cpp $(CORE)/item_db.cpp
 SRCS_test_mine_combat := test_mine_combat.cpp $(CORE)/mine_combat.cpp $(CORE)/item_db.cpp
@@ -43,6 +45,9 @@ SRCS_test_clone_brain := test_clone_brain.cpp $(CORE)/clone_brain.cpp $(CORE)/ti
                        $(CORE)/crop.cpp $(CORE)/item_db.cpp
 SRCS_test_gathering := test_gathering.cpp $(CORE)/gathering.cpp $(CORE)/item_db.cpp
 SRCS_test_cart      := test_cart.cpp $(CORE)/cart.cpp
+# Leftover-art mine decor (draw-time hash scatter; checks mine_gen is untouched).
+SRCS_test_mine_decor := test_mine_decor.cpp $(CORE)/mine_decor.cpp $(CORE)/mine_gen.cpp \
+                       $(CORE)/item_db.cpp
 SRCS_test_save      := test_save.cpp $(CORE)/save.cpp $(CORE)/game_state.cpp \
                        $(CORE)/world.cpp $(CORE)/chunk.cpp $(CORE)/crop.cpp \
                        $(CORE)/inventory.cpp $(CORE)/item_db.cpp $(CORE)/tile.cpp \
@@ -56,6 +61,7 @@ SRCS_test_magic     := test_magic.cpp $(CORE)/magic.cpp $(CORE)/skills.cpp $(COR
 SRCS_test_spirits   := test_spirits.cpp $(CORE)/spirits.cpp $(CORE)/recipes.cpp $(CORE)/item_db.cpp
 
 TESTS := test_tile test_crop test_chunk test_world test_inventory test_skills test_daylight test_save test_wall_autotile test_music test_ambience test_sfx_bank test_audio_mix test_mine_gen test_interior test_actions test_fishing test_critters test_mine_combat test_clone_brain test_gathering test_cart \
+         test_house_art test_mine_decor \
          test_survival test_gear test_recipes test_magic test_spirits test_clock
 BUILD := build
 BINS  := $(addprefix $(BUILD)/,$(TESTS))
@@ -178,6 +184,10 @@ $(COV_BUILD)/test_clone_brain: $(call obj_for,test_clone_brain) | $(COV_BUILD)
 $(COV_BUILD)/test_gathering: $(call obj_for,test_gathering) | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^
 $(COV_BUILD)/test_cart:      $(call obj_for,test_cart)      | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_house_art: $(call obj_for,test_house_art) | $(COV_BUILD)
+	$(CXX) $(COVFLAGS) -o $@ $^
+$(COV_BUILD)/test_mine_decor: $(call obj_for,test_mine_decor) | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^
 $(COV_BUILD)/test_survival:  $(call obj_for,test_survival)  | $(COV_BUILD)
 	$(CXX) $(COVFLAGS) -o $@ $^

@@ -99,6 +99,19 @@ static void test_placed_interactions() {
     CHECK_STREQ(labelA(c), "Open");
     c.tile.placed = Placed::Manor;
     CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    // Hammer + A on a Cottage restyles it (wood/roof); houses with a
+    // single style still let you in, and A without the Hammer enters.
+    c.tile.placed = Placed::Cottage;
+    CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    CHECK_STREQ(labelA(c), "Enter");
+    c.selected = core::kItemHammer;
+    CHECK(core::resolveActionA(c) == ActionA::Restyle);
+    CHECK_STREQ(labelA(c), "Restyle");
+    c.tile.placed = Placed::Manor;
+    CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    c.tile.placed = Placed::Hut;
+    CHECK(core::resolveActionA(c) == ActionA::EnterBuilding);
+    c.selected = core::kItemNone;
     c.tile.placed = Placed::Beehive;
     CHECK_STREQ(labelA(c), "Collect");
     c.tile.placed = Placed::Workbench;
@@ -355,6 +368,16 @@ static void test_halloween_pieces() {
     CHECK_STREQ(labelA(f), "Bake pie");
     f.selected = core::kItemWheat;
     CHECK(core::resolveActionA(f) != ActionA::BakePie);
+    // Winter treats at the same fire: Wheat bakes gingerbread, Milk
+    // brews cocoa; a seed does neither.
+    CHECK(core::resolveActionA(f) == ActionA::BakeGingerbread);
+    CHECK_STREQ(labelA(f), "Bake gingerbread");
+    f.selected = core::kItemMilk;
+    CHECK(core::resolveActionA(f) == ActionA::BrewCocoa);
+    CHECK_STREQ(labelA(f), "Brew cocoa");
+    f.selected = core::kItemWheatSeed;
+    CHECK(core::resolveActionA(f) != ActionA::BakeGingerbread);
+    CHECK(core::resolveActionA(f) != ActionA::BrewCocoa);
     // Candles and gravestones restyle with A; jack-o'-lanterns don't.
     ActionCtxA d;
     d.tile.placed = Placed::Candle;

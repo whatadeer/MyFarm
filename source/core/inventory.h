@@ -62,6 +62,7 @@ inline bool isToolItem(ItemId item) {
 // fixed tool kinds. The Watering Can's empty/full forms share a slot.
 inline int toolBarIndexFor(ItemId item) {
     ItemId key = item == kItemWateringCanFull ? static_cast<ItemId>(kItemWateringCan) : item;
+    if (item == kItemFishingRod2) key = static_cast<ItemId>(kItemFishingRod); // the upgrade's slot
     for (int i = 0; i < kToolSlots; i++) {
         if (kToolBarOrder[i] == key) return i;
     }
@@ -90,6 +91,10 @@ public:
     // 1 if `item`'s slot is occupied (by `item` or its other phase, e.g.
     // Watering Can/Watering Can Full share a slot), else 0.
     int countOf(ItemId item) const;
+
+    // True only if `item`'s slot holds exactly `item` (so an upgrade like
+    // the Fine Rod isn't "owned" just because the plain rod is).
+    bool holdsExactly(ItemId item) const;
 
     static constexpr int slotCount() { return kToolSlots; }
 

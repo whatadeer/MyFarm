@@ -104,6 +104,7 @@ PINE = PLANT2 / "Pine Tree Biome.png"
 CAMPFIRE = SORRY / "Early Access/Sprout winter/campfire.png"
 FIRE = SORRY / "Early Access/Sprout winter/fire animation.png"
 ROD = SORRY / "Early Access/Ocean Pack/fishing_rod.png"
+ROD2 = SORRY / "Early Access/Ocean Pack/fishing_rod_2.png"
 FISH = SORRY / "Early Access/Ocean Pack/Fish Sprites.png"
 # Dedicated fishing poses (32 cols x 6 rows of 48x48; row 2 is the
 # rod-out waiting loop) + the bobber/splash frames (16px cells, the
@@ -115,6 +116,8 @@ SPLASH = SORRY / "Early Access/Ocean Pack/fishing water splash frames and rod.pn
 # Ambient swimmers (15-frame 16px strips; two frames make a wiggle).
 FISH_SMALL_STRIP = SORRY / "Early Access/Ocean Pack/small fish.png"
 FISH_MED_STRIP = SORRY / "Early Access/Ocean Pack/mediuml fish.png"
+# Leftover art: big fish circling (15 frames of 16px).
+BIG_FISH_STRIP = SORRY / "Early Access/Ocean Pack/big fish 2 swimming in cirkels.png"
 PIKNIK_FOODS = PLANT2 / "piknik/piknik_foods.png"
 # Plants v2 (Sorry pack): 2-row bands per crop; sunflower is band 7
 # (rows 14-15). Its items sheet pairs two crops per row.
@@ -151,12 +154,19 @@ D_SLIME = DUNGEON / "enemies/small_green_slime_animations.png"
 # D_GROUND) and the crate/sack/pot props sheet.
 D_GROUND_DARK = DUNGEON / "tiles/ground_dirt_orange_dark.png"
 D_PROBS = DUNGEON / "tiles/dungeon_probs.png"
+# Leftover art: hole tiles on the darker deep-floor ground.
+D_HOLE_DARK = DUNGEON / "tiles/ground_dirt_orange_darker_hole.png"
+# Leftover art: stone arches, keystones and a portcullis (wall decor/gates).
+D_WALL_DECOR = DUNGEON / "tiles/dungeon_walls_decor_gates.png"
 # Winter: animated presents (frame 0 of each color strip) + snowflake
 # particles for Snowlands snowfall.
 PRESENTS = [WINTER / "present red.png", WINTER / "present red 2.png",
             WINTER / "present red 3.png", WINTER / "present green.png",
             WINTER / "present green 2.png"]
 SNOWFLAKES = WINTER / "snomwflakes.png"
+# Leftover art: Snowlands ground variety and the winter treats.
+SNOW2 = WINTER / "snow tiles 2.png"
+WINTER_ITEMS = WINTER / "winter items.png"
 # UI premium icons: skill stars and animal-mood faces.
 STARS = ITCH / "Sprout Lands - UI Pack - Premium pack/UI Sprites/Icons/special icons/stars.png"
 HAPPY = ITCH / "Sprout Lands - UI Pack - Premium pack/UI Sprites/Icons/special icons/Small Happines-Sadness icons.png"
@@ -238,6 +248,11 @@ SPRITES = {
     # A real hole-in-the-floor tile (the dungeon pack ships four variants;
     # the old crop from the walls sheet read as a cave entrance).
     "mine_hole": (DUNGEON / "tiles/ground_dirt_orange_hole.png", 0, 0, 16, 16),
+    # Leftover art: the deep-tier holes on the darker ground (same sheet
+    # layout - cells 0-1 ladder holes, 2-3 bare pits). core::mineFloorTier
+    # picks: tier 1 = ladder, tier 2 (deepest) = bare pit.
+    "mine_hole_d": (D_HOLE_DARK, 0, 0, 16, 16),
+    "mine_hole_d2": (D_HOLE_DARK, 32, 0, 16, 16),
     # Ore nodes, in depth order: stone, coal, copper, gold, ruby, diamond,
     # emerald, amethyst.
     "node_stone":    (D_ROCKS, 0, 0, 16, 16),
@@ -472,6 +487,8 @@ SPRITES = {
     "tool_watering_can": (PREMIUM_TOOLS, 0, 0, 16, 16),
     "tool_axe":          (PREMIUM_TOOLS, 16, 0, 16, 16),
     "tool_rod":          (ROD, 0, 0, 16, 16),
+    # Leftover art: the Fine Rod (upgraded rod) icon.
+    "tool_rod2":         (ROD2, 0, 0, 16, 16),
 
     # --- Item icons ----------------------------------------------------------
     "item_wood":    (PREMIUM_TOOLS, 32, 16, 16, 16),
@@ -545,6 +562,8 @@ SPRITES = {
     "fishamb_1": (FISH_MED_STRIP, 64, 0, 16, 16),
     "fishamb_s0": (FISH_SMALL_STRIP, 0, 0, 16, 16),
     "fishamb_s1": (FISH_SMALL_STRIP, 64, 0, 16, 16),
+    # Leftover art: the rare big fish circling in ponds (15-frame loop).
+    **{f"bigfish_{i}": (BIG_FISH_STRIP, i * 16, 0, 16, 16) for i in range(15)},
 
     # Animal-area furnishings. The trough's "full of hay" state is a
     # prep-time composite (see main); the tray's 3 fill states are the
@@ -1358,6 +1377,27 @@ def main():
                           "decal_spark": (4, 1), "decal_spark2": (6, 1),
                           "decal_pebbles": (1, 1)}.items():
         emit(nm2, dwalls.crop((cx * 16, cy * 16, cx * 16 + 16, cy * 16 + 16)))
+    # --- Leftover art: wall decor & gates (dungeon_walls_decor_gates) -----
+    # Composited onto the plain wall faces (at_bwall_4 / at_dwall_4, emitted
+    # by the wall kit above): a barred gate under the sheet's keystone arch,
+    # on brick and on boulder faces, plus the carved keystone block as a
+    # brick-face ornament. Picked by core::mineWallDecorAt (pure hash).
+    wdecor = load(D_WALL_DECOR)
+
+    def wall_gate(base):
+        t = base.copy()
+        ImageDraw.Draw(t).rectangle([2, 5, 13, 15], fill=(44, 34, 52, 255))
+        t.alpha_composite(wdecor.crop((80, 96, 96, 108)), (0, 5))  # bars
+        t.alpha_composite(wdecor.crop((48, 96, 64, 104)), (0, 0))  # keystone arch
+        return t
+
+    bwall_face = generated["at_bwall_4"]
+    dwall_face = generated["at_dwall_4"]
+    emit("bface_gate", wall_gate(bwall_face))
+    emit("dface_gate", wall_gate(dwall_face))
+    carved = bwall_face.copy()
+    carved.alpha_composite(wdecor.crop((48, 41, 64, 57)))
+    emit("bface_carved", carved)
     # Brick corner tiles (whole 16x16 cells, brick knob group's central
     # junction, cols 5-6 / rows 3-4) - same treatment as dcorner_* above.
     emit("bcorner_nw", dwalls.crop((6 * 16, 4 * 16, 7 * 16, 5 * 16)))
@@ -1675,12 +1715,46 @@ def main():
     for i, pf in enumerate(PRESENTS):
         emit(f"place_present_{i}", load(pf).crop((0, 0, 16, 16)))
 
+    # --- Leftover art: Snowlands ground variety + winter treats ----------
+    # "snow tiles 2" flats (16px cells): grass tufts, frosted sprigs,
+    # white blooms, red berries, pink roses, leaf clumps. Their snow is a
+    # greener white than snow tiles 1, so the base color is remapped onto
+    # tile_snow_0's to keep the ground seamless. Mixed in by visHash.
+    snow2 = load(SNOW2)
+    snow0 = generated["tile_snow_0"].convert("RGBA")
+    snow_base = max(snow0.getcolors(256))[1]
+    for i, (c, r) in enumerate([(1, 15), (4, 14), (9, 15), (9, 19), (8, 21), (0, 21)]):
+        cell = snow2.crop((c * 16, r * 16, c * 16 + 16, r * 16 + 16)).convert("RGBA")
+        src_base = max(cell.getcolors(256))[1]
+        px = cell.load()
+        for y in range(16):
+            for x in range(16):
+                if px[x, y] == src_base:
+                    px[x, y] = snow_base
+        emit(f"tile_snow_{5 + i}", cell)
+    # Winter treat icons: candy cane, gingerbread man, hot cocoa mug.
+    witems = load(WINTER_ITEMS)
+    emit("item_candycane", witems.crop((0, 48, 16, 64)))
+    emit("item_gingerbread", witems.crop((16, 0, 32, 16)))
+    emit("item_cocoa", witems.crop((16, 48, 32, 64)))
+
     # Deep-mine props (dungeon_probs sheet): crate, sack, tall pot -
     # hash-scattered flavor on mine floors.
     probs = load(D_PROBS)
     emit("prop_crate", normalize(keep_largest(probs.crop((36, 3, 60, 29))), 32, 32))
     emit("prop_sack", normalize(keep_largest(probs.crop((16, 32, 32, 48))), 16, 16))
     emit("prop_pot", normalize(keep_largest(probs.crop((80, 0, 96, 32))), 16, 32))
+    # --- Leftover art: the rest of Dungeon_probs (mine floor props) ---------
+    # Tight alpha-box crops (atlas budget): drawMine's kMinePropArt table
+    # carries the same w/h and bottom-centers each on its cell. Which prop
+    # lands where is core::mineFloorPropAt's pure (floor, x, y) hash.
+    for pname, box in [("prop_orecrate", (36, 37, 60, 63)),
+                       ("prop_orebox", (16, 49, 32, 64)),
+                       ("prop_smallcrate", (2, 33, 14, 47)),
+                       ("prop_jar", (67, 49, 77, 62)),
+                       ("prop_jars", (102, 36, 120, 58)),
+                       ("prop_bigpot", (65, 32, 79, 48))]:
+        emit(pname, probs.crop(box))
 
     # Dedicated fishing wait poses (rod out over the water, 2-frame bob):
     # row 2 of each 48px fishing sheet; side faces right, mirrored for
@@ -1816,16 +1890,108 @@ def main():
     emit("smallbat_0", normalize(sbat.crop((32, 0, 64, 32)), 32, 32))
     emit("smallbat_1", normalize(sbat.crop((96, 0, 128, 32)), 32, 32))
 
-    # Village houses (Sorry pack): grand decorative homes. Cottage = blue
-    # small house, Hut = green hut, Manor = the brick house.
-    vhouse = load(SORRY / "Early Access/Village pack/houses/small house/small_House_with_door_grass.png")
-    emit("place_cottage", normalize(vhouse.crop((64, 128, 128, 192)), 64, 64))
-    vhut = load(SORRY / "Early Access/Village pack/houses/small hut/small_huts_with_doors_grass.png")
-    emit("place_hut", normalize(vhut.crop((0, 0, 64, 64)), 64, 64))
-    vbrick = load(SORRY / "Early Access/Village pack/houses/Grey brick house/grey_brick_houses_with_doors_grass.png")
-    # The brick houses are ~83px wide (alpha span x=5..88 for the ivy-covered
-    # first variant) - a 48px crop only caught the left half of the house.
-    emit("place_manor", normalize(vbrick.crop((5, 5, 88, 77)), 96, 80))
+    # ---- Village houses (step 7e) -------------------------------------
+    # Sorry pack village houses: Cottage = small house, Hut = small hut,
+    # Manor = grey brick house. Each house is drawn from PARTS so one set of
+    # sprites covers every look:
+    #   place_<house>[_vN]   the DOOR-LESS body (dark doorway), cropped to
+    #                        its opaque box (also the item icon/ghost)
+    #   house_grass_<kind>   the grass tufts of the *_with_grass sheets,
+    #                        overlaid only when the house stands on grass
+    #   house_shadow_<kind>  the pack's *_shadow.png, drawn under the house
+    #   house_door_N         wooden_door_spritesheet.png frames (0 shut, 1-4
+    #                        swinging open, 5-7 swinging shut), drawn into
+    #                        the doorway
+    # Body + door frame 0 reproduces the *_with_doors sheets pixel for pixel,
+    # and + the grass overlay the *_with_doors_grass ones (asserted below).
+    # The draw offsets in world_scene_draw.cpp ("Village houses (step 7e)")
+    # are these source-px positions within the house cell; the asserts pin
+    # them so a changed sheet fails here, not as a misdrawn house.
+    VH = SORRY / "Early Access/Village pack/houses"
+
+    def vh_cell(name, box):
+        return load(VH / name).crop(box)
+
+    def emit_cropped(name, img, want_origin):
+        bb = img.getbbox()
+        assert bb[:2] == want_origin, (name, bb)
+        emit(name, img.crop(bb))
+
+    def grass_overlay(plain, grassy):
+        """The opaque pixels the grass sheet adds/changes over the plain
+        one. (The small sheets also bake a faint ground shadow into their
+        grass versions - left out: house_shadow_* draws that.)"""
+        out = Image.new("RGBA", plain.size, (0, 0, 0, 0))
+        pp, gp, op = plain.load(), grassy.load(), out.load()
+        for yy in range(plain.height):
+            for xx in range(plain.width):
+                if pp[xx, yy] != gp[xx, yy] and gp[xx, yy][3] == 255:
+                    op[xx, yy] = gp[xx, yy]
+        return out
+
+    def same_opaque(got, want):
+        """Equal wherever `want` is opaque (ignores baked soft shadows)."""
+        gp, wp = got.load(), want.load()
+        return all(gp[xx, yy] == wp[xx, yy] for yy in range(want.height)
+                   for xx in range(want.width) if wp[xx, yy][3] == 255)
+
+    door_sheet = load(VH / "wooden_door_spritesheet.png")
+    DOOR_BOX = (21, 23, 40, 46)  # union of the 8 frames' opaque boxes
+    doors = [door_sheet.crop((i * 48 + DOOR_BOX[0], DOOR_BOX[1], i * 48 + DOOR_BOX[2],
+                              DOOR_BOX[3])) for i in range(8)]
+    for i, d in enumerate(doors):
+        emit(f"house_door_{i}", d)
+
+    def check_door(body, with_door, grass, with_door_grass, door_at):
+        shut = body.copy()
+        shut.alpha_composite(doors[0], door_at)
+        assert shut.tobytes() == with_door.tobytes(), "door frame 0 != *_with_doors"
+        shut.alpha_composite(grass)
+        assert same_opaque(shut, with_door_grass), "grass overlay mismatch"
+
+    # Cottage styles (core::kCottageStyles): 0 classic dark wood + blue
+    # roof (the old place_cottage), 1-3 light wood + blue/pink/yellow roofs.
+    COTTAGE_STYLES = [("small_House", (64, 128)), ("small_House_light", (64, 128)),
+                      ("small_House_light", (64, 64)), ("small_House_light", (128, 0))]
+    SMALL_DOOR = (30, 39)  # DOOR_BOX origin within a 64px small house/hut cell
+    grass_by_wood = {}
+    for i, (sheet, (cx, cy)) in enumerate(COTTAGE_STYLES):
+        box = (cx, cy, cx + 64, cy + 64)
+        body = vh_cell(f"small house/{sheet}.png", box)
+        grass = grass_overlay(body, vh_cell(f"small house/{sheet}_with_grass.png", box))
+        check_door(body, vh_cell(f"small house/{sheet}_with_door.png", box), grass,
+                   vh_cell(f"small house/{sheet}_with_door_grass.png", box), SMALL_DOOR)
+        emit_cropped("place_cottage" + (f"_v{i}" if i else ""), body, (4, 0))
+        # One skirt per wood: the roof color never reaches the base.
+        if sheet in grass_by_wood:
+            assert grass.tobytes() == grass_by_wood[sheet].tobytes(), "skirt varies by roof"
+        else:
+            grass_by_wood[sheet] = grass
+    emit_cropped("house_grass_cottage", grass_by_wood["small_House"], (4, 53))
+    emit_cropped("house_grass_cottage_light", grass_by_wood["small_House_light"], (4, 53))
+
+    hut = vh_cell("small hut/small_huts.png", (0, 0, 64, 64))
+    hut_grass = grass_overlay(hut, vh_cell("small hut/small_huts_with_grass.png", (0, 0, 64, 64)))
+    check_door(hut, vh_cell("small hut/small_huts_with_doors.png", (0, 0, 64, 64)), hut_grass,
+               vh_cell("small hut/small_huts_with_doors_grass.png", (0, 0, 64, 64)), SMALL_DOOR)
+    emit_cropped("place_hut", hut, (4, 9))
+    emit_cropped("house_grass_hut", hut_grass, (7, 53))
+
+    BRICK = "Grey brick house/grey_brick_houses"
+    manor = vh_cell(f"{BRICK}.png", (0, 0, 96, 80))
+    manor_grass = grass_overlay(manor, vh_cell(f"{BRICK}_with_grass.png", (0, 0, 96, 80)))
+    check_door(manor, vh_cell(f"{BRICK}_with_doors.png", (0, 0, 96, 80)), manor_grass,
+               vh_cell(f"{BRICK}_with_doors_grass.png", (0, 0, 96, 80)), (38, 54))
+    emit_cropped("place_manor", manor, (5, 5))
+    emit_cropped("house_grass_manor", manor_grass, (8, 70))
+
+    # Shadows: the sheets are bottom-aligned to the house cell; the game
+    # drops them 3px lower so a soft strip shows below the walls.
+    emit_cropped("house_shadow_small", load(VH / "small house/small_House_shadow.png"), (5, 0))
+    emit_cropped("house_shadow_hut", load(VH / "small hut/small_hut_shadow.png"), (6, 1))
+    emit_cropped("house_shadow_manor", load(VH / "Grey brick house/brick_houses_shadow.png"), (9, 10))
+    # ---- end village houses (step 7e) ---------------------------------
+
     # Snowman with a top hat (winter pack).
     emit("place_snowman", normalize(load(WINTER_SPRITES).crop((128, 64, 144, 96)), 16, 32))
     # Swimming frames: 2 per direction (down/up/left/right rows), pulled
