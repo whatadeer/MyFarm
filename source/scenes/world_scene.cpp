@@ -55,8 +55,15 @@ void WorldScene::onEnter() {
     if (rngState_ == 0) rngState_ = 1;
     platform::setMusicMood(core::darkness(core::nowSeconds()) > 0.5f ? core::Mood::Spooky
                                                                       : core::Mood::Calm);
+    if (state_) updateAmbience();
     LOG("world onEnter: player=(%.1f,%.1f)", state_ ? state_->playerPos.x : -1.0f,
         state_ ? state_->playerPos.y : -1.0f);
+}
+
+void WorldScene::onExit() {
+    core::AmbienceState quiet;
+    quiet.silent = true;
+    platform::setAmbience(quiet);
 }
 
 uint32_t WorldScene::nextRand() {
@@ -316,6 +323,7 @@ void WorldScene::update(float dt, const platform::InputState& rawInput) {
     if (animFrame_ % 30 == 0) {
         platform::setMusicMood(core::darkness(core::nowSeconds()) > 0.5f ? core::Mood::Spooky
                                                                           : core::Mood::Calm);
+        updateAmbience();
     }
     if (statusFrames_ > 0) statusFrames_--;
     if (actionTimer_ > 0) actionTimer_--;
@@ -1371,6 +1379,48 @@ void WorldScene::collectHoney(int32_t tx, int32_t ty, int64_t now) {
 
 bool WorldScene::inInterior() const {
     return state_ && state_->playerPos.y > static_cast<float>(kInteriorViewY);
+}
+
+void WorldScene::updateAmbience() {
+    static_assert(static_cast<int>(core::Region::Meadow) == static_cast<int>(core::Biome::Meadow) &&
+                      static_cast<int>(core::Region::Birch) == static_cast<int>(core::Biome::Birch) &&
+                      static_cast<int>(core::Region::Cherry) == static_cast<int>(core::Biome::Cherry) &&
+                      static_cast<int>(core::Region::Pine) == static_cast<int>(core::Biome::Pine) &&
+                      static_cast<int>(core::Region::Snow) == static_cast<int>(core::Biome::Snow) &&
+                      static_cast<int>(core::Region::Fall) == static_cast<int>(core::Biome::Fall),
+                  "Region must match Biome");
+    core::AmbienceState amb;
+    amb.inMine = mineFloor_ > 0;
+    if (!amb.inMine) { // underground, nothing up top can be heard
+        const int64_t now = core::nowSeconds();
+        const int32_t px = static_cast<int32_t>(std::floor(state_->playerPos.x));
+        const int32_t py = static_cast<int32_t>(std::floor(state_->playerPos.y));
+        amb.indoors = inInterior();
+        amb.darkness = core::darkness(now);
+        amb.raining = core::weatherAt(state_->worldSeed, now) == core::Weather::Rain;
+        // Rooms are stamped far south of the map: what's heard through the
+        // walls is wherever the building itself stands.
+        int32_t bx = px, by = py;
+        if (amb.indoors) {
+            if (const core::InteriorData* room = roomContaining(px, py)) {
+                bx = room->bx;
+                by = room->by;
+            }
+        }
+        amb.region = static_cast<core::Region>(core::biomeAt(state_->worldSeed, bx, by));
+
+        const int r = static_cast<int>(core::kFireHearTiles);
+        for (int dy = -r; dy <= r; dy++) {
+            for (int dx = -r; dx <= r; dx++) {
+                if (state_->world.tileAt(px + dx, py + dy).placed != core::Placed::Campfire) continue;
+                float d = std::hypot(static_cast<float>(px + dx) + 0.5f - state_->playerPos.x,
+                                     static_cast<float>(py + dy) + 0.5f - state_->playerPos.y);
+                if (d < core::kFireHearTiles && (amb.fireDistance < 0.0f || d < amb.fireDistance))
+                    amb.fireDistance = d;
+            }
+        }
+    }
+    platform::setAmbience(amb);
 }
 
 void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {

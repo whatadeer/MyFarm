@@ -20,6 +20,9 @@ namespace core {
 
 enum class Region : uint8_t { Meadow = 0, Birch, Cherry, Pine, Snow, Fall, Count };
 
+// How far away a campfire can still be heard, in tiles.
+constexpr float kFireHearTiles = 7.0f;
+
 struct AmbienceState {
     Region region = Region::Meadow;
     float darkness = 0.0f;      // 0 day .. 1 deep night (core::darkness())
@@ -27,7 +30,14 @@ struct AmbienceState {
     bool inMine = false;
     bool indoors = false;       // muffles whatever is outside
     float fireDistance = -1.0f; // tiles to the nearest lit campfire; < 0 = none
+    bool silent = false;        // no bed at all (the title screen)
 };
+
+inline bool operator==(const AmbienceState& a, const AmbienceState& b) {
+    return a.region == b.region && a.darkness == b.darkness && a.raining == b.raining &&
+           a.inMine == b.inMine && a.indoors == b.indoors && a.fireDistance == b.fireDistance &&
+           a.silent == b.silent;
+}
 
 enum class AmbLayer : uint8_t { Birds = 0, Crickets, Rain, Wind, Drips, Fire, Count };
 constexpr int kAmbLayers = static_cast<int>(AmbLayer::Count);

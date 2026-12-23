@@ -201,36 +201,26 @@ Build glue on `web-port`:
 
 ## 2. The scenes
 
-None of this branch touches `source/scenes/`; the existing calls keep
-working (and already get variants, jitter and the new mixer). These are
-the additions, all in `world_scene.cpp` unless noted.
+The scenes' original calls keep working (and already get variants, jitter
+and the new mixer). These are the additions, all in `world_scene.cpp`
+unless noted; the ones not marked done are still to do.
 
-### Ambience state (once a second, next to the music mood)
+### Ambience state (done)
 
-`WorldScene` already re-evaluates the music mood about once a second
-(`world_scene.cpp` ~line 266). Do the ambience there too:
+`WorldScene::updateAmbience()` describes the player's surroundings to
+`platform::setAmbience()` twice a second, next to the music mood. The
+backend only queues a command when something changed, and the engine
+crossfades over ~3 s, so the steps are never heard.
 
-```cpp
-core::AmbienceState amb;
-amb.region = regionFor(core::biomeAt(state_->worldSeed, px, py)); // see below
-amb.darkness = core::darkness(now);
-amb.raining = core::weatherAt(state_->worldSeed, now) == core::Weather::Rain;
-amb.inMine = inMine_;            // whatever the scene uses for "in the mine"
-amb.indoors = inInterior_;       // inside a house/interior
-amb.fireDistance = nearestLitCampfire(px, py, 7); // tiles, or -1 if none within 7
-platform::setAmbience(amb);
-```
-
-- `regionFor()`: `core::Biome::Meadow/Birch/Cherry/Pine/Snow` map 1:1 onto
-  `core::Region`. `Region::Fall` is ready for when the fall biome lands.
-- `nearestLitCampfire()`: scan the (2r+1)² tiles around the player for a
-  lit campfire and return the Euclidean distance of the closest (cheap at
-  1 Hz). Posting the state is cheap too; the engine crossfades over ~3 s,
-  so a once-a-second update sounds continuous.
-- On scene exit (title screen), post an all-quiet state, e.g.
-  `amb.inMine = false; amb.indoors = true; amb.region = Region::Meadow; amb.darkness = 0.5f` -
-  or simply `platform::setBusVolume(core::audio::Bus::Ambience, 0)` and
-  restore it on entry.
+- **Region** is the biome under the player. Indoors it's the biome the
+  building stands in (rooms are stamped far south of the map, where
+  `biomeAt()` would always say Fall).
+- **In the mine** only the mine is heard: no weather, and no crackle from a
+  campfire beside the shaft.
+- **Fire** is the distance to the nearest campfire within
+  `core::kFireHearTiles`.
+- **Leaving the world** (Quit to Title) sends `silent`, so the title screen
+  has music only.
 
 ### Music mood
 

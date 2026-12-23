@@ -33,6 +33,7 @@ public:
     }
 
     void onEnter() override;
+    void onExit() override;
     void update(float dt, const platform::InputState& input) override;
     void draw(const platform::Renderer& renderer) const override;
 
@@ -131,6 +132,9 @@ private:
     static constexpr int32_t kInteriorBandY = core::kInteriorBandY;
     static constexpr int32_t kInteriorViewY = core::kInteriorViewY;
     bool inInterior() const;
+    // Tells the ambience bed where the player is: biome, hour, weather,
+    // mine, indoors, and how far the nearest campfire is.
+    void updateAmbience();
     void enterBuilding(int32_t bx, int32_t by, core::Placed kind);
     // The registry entry whose room rect contains an interior-band tile
     // (convenience over core::roomContaining on state_->interiors).

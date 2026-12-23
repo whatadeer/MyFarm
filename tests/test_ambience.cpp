@@ -85,6 +85,17 @@ static void test_indoors_muffles() {
     CHECK(t(ambienceTargets(in), AmbLayer::Rain) > 0.0f); // still hear it on the roof
 }
 
+static void test_silent() {
+    // The title screen: nothing at all, whatever else the state says.
+    AmbienceState s;
+    s.raining = true;
+    s.fireDistance = 0.0f;
+    s.silent = true;
+    for (float g : ambienceTargets(s)) CHECK(g == 0.0f);
+    s.inMine = true;
+    for (float g : ambienceTargets(s)) CHECK(g == 0.0f);
+}
+
 static void renderFor(Ambience& a, float seconds, uint32_t sr, std::vector<float>* keep = nullptr) {
     uint32_t left = static_cast<uint32_t>(seconds * sr);
     std::vector<float> buf(2 * 1024);
@@ -163,6 +174,7 @@ int main() {
     RUN(test_weather_and_regions);
     RUN(test_mine_and_fire);
     RUN(test_indoors_muffles);
+    RUN(test_silent);
     RUN(test_layers_crossfade);
     RUN(test_every_layer_renders_sanely);
     RUN(test_deterministic);
