@@ -176,7 +176,12 @@ enum ItemIdValue : ItemId {
     // Leftover art: the upgraded Fishing Rod (Ocean Pack fishing_rod_2) -
     // shares the rod's tool-bar slot; crafting it replaces the old rod.
     kItemFishingRod2,
-    kItemCount,
+    // The survival RPG (docs/design/rpg.md): 66 items and 16 glyph seeds,
+    // named core::rpg::kRpg* in rpg_balance.h, which static_asserts that
+    // they fill exactly this range. Saves before v17 numbered it from
+    // kItemCandyCane; save.cpp moves those up on load.
+    kItemRpgFirst,
+    kItemCount = kItemRpgFirst + 82,
 };
 
 enum class ItemCategory : uint8_t {
@@ -185,6 +190,9 @@ enum class ItemCategory : uint8_t {
     Crop,
     Material,
     Placeable,
+    Weapon, // swords and blades (survival RPG): held, never stacked
+    Armour, // helm/body/boots, worn in the armour loadout
+    Food,   // cooked dishes and potions: eaten or drunk anywhere
 };
 
 struct ItemDef {

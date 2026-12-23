@@ -17,10 +17,8 @@ namespace platform {
 // `platform::Sfx::Chop` etc. keep compiling: Sfx is the core event enum.
 using Sfx = core::SfxId;
 
-// ndspInit() needs the console's DSP firmware dump (sdmc:/3ds/dspfirm.cdc,
-// created by running the DSP1 homebrew once - most CFW setups have it).
-// If it's missing, audioInit() quietly leaves audio disabled and every call
-// below becomes a no-op rather than an error the player must care about.
+// With no audio device, audioInit() quietly leaves audio disabled and every
+// call below becomes a no-op rather than an error the player must care about.
 // Returns whether sound is actually available.
 bool audioInit();
 void audioShutdown();
@@ -38,15 +36,23 @@ void playSfxAt(Sfx sfx, float dxTiles, float dyTiles);
 // is harmless - it's a target, not an instant switch.
 void setMusicMood(core::Mood mood);
 void stopMusic();
-// Kept for source compatibility: the 3DS streams from its own thread, so
-// this does nothing here. (Threadless backends pump audio from it.)
+// Kept for source compatibility: the stream callback pulls audio, so this
+// does nothing. (Threadless backends would pump audio from it.)
 void updateMusic();
+
+// Player volume settings, 0..1 (Settings in the pause menu). Kept between
+// sessions by the platform (see platform/system.h's settings file).
+float musicVolume();
+float sfxVolume();
+void setMusicVolume(float v);
+void setSfxVolume(float v);
 
 // The ambience bed: describe where the player is and the engine picks and
 // crossfades the layers (birds, crickets, rain, wind, drips, fire).
 void setAmbience(const core::AmbienceState& state);
 
-// Volume controls, 0..1 (e.g. from an options menu).
+// Raw mixer levels, 0..1. The player's settings above also set the bus
+// levels, so the last call wins.
 void setBusVolume(core::audio::Bus bus, float volume);
 void setMasterVolume(float volume);
 

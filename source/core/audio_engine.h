@@ -33,6 +33,11 @@ struct AudioCommand {
     AmbienceState ambience;
 };
 
+// The engine's own level per bus, in audio::Bus order (music, sfx, ambience,
+// ui): music sits under the action, the ambience bed under that. Player
+// volume settings scale these.
+constexpr float kBusLevel[audio::kBusCount] = {0.85f, 1.0f, 0.6f, 0.9f};
+
 class AudioEngine {
 public:
     AudioEngine(uint32_t sampleRate, uint32_t seed);

@@ -6,14 +6,18 @@
 #include "core/balance.h"
 #include "core/cart.h"
 #include "core/clock.h"
+#include "core/clone_brain.h"
 #include "core/critters.h"
 #include "core/game_state.h"
 #include "core/house_art.h"
+#include "core/job_board.h"
 #include "core/mine_combat.h"
 #include "core/mine_gen.h"
 #include "scenes/scene.h"
 
 namespace scenes {
+
+struct Buildable; // world_scene_internal.h
 
 // The one gameplay scene: an open, chunked world the player walks in any
 // direction - farming, gathering (axe/pickaxe/hands), terrain editing
@@ -36,8 +40,31 @@ public:
     // from the game UI): the live scene, a critter beside the player, and
     // a jump straight to a mine floor.
     static WorldScene* devInstance() { return sDev_; }
+
+    // Pause menu's Quit to Title (or a finished save import): true once.
+    // `*saveFirst` says whether the farm in play should be saved before
+    // the title screen takes over (false after an import, which replaced
+    // the save on disk).
+    bool takeQuitRequest(bool* saveFirst) {
+        if (!quitRequested_) return false;
+        quitRequested_ = false;
+        *saveFirst = quitSaves_;
+        return true;
+    }
     void devSpawnWild(uint8_t kind, uint8_t variant);
     void devEnterMine(int floor);
+    // Dev console: a night actor right in front of you (it may wander).
+    void devSpawnNight(bool ghost, int kind) {
+        size_t before = night_.size();
+        spawnNightActor(ghost, static_cast<uint8_t>(kind));
+        if (night_.size() > before) {
+            core::Vec2f off = facingOffset();
+            night_.back().x = state_->playerPos.x + off.x * 1.5f;
+            night_.back().y = state_->playerPos.y + off.y * 1.5f;
+            night_.back().wanderT = 30.0f; // hold still for the test
+        }
+    }
+    void devStampShrines() { stampShrines(); }
     // Mine playtest: stand on cell (x, y) of the current floor; find the
     // first cell of kind k (writes x/y, false if none).
     void devMineTeleport(int x, int y);
@@ -110,10 +137,13 @@ private:
     core::InteriorData* roomContaining(int32_t tx, int32_t ty) const;
 
     // --- The Clone Mirror -----------------------------------------------------
-    // A crystal double of the player (at most one). Persistent state
-    // (position/task) lives in GameState::clone; the transient work
-    // state below re-derives after load.
-    void updateClone(float dt);
+    // Crystal doubles of the player, one per mirror (up to kMaxClones).
+    // Persistent state (position/task/work spot) lives in
+    // GameState::clones; the transient work state below re-derives after
+    // load. The job board shares scans and hands out claims so a crowd
+    // spreads over the work (core/job_board.h).
+    void updateClones(float dt);
+    void updateClone(float dt); // clone cloneCur_
     void cloneAct(int32_t tx, int32_t ty);
     // Deposit into a chest within kCloneChestRadius, else drop on the
     // ground at/near the clone.
@@ -121,6 +151,23 @@ private:
     // Pull one seed of any species from a nearby chest; returns the
     // species id or -1.
     int cloneTakeSeed();
+    // Its job hunt: the nearest unclaimed job within kCloneWorkRadius of
+    // its work spot (core/clone_brain decides what counts). Claims it.
+    bool cloneFindJob(int32_t* outX, int32_t* outY);
+    core::CloneJobCtx cloneJobCtx(uint8_t task, int64_t now) const;
+    bool cloneTileWanted(core::CloneJobCtx jc, const core::Tile& t, int32_t x, int32_t y,
+                         uint8_t biome, int64_t now);
+    const std::vector<core::JobSpot>* cloneChunkJobs(int32_t cx, int32_t cy, uint8_t task,
+                                                     int64_t now);
+    bool pileAtCloneSpot(int32_t x, int32_t y) const;
+    int cloneAt(int32_t tx, int32_t ty) const;
+    bool cloneHasSeed();
+    bool cloneProduceReady(const core::Tile& t, int32_t x, int32_t y, int64_t now);
+    bool isShore(int32_t x, int32_t y);
+    bool cloneChestRoom(core::ItemId item); // room for it in a chest near its spot
+    // Replays up to `actions` jobs for time spent away - see updateClones.
+    int cloneCatchUp(int actions);
+    bool cloneSilent_ = false; // catch-up: no sounds or leaf poofs
 
     // Wild-patch plant stage 1..3 (3 = ripe, the only forageable stage).
     // Untouched plants cycle on a hash-staggered clock; picked ones grow
@@ -196,6 +243,31 @@ private:
     int selectedTool_ = -1; // index into state_->toolBelt, or -1
     bool paused_ = false;
     int pauseSelection_ = 0;
+    // The pause menu's pages: the main list, Settings, and Settings >
+    // Controls (key rebinding).
+    enum class PausePage : uint8_t { Main, Settings, Controls };
+    PausePage pausePage_ = PausePage::Main;
+    int pauseScroll_ = 0; // first visible row (Controls is taller than the view)
+    enum class PauseRow : uint8_t {
+        Resume, Save, TeleportHome, Settings, QuitToTitle,
+        Music, Sound, Fullscreen, Controls, ExportSave, ImportSave, Back,
+        Bind, ResetKeys,
+    };
+    struct PauseItem {
+        PauseRow row;
+        int arg = 0; // Bind: the platform::Action
+    };
+    static constexpr int kMaxPauseRows = 20;
+    int pauseRows(PauseItem* out) const; // this page's rows, top to bottom
+    void pauseRowText(const PauseItem& item, char* label, size_t llen, char* value, size_t vlen) const;
+    int pauseVisibleRows() const;
+    float pauseRowsTop(int visible) const; // view y of the first visible row
+    void openPausePage(PausePage page, int selection);
+    bool rebindShown_ = false; // the "press a key" status is up
+    bool quitRequested_ = false;
+    bool quitSaves_ = true;
+    float autosaveTimer_ = 0.0f;
+    void applyHotbarInput(const platform::InputState& input);
 
     HudTab hudTab_ = HudTab::Inventory;
     int buildGhostIdx_ = 0; // index into kBuildables[], which building the Hammer is loaded with
@@ -289,7 +361,23 @@ private:
         int32_t tx = 0, ty = 0;
         int dir = 0; // Facing index for the walk anim
         bool moving = false;
-    } cloneWork_;
+    };
+    std::vector<CloneWork> cloneWork_; // parallel to GameState::clones
+    size_t cloneCur_ = 0;              // the clone being updated
+    core::JobBoard jobBoard_;
+    double boardClock_ = 0.0;          // seconds of play, the board's clock
+    bool cloneScanPending_ = false;    // last find ran out of scan budget
+    // Clones further than this from you (either axis) skip walking.
+    static constexpr float kCloneLodTiles = 28.0f;
+
+public:
+    // Dev console: average/peak ms per frame spent on clones.
+    double clonePerfMs_ = 0.0;
+    double clonePerfPeakMs_ = 0.0;
+    int cloneLastCatchUp_ = 0;      // jobs in the last catch-up pass
+    double cloneLastCatchUpMs_ = 0.0; // and how long it took
+
+private:
 
     // --- The Mine (Milestone 3) ---------------------------------------------
     // Underground floors are transient roguelike rooms: regenerated fresh
@@ -305,7 +393,6 @@ private:
     uint8_t mine_[kMineH][kMineW] = {};
     std::vector<MineEnemy> foes_;
     core::Vec2f minePos_;
-    int hp_ = core::kMaxHp;
     float invulnT_ = 0.0f;
     float atkT_ = 0.0f;
     float pKnockX_ = 0.0f, pKnockY_ = 0.0f;
@@ -317,9 +404,85 @@ private:
     void updateMine(float dt, const platform::InputState& input);
     void doMineAction();
     void attackSwing();
-    bool tryEat();
-    void hurtPlayer(float fromX, float fromY);
+    void hurtPlayer(float fromX, float fromY, int raw = 1);
     void drawMine(const platform::Renderer& renderer, int eye) const;
+
+    // --- The survival RPG (world_scene_rpg.cpp) -----------------------------
+    int maxHp() const;
+    void updateSurvival(float dt);       // Fullness, Warmth, buffs, Sap; every unpaused frame
+    void damagePlayer(int amount);       // HP loss from any source; knocks out at 0
+    void knockOutPlayer();               // the one knockout rule, mine and overworld
+    bool canEatSelected() const;         // food/drink in hand that would do something
+    bool tryEat();
+    void dropNear(int32_t x, int32_t y, core::ItemId item, int count); // spill onto free tiles
+    // Hearts and low meters, top-left; returns the y below them.
+    float drawVitals(const platform::Renderer& renderer, int eye, bool always) const;
+    bool buildableUnlocked(const Buildable& b) const;
+    bool toolOwned(core::ItemId item) const;
+    void collectSap(int32_t tx, int32_t ty, int64_t now);
+    // Station menus: Workbench (tools + bench recipes), Campfire, Forge,
+    // Cauldron. Only recipes you know and have the level for are listed.
+    struct CraftRow {
+        int legacy = -1;                        // index into kRecipes (Workbench tools)
+        const core::rpg::Recipe* rpg = nullptr; // or an RPG recipe
+    };
+    static constexpr int kMaxCraftRows = 48;
+    int craftRows(CraftRow* out) const;
+    void openStation(core::rpg::Station s);
+    void spiritAction(core::ActionA a, int32_t tx, int32_t ty, int64_t now);
+    core::rpg::Station craftStation_ = core::rpg::Station::Workbench;
+    int craftScroll_ = 0;
+    // Night: foes and wandering ghosts (transient), housed spirits, the
+    // shrines and their bosses.
+    struct NightActor {
+        bool ghost = false;   // a calmable wandering spirit, not a foe
+        uint8_t kind = 0;     // rpg::NightFoe or rpg::SpiritKind
+        float x = 0.0f, y = 0.0f;
+        int hp = 1;
+        int xp = 0;
+        float hurtT = 0.0f;   // flash after a hit
+        float wanderT = 0.0f; // ghosts: seconds until a new drift heading
+        float vx = 0.0f, vy = 0.0f;
+        bool faceLeft = false;
+    };
+    struct BossFight {
+        bool active = false;
+        int boss = 0;         // rpg::Boss
+        float x = 0.0f, y = 0.0f;
+        float homeX = 0.0f, homeY = 0.0f; // the shrine it guards
+        int hp = 0;
+        float atkT = 0.0f;    // charge cycle
+        float hurtT = 0.0f;
+        bool charging = false;
+        float cx = 0.0f, cy = 0.0f; // charge heading
+    };
+    struct LightSpot {
+        int32_t x, y;
+        bool lantern;
+    };
+    std::vector<NightActor> night_;
+    std::vector<LightSpot> lights_;
+    BossFight boss_;
+    float nightCheckT_ = 0.0f;
+    float knockX_ = 0.0f, knockY_ = 0.0f; // overworld shove from a hit
+    float lightScanT_ = 0.0f;
+    bool shrinesStamped_ = false;
+    void updateNight(float dt);
+    void scanLights();
+    int tilesToLight(float x, float y, bool* lantern) const;
+    bool foeBlockedAt(float x, float y) const;
+    void spawnNightActor(bool ghost, uint8_t kind);
+    void stampShrines();
+    int nightActorNear(int32_t tx, int32_t ty, bool ghost) const; // index or -1
+    int spiritNear(int32_t tx, int32_t ty) const;                 // village index or -1
+    void spiritPos(int index, float* x, float* y) const;
+    int spiritCapacityNow() const;
+    bool homeWithRoom(int32_t* hx, int32_t* hy) const;
+    void overworldAttack();
+    void updateBoss(float dt);
+    void drawNight(const platform::Renderer& renderer, int eye) const;
+    core::rpg::SurvivalTick survivalTick_;
+    bool sprintingNow_ = false;
 };
 
 } // namespace scenes

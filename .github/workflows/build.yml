@@ -1,11 +1,7 @@
-name: Build
+name: Tests
 
-# Mirrors the local workflow in build.ps1/Containerfile: build the
-# devkitARM+makerom+bannertool image, then `make cia` inside it.
-#
-# push/PR: build only, upload myfarm.cia/.3dsx as a workflow artifact
-# (Actions tab -> this run -> Artifacts) so a build is always verified and
-# grabbable without cutting a release.
+# Host unit tests for source/core. The web and desktop builds are in web.yml.
+# (The 3DS build was frozen at tag v1.6.0 and removed from CI.)
 on:
   push:
     branches: [main]
@@ -21,9 +17,8 @@ concurrency:
 
 jobs:
   host-tests:
-    # Unit tests for the pure-logic core/ modules - plain g++, no devkitARM
-    # image needed, so this runs in seconds and catches logic bugs before
-    # the much slower CIA build below even starts. See tests/Makefile.
+    # Unit tests for the pure-logic core/ modules - plain g++, runs in
+    # seconds. See tests/Makefile.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,27 +34,3 @@ jobs:
           g++ --version | head -1
           node --version
           make -C tests
-
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build builder image
-        run: docker build -t myfarm-builder -f Containerfile .
-
-      - name: Build CIA
-        run: docker run --rm -v ${{ github.workspace }}:/project myfarm-builder make cia
-
-      - name: Verify build outputs
-        run: |
-          test -f myfarm.cia && test -f myfarm.3dsx
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: myfarm-build
-          path: |
-            myfarm.cia
-            myfarm.3dsx
-          if-no-files-found: error

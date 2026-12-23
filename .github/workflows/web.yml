@@ -85,3 +85,16 @@ jobs:
             build-desktop/myfarm
             build-desktop/assets
           if-no-files-found: error
+
+  # One check that is green only when both builds are. main's branch
+  # protection requires a check named "build" (it used to be the 3DS CIA
+  # job, frozen at v1.6.0); this gate keeps that requirement meaningful.
+  build:
+    if: always()
+    needs: [web, desktop-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Web and desktop builds passed
+        run: |
+          test "${{ needs.web.result }}" = success
+          test "${{ needs.desktop-linux.result }}" = success

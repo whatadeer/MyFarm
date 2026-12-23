@@ -1,9 +1,8 @@
-// raylib backend for platform/audio.h: the same core::AudioEngine the 3DS
-// runs (mixer, sfx bank, procedural music and ambience), fed with the same
-// PCM16 @22050Hz clips from sfx/. The engine renders at 44100Hz (the mixer
-// resamples the clips; music and ambience synthesise natively, so this
-// build sounds better than the 3DS one) and raylib's stream callback pulls
-// its interleaved stereo output.
+// raylib backend for platform/audio.h: core::AudioEngine (mixer, sfx bank,
+// procedural music and ambience), fed with the PCM16 @22050Hz clips from
+// sfx/. The engine renders at 44100Hz (the mixer resamples the clips; music
+// and ambience synthesise natively) and raylib's stream callback pulls its
+// interleaved stereo output.
 //
 // Threading matches the engine's model (docs/audio-integration.md): on
 // desktop/iOS miniaudio calls the callback on its own thread while the game
@@ -92,7 +91,31 @@ void freeAll() {
         for (auto& pcm : variants) std::vector<int16_t>().swap(pcm);
 }
 
+// Player volumes from Settings, on top of the engine's own mix.
+float gMusicVol = 1.0f;
+float gSfxVol = 1.0f;
+
+void postLevel(core::audio::Bus bus, float vol) {
+    if (gReady) gEngine->postBusVolume(bus, core::kBusLevel[static_cast<int>(bus)] * vol);
+}
+
 } // namespace
+
+float musicVolume() { return gMusicVol; }
+float sfxVolume() { return gSfxVol; }
+
+void setMusicVolume(float v) {
+    gMusicVol = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    postLevel(core::audio::Bus::Music, gMusicVol);
+}
+
+void setSfxVolume(float v) {
+    gSfxVol = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    // Everything that isn't music.
+    postLevel(core::audio::Bus::Sfx, gSfxVol);
+    postLevel(core::audio::Bus::Ambience, gSfxVol);
+    postLevel(core::audio::Bus::Ui, gSfxVol);
+}
 
 bool audioInit() {
     InitAudioDevice();
@@ -110,8 +133,10 @@ bool audioInit() {
     SetAudioStreamBufferSizeDefault(static_cast<int>(kCallbackFrames));
     gStream = LoadAudioStream(kRate, 16, 2);
     SetAudioStreamCallback(gStream, pull);
-    PlayAudioStream(gStream);
     gReady = true;
+    setMusicVolume(gMusicVol); // in case Settings were loaded first
+    setSfxVolume(gSfxVol);
+    PlayAudioStream(gStream);
     return true;
 }
 

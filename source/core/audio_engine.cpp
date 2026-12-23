@@ -9,11 +9,7 @@ AudioEngine::AudioEngine(uint32_t sampleRate, uint32_t seed)
       ambience_(mixer_.sampleRate(), seed ^ 0xA3B1C2D4u) {
     mixer_.setSource(audio::Bus::Music, &music_);
     mixer_.setSource(audio::Bus::Ambience, &ambience_);
-    // Starting mix: music sits under the action, the ambience bed under that.
-    mixer_.setBusVolume(audio::Bus::Music, 0.85f);
-    mixer_.setBusVolume(audio::Bus::Ambience, 0.6f);
-    mixer_.setBusVolume(audio::Bus::Sfx, 1.0f);
-    mixer_.setBusVolume(audio::Bus::Ui, 0.9f);
+    for (int b = 0; b < audio::kBusCount; b++) mixer_.setBusVolume(static_cast<audio::Bus>(b), kBusLevel[b]);
 }
 
 void AudioEngine::post(const AudioCommand& cmd) {

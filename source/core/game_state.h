@@ -4,6 +4,10 @@
 #include <vector>
 
 #include "core/balance.h"
+#include "core/gear.h"
+#include "core/magic.h"
+#include "core/spirits.h"
+#include "core/survival.h"
 #include "core/inventory.h"
 #include "core/skills.h"
 #include "core/world.h"
@@ -62,6 +66,22 @@ struct HiveData {
     int64_t lastCollectedAt = 0;
 };
 
+// One placed Sap Tap's clock, keyed by its tile (same shape as HiveData).
+struct SapTapData {
+    int32_t x = 0;
+    int32_t y = 0;
+    int64_t lastCollectedAt = 0;
+};
+
+// What a knockout down the mine left behind on one floor. One per floor; a
+// second knockout on the same floor merges into it.
+struct MineSatchel {
+    uint16_t floor = 0;
+    uint8_t x = 0;
+    uint8_t y = 0;
+    Inventory items;
+};
+
 // A dropped item stack sitting on the ground, keyed by its tile - the
 // result of deliberately dropping something from the inventory. Pick it
 // back up with A; it never expires.
@@ -88,15 +108,23 @@ struct InteriorData {
     uint8_t h = 0;    // rows, walls included
 };
 
-// The Clone Mirror's crystal double: at most one exists. It stands where
-// it was built, takes orders via A (task cycles Rest -> Lumberjack ->
-// Miner -> Forager -> Farmer), and works nearby nodes/beds, depositing
-// yields into the nearest chest. Transient work state (target, cooldown)
-// lives in WorldScene; only this persists.
+// A Clone Mirror's crystal double. Every mirror you build adds one (up
+// to kMaxClones). Each stands where it was built, takes orders via A
+// (its task cycles through the trades), and works the nodes, beds and
+// buildings around its work spot, depositing into nearby chests.
+// Transient work state (target, cooldown) lives in WorldScene; only this
+// persists.
 struct CloneData {
-    bool exists = false;
     Vec2f pos;
-    uint8_t task = 0; // 0 rest, 1 lumber, 2 mine, 3 forage, 4 farm
+    uint8_t task = 0; // 0 rest, 1 lumber, 2 mine, 3 forage, 4 farm,
+                      // 5 ranch, 6 fish, 7 haul
+    // Where it works: jobs within kCloneWorkRadius of here, and it walks
+    // back here when idle. Set where the mirror is placed and wherever
+    // you last gave it orders (v14; older saves use pos).
+    Vec2f home;
+    // Wall-clock second it last worked, so time away (app closed, paused,
+    // down the mine, asleep) is caught up on return (v14; 0 = unknown).
+    int64_t lastTick = 0;
 };
 
 // Everything a save file needs to round-trip. Bundled together (rather than
@@ -135,8 +163,17 @@ struct GameState {
     std::vector<HiveData> hives;
     std::vector<GroundItem> groundItems;
     std::vector<InteriorData> interiors;
-    CloneData clone;
+    std::vector<CloneData> clones; // v15 (v10-v14 held at most one)
     ChunkStore world;
+
+    // The survival RPG (save v16; docs/design/rpg.md).
+    uint8_t hp = kMaxHp;          // half-hearts; max is rpg::maxHpFor(Combat)
+    rpg::SurvivalState survival;  // Fullness, Warmth, buffs
+    rpg::Loadout armour;
+    rpg::MagicState magic;        // Sap, schools, bosses
+    rpg::VillageState village;    // housed spirits, lessons, recipes, blueprints
+    std::vector<SapTapData> sapTaps;
+    std::vector<MineSatchel> mineSatchels;
 
     int skillLevel(Skill s) const { return levelForXp(skillXp[static_cast<int>(s)]); }
 

@@ -80,6 +80,12 @@ const Consumable kFoods[] = {
     food(kRpgSeaChowder, 70, 4, 300),
     // Raw: the new forage
     food(kRpgTruffle, 6, 1),
+    // Seasonal treats (heal values as in healValueOf)
+    food(kItemCandy, 4, 1),
+    food(kItemPumpkinPie, 35, 4),
+    food(kItemCandyCane, 4, kHealCandyCane),
+    food(kItemGingerbread, 30, kHealGingerbread),
+    food(kItemCocoa, 15, kHealCocoa),
 };
 
 Consumable makePotions(int which) {
@@ -276,10 +282,11 @@ ConsumeResult consume(SurvivalState& s, ItemId item, int maxHp, ConsumeMods mods
 bool keptOnKnockout(ItemId item) {
     if (item >= kRpgHeartShardBloom && item <= kRpgHeartShardHollow) return true;
     const ItemDef* d = anyItemDef(item);
-    return d && d->category == ItemCategory::Tool;
+    return d && (d->category == ItemCategory::Tool || d->category == ItemCategory::Weapon ||
+                 d->category == ItemCategory::Armour);
 }
 
-KnockoutResult knockOut(SurvivalState& s, int maxHp, ItemBag& carried, ItemBag* satchel) {
+KnockoutResult knockOut(SurvivalState& s, int maxHp, ItemBag& carried) {
     KnockoutResult r;
     if (s.phoenixPct > 0) {
         r.revivedInPlace = true;
@@ -299,19 +306,13 @@ KnockoutResult knockOut(SurvivalState& s, int maxHp, ItemBag& carried, ItemBag* 
         s.returnCharm = false;
         return r;
     }
-    for (size_t i = 0; i < carried.size();) {
-        ItemCount& st = carried[i];
-        if (st.count == 0 || keptOnKnockout(st.item)) {
-            i++;
-            continue;
-        }
+    for (int i = 0; i < Inventory::slotCount(); i++) {
+        ItemStack st = carried.slot(i);
+        if (st.item == kItemNone || st.count == 0 || keptOnKnockout(st.item)) continue;
         int lose = (st.count + 1) / 2;
-        if (satchel) give(*satchel, st.item, lose);
-        st.count = static_cast<uint16_t>(st.count - lose);
-        if (st.count == 0)
-            carried.erase(carried.begin() + static_cast<long>(i));
-        else
-            i++;
+        r.dropped.push_back({st.item, static_cast<uint16_t>(lose)});
+        int left = st.count - lose;
+        carried.setSlot(i, left > 0 ? st.item : kItemNone, static_cast<uint16_t>(left));
     }
     return r;
 }

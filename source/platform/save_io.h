@@ -18,4 +18,10 @@ bool saveToDisk(const core::GameState& state);
 // save found" and start a fresh game.
 bool loadFromDisk(core::GameState* outState);
 
+// The first save of each session (and the first one after this is called,
+// e.g. when a New Game replaces a farm) moves the previous save.dat aside
+// to save.bak instead of overwriting it. loadFromDisk falls back to
+// save.bak if save.dat is missing or damaged.
+void backupBeforeNextSave();
+
 } // namespace platform
