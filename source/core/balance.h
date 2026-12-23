@@ -355,6 +355,43 @@ constexpr int kGoldSpiderBonusOre = 2;
 constexpr int kMouseFallPct = 35;  // harmless field mice, any hour
 constexpr int kGhostNightPct = 30; // harmless drifting ghosts, night only
 
+// --- Leftover Sprout Lands art: mine decor (core/mine_decor) ---------------
+// Draw-time cosmetic scatter, hashed from (floor, x, y) - no RNG draws, so
+// mine layouts stay byte-identical. Deep floors (kMineDeepFloor+) use the
+// pack's darker ground and lean toward ore crates.
+constexpr int kMineDeepFloor = 5;
+constexpr int kMineDeepestFloor = 10; // tier 2: bare pits, heavier gloom
+constexpr int kMinePropOneIn = 29; // open floor cell carries a prop
+constexpr int kMineBrickDecorOneIn = 12; // brick face: 1 gate + 1 carving per N
+constexpr int kMineRockGateOneIn = 40;  // boulder face: a sealed barred gate
+
+// --- Leftover Sprout Lands art: Snowlands winter treats ----------------------
+// Foraging a bush in the Snowlands sometimes turns up a Candy Cane; at a
+// Campfire, Wheat in hand bakes Gingerbread (+Honey) and Milk in hand
+// brews Hot Cocoa (+Honey). All three heal in the mine like other food.
+constexpr int kCandyCaneSnowBushPct = 25;
+constexpr int kGingerbreadWheat = 2;
+constexpr int kGingerbreadHoney = 1;
+constexpr int kCocoaHoney = 1;
+constexpr int kXpWinterTreat = 10; // Farming
+constexpr int kHealCandyCane = 1;
+constexpr int kHealGingerbread = 3;
+constexpr int kHealCocoa = 3;
+
+// --- Leftover Sprout Lands art: the big pond fish ------------------------
+// One ambient-fish spawn in N is a big fish circling in place (Ocean
+// Pack "big fish 2 swimming in cirkels") - picked from the SAME RNG draw
+// that already chose small vs. medium, so the stream is unchanged.
+constexpr int kBigFishOneIn = 12;
+
+// --- Leftover Sprout Lands art: the Fine Rod (fishing_rod_2) -------------
+// Crafted at the Workbench once Fishing reaches kRod2FishingLevel; fish
+// bite faster on it (the bite delay is scaled by kRod2BiteMul, on top of
+// rain's kRainBiteMul). It takes the plain rod's tool-bar slot.
+constexpr int kRod2FishingLevel = 20;
+constexpr float kRod2BiteMul = 0.6f;
+constexpr BuildCost kCostRod2 = {6, 2, kItemOre, 2};
+
 // --- Sprinting & stamina (save v12) -----------------------------------
 // Circle Pad pushed to its rim = sprint; the D-Pad always walks. On land
 // it trains Athletics (levels grow the pool), in open water it's a fast

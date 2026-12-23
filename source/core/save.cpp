@@ -7,6 +7,8 @@ namespace core {
 namespace {
 
 constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
+// v17: same layout as v16, but the RPG items moved up four numbers to make
+// room for the Candy Cane..Fine Rod range (see ByteReader::item).
 // v16: the survival RPG - five new skills, HP, Fullness/Warmth/buffs,
 // armour, magic, the spirit village, Sap Taps, mine satchels (one block at
 // the end of the stream), plus glyph-soil bits in each tile's tilled byte.
@@ -22,7 +24,7 @@ constexpr char kMagic[4] = {'M', 'Y', 'F', 'M'};
 // older saves load with the missing fields zeroed/empty instead of being
 // treated as "not found" - worlds are big enough now that wiping them
 // over an added field would be rude.
-constexpr uint8_t kVersion = 16;
+constexpr uint8_t kVersion = 17;
 constexpr uint8_t kMinVersion = 6;
 
 class ByteWriter {
@@ -61,9 +63,25 @@ private:
     std::vector<uint8_t> bytes_;
 };
 
+// v16 numbered the RPG items from here, for as many as there are now.
+constexpr uint32_t kV16RpgFirst = kItemCandyCane;
+constexpr uint32_t kV16RpgShift = kItemRpgFirst - kItemCandyCane;
+constexpr uint32_t kV16RpgCount = 82;
+static_assert(kV16RpgShift == 4, "the v16 shift is fixed: add new items after the RPG range");
+
 class ByteReader {
 public:
     explicit ByteReader(const std::vector<uint8_t>& bytes) : bytes_(bytes) {}
+
+    void setVersion(uint8_t version) { version_ = version; }
+
+    // Every stored item number goes through here, so old numbering is
+    // translated in one place.
+    ItemId item() {
+        uint32_t id = u32();
+        if (version_ == 16 && id >= kV16RpgFirst && id < kV16RpgFirst + kV16RpgCount) id += kV16RpgShift;
+        return static_cast<ItemId>(id);
+    }
 
     bool ok() const { return ok_; }
 
@@ -108,6 +126,7 @@ public:
 private:
     const std::vector<uint8_t>& bytes_;
     size_t pos_ = 0;
+    uint8_t version_ = kVersion;
     bool ok_ = true;
 };
 
@@ -152,7 +171,7 @@ void writeInventory(ByteWriter& w, const Inventory& inv) {
 
 void readInventory(ByteReader& r, Inventory* inv) {
     for (int i = 0; i < Inventory::slotCount(); i++) {
-        ItemId item = static_cast<ItemId>(r.u32());
+        ItemId item = r.item();
         uint16_t count = static_cast<uint16_t>(r.u32());
         inv->setSlot(i, item, count);
     }
@@ -168,7 +187,7 @@ void writeToolBelt(ByteWriter& w, const ToolBelt& belt) {
 
 void readToolBelt(ByteReader& r, ToolBelt* belt) {
     for (int i = 0; i < ToolBelt::slotCount(); i++) {
-        ItemId item = static_cast<ItemId>(r.u32());
+        ItemId item = r.item();
         uint16_t count = static_cast<uint16_t>(r.u32());
         belt->setSlot(i, item, count);
     }
@@ -247,7 +266,7 @@ bool readRpg(ByteReader& r, GameState* s) {
     v.preservePct = r.u16();
     v.returnCharm = r.u8() != 0;
     v.phoenixPct = r.u8();
-    for (ItemId& a : s->armour.slot) a = static_cast<ItemId>(r.u32());
+    for (ItemId& a : s->armour.slot) a = r.item();
     rpg::MagicState& m = s->magic;
     m.sap = r.f32();
     m.schoolsUnlocked = r.u8();
@@ -398,6 +417,7 @@ bool deserializeSave(const std::vector<uint8_t>& bytes, GameState* outState) {
     if (!r.ok()) return false;
     if (std::memcmp(magic, kMagic, 4) != 0) return false;
     if (version < kMinVersion || version > kVersion) return false;
+    r.setVersion(version);
 
     uint32_t seed = r.u32();
     GameState state(seed);
@@ -472,7 +492,7 @@ bool deserializeSave(const std::vector<uint8_t>& bytes, GameState* outState) {
         GroundItem g;
         g.x = r.i32();
         g.y = r.i32();
-        g.item = static_cast<ItemId>(r.u32());
+        g.item = r.item();
         g.count = static_cast<uint16_t>(r.u32());
         if (!r.ok()) return false;
         state.groundItems.push_back(g);

@@ -1,21 +1,29 @@
-// raylib backend for platform/audio.h: the same pre-trimmed mono PCM16
-// @22050Hz clips the 3DS loads from romfs:/sfx, and the same procedural
-// chiptune (core::generateBar + core::renderChunk) streamed through a
-// raylib AudioStream instead of ndsp wave buffers.
+// raylib backend for platform/audio.h: core::AudioEngine (mixer, sfx bank,
+// procedural music and ambience), fed with the PCM16 @22050Hz clips from
+// sfx/. The engine renders at 44100Hz (the mixer resamples the clips; music
+// and ambience synthesise natively) and raylib's stream callback pulls its
+// interleaved stereo output.
+//
+// Threading matches the engine's model (docs/audio-integration.md): on
+// desktop/iOS miniaudio calls the callback on its own thread while the game
+// thread only post*()s; on the web (no pthreads) the callback runs on the
+// main thread between frames, so the SPSC queue is trivially safe.
 //
 // Browsers only allow audio after a user gesture; raylib's miniaudio backend
-// resumes the context on the first tap/keypress, so the first few notes may
+// resumes the context on the first tap/keypress, so the first moments may
 // be silent - nothing to handle here.
 #include "platform/audio.h"
 
-#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
+#include <new>
+#include <string>
 #include <vector>
 
 #include <raylib.h>
 
-#include "core/chip_synth.h"
+#include "core/audio_engine.h"
 #include "platform/log.h"
 #include "platform_raylib/paths.h"
 
@@ -23,49 +31,73 @@ namespace platform {
 
 namespace {
 
-// Index order MUST match the Sfx enum (same list as platform/audio.cpp).
-const char* kSfxNames[static_cast<int>(Sfx::Count)] = {
-    "till",  "dig", "chop", "mine", "demolish", "plant", "place", "harvest", "levelup", "deny", "ui",
-    "bite",  "splash", "eat", "hurt", "hit", "kill", "bonk", "mail", "chime", "tame", "descend",
-};
-
-constexpr unsigned kSampleRate = 22050;
-constexpr unsigned kMusicChunkSamples = 2048;
-static_assert(kMusicChunkSamples <= core::kMaxChunkSamples, "chunk must fit chip_synth's scratch buffer");
+constexpr unsigned kRate = 44100;     // engine output
+constexpr unsigned kClipRate = 22050; // the sfx/ clips
+// ~23ms per callback: low effect latency without risking underruns.
+constexpr unsigned kCallbackFrames = 1024;
 
 bool gReady = false;
-Sound gSounds[static_cast<int>(Sfx::Count)] = {};
-bool gLoaded[static_cast<int>(Sfx::Count)] = {};
+core::AudioEngine* gEngine = nullptr;
+std::vector<int16_t> gClips[core::kSfxCount][core::kMaxVariants];
 
 AudioStream gStream{};
-bool gMusicPlaying = false;
-core::Mood gMood = core::Mood::Calm;
-core::Mood gPendingMood = core::Mood::Calm;
-uint32_t gSeed = 0;
-uint32_t gBarIndex = 0;
-core::Bar gBar;
-uint32_t gBarCursor = 0;
-int16_t gChunk[kMusicChunkSamples];
 
-// Same bar-boundary mood adoption as the 3DS streamer.
-void fillMusicChunk(int16_t* dest, uint32_t count) {
-    uint32_t written = 0;
-    while (written < count) {
-        if (gBarCursor >= gBar.totalSamples) {
-            gMood = gPendingMood;
-            gBar = core::generateBar(gMood, gSeed, gBarIndex++, kSampleRate);
-            gBarCursor = 0;
+// Last mood queued (the scenes re-send the same mood every second or so).
+bool gMoodSent = false;
+core::Mood gMood = core::Mood::Meadow;
+
+void loadClips() {
+    int loaded = 0;
+    for (int i = 0; i < core::kSfxCount; i++) {
+        const core::SfxDef& d = core::sfxDef(static_cast<core::SfxId>(i));
+        for (int v = 0; v < d.variants; v++) {
+            char rel[96];
+            std::snprintf(rel, sizeof(rel), "sfx/%s_%d.pcm", d.name, v + 1);
+            std::string path = rl::assetPath(rel);
+            int size = 0;
+            unsigned char* data = LoadFileData(path.c_str(), &size);
+            if (!data || size < 2) {
+                LOG("sfx missing: %s", path.c_str());
+                if (data) UnloadFileData(data);
+                continue;
+            }
+            std::vector<int16_t>& pcm = gClips[i][v];
+            pcm.resize(static_cast<size_t>(size) / 2);
+            const unsigned char* p = data;
+            for (int16_t& s : pcm) { // little-endian PCM16, alignment-safe
+                s = static_cast<int16_t>(p[0] | (p[1] << 8));
+                p += 2;
+            }
+            UnloadFileData(data);
+            core::audio::Clip c;
+            c.samples = pcm.data();
+            c.frames = static_cast<uint32_t>(pcm.size());
+            c.sampleRate = kClipRate;
+            gEngine->setClip(static_cast<core::SfxId>(i), v, c);
+            loaded++;
         }
-        uint32_t chunk = std::min(count - written, gBar.totalSamples - gBarCursor);
-        core::renderChunk(gBar, gBarCursor, chunk, kSampleRate, dest + written);
-        gBarCursor += chunk;
-        written += chunk;
     }
+    LOG("sfx: %d clips loaded", loaded);
 }
 
+void pull(void* buffer, unsigned int frames) {
+    gEngine->render(static_cast<int16_t*>(buffer), frames);
+}
+
+void freeAll() {
+    delete gEngine;
+    gEngine = nullptr;
+    for (auto& variants : gClips)
+        for (auto& pcm : variants) std::vector<int16_t>().swap(pcm);
+}
+
+// Player volumes from Settings, on top of the engine's own mix.
 float gMusicVol = 1.0f;
 float gSfxVol = 1.0f;
-constexpr float kMusicBase = 0.7f; // music sits under the effects at full volume
+
+void postLevel(core::audio::Bus bus, float vol) {
+    if (gReady) gEngine->postBusVolume(bus, core::kBusLevel[static_cast<int>(bus)] * vol);
+}
 
 } // namespace
 
@@ -74,11 +106,15 @@ float sfxVolume() { return gSfxVol; }
 
 void setMusicVolume(float v) {
     gMusicVol = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-    if (gReady) SetAudioStreamVolume(gStream, kMusicBase * gMusicVol);
+    postLevel(core::audio::Bus::Music, gMusicVol);
 }
 
 void setSfxVolume(float v) {
     gSfxVol = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    // Everything that isn't music.
+    postLevel(core::audio::Bus::Sfx, gSfxVol);
+    postLevel(core::audio::Bus::Ambience, gSfxVol);
+    postLevel(core::audio::Bus::Ui, gSfxVol);
 }
 
 bool audioInit() {
@@ -87,74 +123,66 @@ bool audioInit() {
         LOG("audio device unavailable - playing silently");
         return false;
     }
-    for (int i = 0; i < static_cast<int>(Sfx::Count); i++) {
-        std::string path = rl::assetPath((std::string("sfx/") + kSfxNames[i] + ".pcm").c_str());
-        int size = 0;
-        unsigned char* data = LoadFileData(path.c_str(), &size);
-        if (!data || size < 2) {
-            LOG("sfx missing: %s", path.c_str());
-            if (data) UnloadFileData(data);
-            continue;
-        }
-        Wave w{};
-        w.frameCount = static_cast<unsigned>(size / 2);
-        w.sampleRate = kSampleRate;
-        w.sampleSize = 16;
-        w.channels = 1;
-        w.data = data;
-        gSounds[i] = LoadSoundFromWave(w);
-        gLoaded[i] = true;
-        UnloadFileData(data);
+    gEngine = new (std::nothrow) core::AudioEngine(kRate, static_cast<uint32_t>(std::time(nullptr)));
+    if (!gEngine) {
+        LOG("audio engine alloc failed - sound disabled");
+        CloseAudioDevice();
+        return false;
     }
-    SetAudioStreamBufferSizeDefault(static_cast<int>(kMusicChunkSamples));
-    gStream = LoadAudioStream(kSampleRate, 16, 1);
+    loadClips();
+    SetAudioStreamBufferSizeDefault(static_cast<int>(kCallbackFrames));
+    gStream = LoadAudioStream(kRate, 16, 2);
+    SetAudioStreamCallback(gStream, pull);
     gReady = true;
+    setMusicVolume(gMusicVol); // in case Settings were loaded first
+    setSfxVolume(gSfxVol);
+    PlayAudioStream(gStream);
     return true;
 }
 
 void audioShutdown() {
     if (!gReady) return;
-    for (int i = 0; i < static_cast<int>(Sfx::Count); i++)
-        if (gLoaded[i]) UnloadSound(gSounds[i]);
-    UnloadAudioStream(gStream);
+    StopAudioStream(gStream);
+    UnloadAudioStream(gStream); // after this the callback never runs again
     CloseAudioDevice();
+    freeAll();
     gReady = false;
 }
 
 void playSfx(Sfx sfx) {
-    int i = static_cast<int>(sfx);
-    if (!gReady || !gLoaded[i]) return;
-    if (gSfxVol <= 0.0f) return;
-    SetSoundVolume(gSounds[i], gSfxVol);
-    PlaySound(gSounds[i]);
+    if (gReady) gEngine->postSfx(sfx);
+}
+
+void playSfxAt(Sfx sfx, float dxTiles, float dyTiles) {
+    if (gReady) gEngine->postSfxAt(sfx, dxTiles, dyTiles);
 }
 
 void setMusicMood(core::Mood mood) {
-    if (!gReady) return;
-    gPendingMood = mood;
-    if (gMusicPlaying) return;
+    // Only queue a command when the mood actually changes.
+    if (!gReady || (gMoodSent && mood == gMood)) return;
+    gMoodSent = true;
     gMood = mood;
-    gSeed = static_cast<uint32_t>(std::time(nullptr)) ^ 0xA5A5A5A5u;
-    gBarIndex = 0;
-    gBar = core::generateBar(gMood, gSeed, gBarIndex++, kSampleRate);
-    gBarCursor = 0;
-    SetAudioStreamVolume(gStream, kMusicBase * gMusicVol);
-    PlayAudioStream(gStream);
-    gMusicPlaying = true;
+    gEngine->postMood(mood);
 }
 
 void stopMusic() {
-    if (!gMusicPlaying) return;
-    StopAudioStream(gStream);
-    gMusicPlaying = false;
+    if (!gReady) return;
+    gMoodSent = false; // the next setMusicMood() restarts it
+    gEngine->postStopMusic();
 }
 
-void updateMusic() {
-    if (!gMusicPlaying) return;
-    while (IsAudioStreamProcessed(gStream)) {
-        fillMusicChunk(gChunk, kMusicChunkSamples);
-        UpdateAudioStream(gStream, gChunk, static_cast<int>(kMusicChunkSamples));
-    }
+void updateMusic() {} // the stream callback pulls; nothing to pump
+
+void setAmbience(const core::AmbienceState& state) {
+    if (gReady) gEngine->postAmbience(state);
+}
+
+void setBusVolume(core::audio::Bus bus, float volume) {
+    if (gReady) gEngine->postBusVolume(bus, volume);
+}
+
+void setMasterVolume(float volume) {
+    if (gReady) gEngine->postMasterVolume(volume);
 }
 
 } // namespace platform

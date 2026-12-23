@@ -11,11 +11,16 @@ static uint32_t xorshift32(uint32_t& s) {
     return s;
 }
 
-float castBiteDelay(uint32_t& rngState, bool raining) {
+float rodBiteMul(ItemId rod) { return rod == kItemFishingRod2 ? kRod2BiteMul : 1.0f; }
+
+int rodUnlockLevel(ItemId rod) { return rod == kItemFishingRod2 ? kRod2FishingLevel : 1; }
+
+float castBiteDelay(uint32_t& rngState, bool raining, ItemId rod) {
     float t = kBiteMinSec +
               static_cast<float>(xorshift32(rngState) % 100) / 100.0f * (kBiteMaxSec - kBiteMinSec);
     // Fish love rain.
     if (raining) t *= kRainBiteMul;
+    t *= rodBiteMul(rod);
     return t;
 }
 

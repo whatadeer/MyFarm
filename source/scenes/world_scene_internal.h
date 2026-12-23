@@ -223,6 +223,8 @@ constexpr Recipe kRecipes[] = {
     {core::kItemHammer, {4, 0}},      {core::kItemHoe, {3, 0}},
     {core::kItemPickaxe, {3, 2}},     {core::kItemWateringCan, {2, 3}},
     {core::kItemFishingRod, {5, 0}},
+    // Leftover art: the Fine Rod, gated on Fishing (core::rodUnlockLevel).
+    {core::kItemFishingRod2, core::kCostRod2},
 };
 constexpr int kRecipeCount = static_cast<int>(sizeof(kRecipes) / sizeof(kRecipes[0]));
 

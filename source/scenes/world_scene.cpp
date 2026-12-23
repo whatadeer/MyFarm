@@ -330,6 +330,8 @@ void WorldScene::update(float dt, const platform::InputState& rawInput) {
         }
     }
 
+    updateHouseDoor(dt);
+
     // Grass regrowth sweep (every ~half second): bare dirt near the
     // player heals back to grass once its clock (stamped when the dirt
     // was bared) runs out. Old saves' unstamped dirt just stays dirt.
@@ -1151,6 +1153,12 @@ void WorldScene::gatherAt(core::Tile& tile, int32_t tx, int32_t ty, core::Decora
                     kPools[tier][nextRand() % static_cast<uint32_t>(core::kSeedPoolSizes[tier])];
                 state_->inventory.add(seed, 1);
                 snprintf(extra, sizeof(extra), " +1 %s", core::kItemTable[seed].name);
+            } else if (biome == static_cast<int>(core::Biome::Snow) &&
+                       rollPct(core::kCandyCaneSnowBushPct)) {
+                // Leftover art: snowy bushes hide Candy Canes (Snowlands
+                // only, so nowhere else's RNG stream changes).
+                state_->inventory.add(core::kItemCandyCane, 1);
+                snprintf(extra, sizeof(extra), " +1 Candy Cane");
             }
             platform::playSfx(platform::Sfx::Harvest);
             break;
@@ -1404,6 +1412,44 @@ void WorldScene::enterBuilding(int32_t bx, int32_t by, core::Placed kind) {
     } else {
         setStatus("Home sweet home.");
     }
+}
+
+// --- Village-house doors (step 7e) ------------------------------------------
+// Find the house whose door the player stands in front of and swing it
+// toward open; the last door, once the player walks off, swings shut and
+// is then forgotten. Rules (distance, frames) live in core/house_art.
+void WorldScene::updateHouseDoor(float dt) {
+    float px = state_->playerPos.x, py = state_->playerPos.y;
+    bool want = false;
+    if (houseDoor_.valid) {
+        core::Placed p = state_->world.tileAt(houseDoor_.tx, houseDoor_.ty).placed;
+        want = core::houseDoorWantsOpen(p, px - static_cast<float>(houseDoor_.tx),
+                                        py - static_cast<float>(houseDoor_.ty));
+        if (!core::isVillageHouse(p)) houseDoor_.valid = false; // demolished
+    }
+    if (!want && mineFloor_ == 0 &&
+        (!houseDoor_.valid || houseDoor_.anim.phase == core::DoorPhase::Closed)) {
+        // Look for a new door: anchors sit 1..3 rows north of the player.
+        int32_t pcx = static_cast<int32_t>(std::floor(px));
+        int32_t pcy = static_cast<int32_t>(std::floor(py));
+        for (int32_t ty = pcy - 3; ty <= pcy && !want; ty++) {
+            for (int32_t tx = pcx - 2; tx <= pcx + 2; tx++) {
+                core::Placed p = state_->world.tileAt(tx, ty).placed;
+                if (core::houseDoorWantsOpen(p, px - static_cast<float>(tx),
+                                             py - static_cast<float>(ty))) {
+                    houseDoor_.valid = true;
+                    houseDoor_.tx = tx;
+                    houseDoor_.ty = ty;
+                    houseDoor_.anim = core::DoorAnim{};
+                    want = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!houseDoor_.valid) return;
+    core::tickDoor(houseDoor_.anim, dt, want);
+    if (!want && houseDoor_.anim.phase == core::DoorPhase::Closed) houseDoor_.valid = false;
 }
 
 WorldScene::TreePoof WorldScene::makeTreePoof(int32_t tx, int32_t ty, uint8_t decoTier) const {
@@ -1948,6 +1994,8 @@ void WorldScene::doContextualAction() {
             // Overworld walls toggle tall facade <-> low interior trim
             // (the 9-slice kit) - open-roof houses look great trimmed.
             if (tile.placed == core::Placed::Wall) variants = 2;
+            // Village houses (Hammer + A): the Cottage's wood/roof styles.
+            if (core::isVillageHouse(tile.placed)) variants = core::houseStyleCount(tile.placed);
             tile.decoTier = static_cast<uint8_t>((tile.decoTier + 1) % variants);
             state_->world.markDirty(tx, ty);
             platform::playSfx(platform::Sfx::Chime);
@@ -2060,6 +2108,37 @@ void WorldScene::doContextualAction() {
             state_->inventory.add(core::kItemPumpkinPie, 1);
             awardXp(core::Skill::Farming, core::kXpBakePie);
             setStatus("Baked a Pumpkin Pie!");
+            platform::playSfx(platform::Sfx::Harvest);
+            actionTimer_ = 20;
+            return;
+        // Leftover art: winter treats at the Campfire.
+        case core::ActionA::BakeGingerbread:
+            if (state_->inventory.countOf(core::kItemWheat) < core::kGingerbreadWheat ||
+                state_->inventory.countOf(core::kItemHoney) < core::kGingerbreadHoney) {
+                setStatus("Gingerbread needs %d Wheat + %d Honey", core::kGingerbreadWheat,
+                          core::kGingerbreadHoney);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemWheat, core::kGingerbreadWheat);
+            state_->inventory.remove(core::kItemHoney, core::kGingerbreadHoney);
+            state_->inventory.add(core::kItemGingerbread, 1);
+            awardXp(core::Skill::Farming, core::kXpWinterTreat);
+            setStatus("Baked Gingerbread!");
+            platform::playSfx(platform::Sfx::Harvest);
+            actionTimer_ = 20;
+            return;
+        case core::ActionA::BrewCocoa:
+            if (state_->inventory.countOf(core::kItemHoney) < core::kCocoaHoney) {
+                setStatus("Cocoa needs %d Honey too", core::kCocoaHoney);
+                platform::playSfx(platform::Sfx::Deny);
+                return;
+            }
+            state_->inventory.remove(core::kItemMilk, 1);
+            state_->inventory.remove(core::kItemHoney, core::kCocoaHoney);
+            state_->inventory.add(core::kItemCocoa, 1);
+            awardXp(core::Skill::Farming, core::kXpWinterTreat);
+            setStatus("Brewed Hot Cocoa!");
             platform::playSfx(platform::Sfx::Harvest);
             actionTimer_ = 20;
             return;
@@ -2247,7 +2326,8 @@ void WorldScene::doContextualAction() {
         case core::ActionA::CastLine:
             fishing_.state = 1;
             fishing_.timer = core::castBiteDelay(
-                rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain);
+                rngState_, core::weatherAt(state_->worldSeed, now) == core::Weather::Rain,
+                selectedStack().item);
             setStatus("Cast... (A when it bites!)");
             platform::playSfx(platform::Sfx::Plant);
             return;
@@ -2489,7 +2569,8 @@ void WorldScene::updateWildAnimals(float dt) {
                 // - the rod's catches are their own pools).
                 WildAnimal w;
                 w.kind = 3;
-                w.variant = static_cast<uint8_t>(nextRand() % 2);
+                // (1 in kBigFishOneIn: the big fish, circling in place.)
+                w.variant = core::ambientFishVariant(nextRand());
                 w.x = w.tx = static_cast<float>(sx) + 0.5f;
                 w.y = w.ty = static_cast<float>(sy) + 0.5f;
                 w.moveTimer = 1.0f + static_cast<float>(nextRand() % 20) / 10.0f;
@@ -3171,6 +3252,24 @@ void WorldScene::devEnterMine(int floor) {
     enterMine();
     mineFloor_ = floor < 1 ? 1 : floor;
     generateMineFloor();
+}
+
+void WorldScene::devMineTeleport(int x, int y) {
+    minePos_.x = static_cast<float>(x) + 0.5f;
+    minePos_.y = static_cast<float>(y) + 0.5f;
+}
+
+bool WorldScene::devMineFind(int kind, int* x, int* y) const {
+    for (int ty = 0; ty < kMineH; ty++) {
+        for (int tx = 0; tx < kMineW; tx++) {
+            if (mine_[ty][tx] == kind) {
+                *x = tx;
+                *y = ty;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void WorldScene::enterMine() {

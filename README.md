@@ -187,7 +187,14 @@ Fishing Rod and a Beehive → level up → unlock the boulders, fruit trees,
 and skull mushrooms you've spotted out past the 50-tile mark, and wander
 into birch, cherry-blossom, and pine country beyond that.
 
-**Sound**: every action has a Sprout Lands sound effect.
+**Sound**: every action has its own sound - several variants each, with
+pitch and volume wandering a little so repeats never sound mechanical -
+mixed in software with positional panning, a procedural ambience bed that
+follows the biome, the hour and the weather (birds, crickets, rain,
+Snowlands wind, mine drips, campfire crackle), and short procedural music
+pieces with long quiet stretches between them (see
+[docs/audio-integration.md](docs/audio-integration.md) and
+[docs/audio-demo.wav](docs/audio-demo.wav)).
 
 **Running & stamina**: push the Circle Pad to its rim and you sprint
 (1.55x on land; in open water it's a hard swim). Sprinting burns the

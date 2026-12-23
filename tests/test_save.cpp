@@ -260,6 +260,63 @@ static void test_pre_rpg_save_loads_with_defaults() {
     CHECK(!deserializeSave(whole, &loaded));
 }
 
+// v16 numbered the RPG items four lower than now. Storing an item as its
+// old number and stamping the file v16 is exactly what those saves hold.
+static void test_v16_item_numbers_move_up() {
+    auto old = [](ItemId id) { return static_cast<ItemId>(id - 4); };
+    const ItemId last = static_cast<ItemId>(kItemCount - 1);
+    GameState state = GameState::newGame(77);
+    state.inventory.setSlot(0, old(rpg::kRpgCopperBar), 7); // the first RPG item
+    state.inventory.setSlot(1, old(last), 3);               // and the last
+    state.inventory.setSlot(2, kItemPumpkinPie, 2);         // below the range: stays
+    ChestData chest;
+    chest.x = 1;
+    chest.items.setSlot(0, old(rpg::kRpgGoldSword), 1);
+    state.chests.push_back(chest);
+    GroundItem g;
+    g.item = old(rpg::kRpgTruffle);
+    g.count = 5;
+    state.groundItems.push_back(g);
+    state.armour.slot[1] = old(rpg::kRpgCopperMail);
+    MineSatchel sa;
+    sa.items.setSlot(0, old(rpg::kRpgSapFlask), 4);
+    state.mineSatchels.push_back(sa);
+
+    std::vector<uint8_t> bytes = serializeSave(state);
+    bytes[4] = 16;
+    GameState loaded(0);
+    CHECK(deserializeSave(bytes, &loaded));
+    CHECK(loaded.inventory.slot(0).item == rpg::kRpgCopperBar && loaded.inventory.slot(0).count == 7);
+    CHECK(loaded.inventory.slot(1).item == last && loaded.inventory.slot(1).count == 3);
+    CHECK(loaded.inventory.slot(2).item == kItemPumpkinPie);
+    CHECK(loaded.chests.size() == 1 && loaded.chests[0].items.slot(0).item == rpg::kRpgGoldSword);
+    CHECK(loaded.groundItems.size() == 1 && loaded.groundItems[0].item == rpg::kRpgTruffle);
+    CHECK(loaded.armour.slot[1] == rpg::kRpgCopperMail && loaded.armour.slot[0] == kItemNone);
+    CHECK(loaded.mineSatchels.size() == 1 && loaded.mineSatchels[0].items.slot(0).item == rpg::kRpgSapFlask);
+
+    // Saved again, it's current: loading a second time moves nothing.
+    GameState again(0);
+    CHECK(deserializeSave(serializeSave(loaded), &again));
+    CHECK(again.inventory.slot(0).item == rpg::kRpgCopperBar);
+    CHECK(again.armour.slot[1] == rpg::kRpgCopperMail);
+}
+
+// The winter treats and the Fine Rod had these numbers in v13 saves already.
+static void test_winter_items_keep_their_numbers() {
+    GameState state = GameState::newGame(77);
+    state.inventory.setSlot(0, kItemCandyCane, 6);
+    state.inventory.setSlot(1, kItemCocoa, 2);
+    state.toolBelt.add(kItemFishingRod2);
+    std::vector<uint8_t> bytes = serializeSave(state);
+    bytes.resize(bytes.size() - 185); // drop the RPG block, as below v16
+    bytes[4] = 15;
+    GameState loaded(0);
+    CHECK(deserializeSave(bytes, &loaded));
+    CHECK(loaded.inventory.slot(0).item == kItemCandyCane && loaded.inventory.slot(0).count == 6);
+    CHECK(loaded.inventory.slot(1).item == kItemCocoa);
+    CHECK(loaded.toolBelt.holdsExactly(kItemFishingRod2));
+}
+
 static void test_bad_magic_rejected() {
     std::vector<uint8_t> bytes = serializeSave(GameState::newGame(1));
     bytes[0] = 'X';
@@ -333,6 +390,8 @@ int main() {
     RUN(test_unmodified_chunk_regenerates_identically);
     RUN(test_rpg_round_trip);
     RUN(test_pre_rpg_save_loads_with_defaults);
+    RUN(test_v16_item_numbers_move_up);
+    RUN(test_winter_items_keep_their_numbers);
     RUN(test_bad_magic_rejected);
     RUN(test_version_mismatch_rejected);
     RUN(test_truncated_buffer_rejected);

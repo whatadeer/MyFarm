@@ -16,8 +16,11 @@
 #include "core/clock.h"
 #include "core/crop.h"
 #include "core/daylight.h"
+#include "core/fishing.h"
 #include "core/growth_timer.h"
+#include "core/house_art.h"
 #include "core/interior.h"
+#include "core/mine_decor.h"
 #include "core/mine_gen.h"
 #include "core/wall_autotile.h"
 #include "platform/audio.h"
@@ -110,7 +113,8 @@ int WorldScene::playerSprite() const {
             case core::kItemAxe: set = kActsAxe; break;
             case core::kItemPickaxe: set = kActsPick; break;
             case core::kItemHammer: set = kActsHammer; break;
-            case core::kItemFishingRod: set = kActsRod; break;
+            case core::kItemFishingRod:
+            case core::kItemFishingRod2: set = kActsRod; break;
             case core::kItemWateringCan:
             case core::kItemWateringCanFull: set = kActsWater; break;
             default: set = kActsBase; break;
@@ -173,6 +177,7 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemWateringCan: return atlas_tool_watering_can_idx;
         case core::kItemWateringCanFull: return atlas_tool_watering_can_full_idx;
         case core::kItemFishingRod: return atlas_tool_rod_idx;
+        case core::kItemFishingRod2: return atlas_tool_rod2_idx;
         case core::kItemWheatSeed: return atlas_crop_wheat_seed_idx;
         case core::kItemWheat: return atlas_crop_wheat_harvested_idx;
         case core::kItemTurnipSeed: return atlas_crop_turnip_seed_idx;
@@ -282,6 +287,9 @@ int WorldScene::spriteForItem(core::ItemId item) {
         case core::kItemGravestone: return atlas_grave_0_idx;
         case core::kItemCandy: return atlas_treat_candy_idx;
         case core::kItemPumpkinPie: return atlas_treat_pie_idx;
+        case core::kItemCandyCane: return atlas_item_candycane_idx;
+        case core::kItemGingerbread: return atlas_item_gingerbread_idx;
+        case core::kItemCocoa: return atlas_item_cocoa_idx;
         default: {
             int rpg = rpgSpriteForItem(item);
             return rpg >= 0 ? rpg : atlas_tile_grass_0_idx;
@@ -386,16 +394,19 @@ void WorldScene::footprintOffsetForItem(core::ItemId item, float* offX, float* o
             *offX = -32.0f;
             *offY = -96.0f;
             break;
+        // Village houses (step 7e): the door-less bodies are cropped to
+        // their opaque box; these put them where the placed house draws.
         case core::kItemCottage:
+            *offX = -40.0f;
+            *offY = -92.0f;
+            break;
         case core::kItemHut:
-            *offX = -48.0f;
-            *offY = -96.0f;
+            *offX = -40.0f;
+            *offY = -74.0f;
             break;
         case core::kItemManor:
-            // 96x80 source at 2x = 192x160 on screen, bottom-centered on
-            // the anchor tile.
-            *offX = -80.0f;
-            *offY = -128.0f;
+            *offX = -68.0f;
+            *offY = -112.0f;
             break;
         case core::kItemSnowman:
             *offX = 0.0f;
@@ -548,7 +559,9 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
         atlas_at_mined_4_idx,  atlas_at_mined_5_idx,  atlas_at_mined_6_idx,  atlas_at_mined_7_idx,
         atlas_at_mined_8_idx,  atlas_at_mined_9_idx,  atlas_at_mined_10_idx, atlas_at_mined_11_idx,
         atlas_at_mined_12_idx, atlas_at_mined_13_idx, atlas_at_mined_14_idx, atlas_at_mined_15_idx};
-    bool deep = mineFloor_ >= 5;
+    // Depth tier (core::mineFloorTier): 1+ = the pack's darker ground.
+    const int tier = core::mineFloorTier(mineFloor_);
+    bool deep = tier >= 1;
     const int* kFloorVariants = deep ? kFloorVariantsD : kFloorVariantsL;
     const int* kAtMine = deep ? kAtMineD : kAtMineL;
     static const int kNodeSprites[8] = {atlas_node_stone_idx, atlas_node_coal_idx,
@@ -600,7 +613,15 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                 // occasional variant so long runs don't read as a flat tile
                 // grid: sprout/pocked boulders, window/moss/crack bricks.
                 if (role == Role::W4 && !cell.isCap && !cell.isCorner) {
-                    if (brick) {
+                    // Leftover art: barred gates and carved keystones
+                    // (core::mineWallDecorAt, pure hash) win over the
+                    // older face variants below.
+                    core::MineWallDecor wd = core::mineWallDecorAt(mineFloor_, tx, ty, brick);
+                    if (wd == core::MineWallDecor::Gate) {
+                        spr = brick ? atlas_bface_gate_idx : atlas_dface_gate_idx;
+                    } else if (wd == core::MineWallDecor::Carving) {
+                        spr = atlas_bface_carved_idx;
+                    } else if (brick) {
                         uint32_t fh = visHash(tx * 3 + 1, ty * 7 + mineFloor_) % 20;
                         if (fh == 0) spr = atlas_bface_window_idx;
                         else if (fh == 1) spr = atlas_bface_moss_idx;
@@ -663,7 +684,14 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
             } else {
                 renderer.drawSprite(kAtMine[m], sx, sy, 0.0f, eye, kSpriteScale);
             }
-            if (k == 2) renderer.drawSprite(atlas_mine_hole_idx, sx, sy, 0.05f, eye, kSpriteScale);
+            if (k == 2) {
+                // The way down: orange ladder hole up top, the darker-ground
+                // ladder hole on deep floors, a bare pit on the deepest.
+                int hole = tier == 0 ? atlas_mine_hole_idx
+                           : tier == 1 ? atlas_mine_hole_d_idx
+                                       : atlas_mine_hole_d2_idx;
+                renderer.drawSprite(hole, sx, sy, 0.05f, eye, kSpriteScale);
+            }
             // Brick-room doorway: a dark passage through the 2-row south
             // wall, with the lantern-topped arch frame on the OUTER face
             // cell only (the arch pieces have transparent interiors).
@@ -675,33 +703,39 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
                                         kSpriteScale);
                 }
             }
-            // Abandoned-delving flavor (dungeon props sheet): the odd
-            // crate, sack, or pot on open floor. Purely visual.
+            // Abandoned-delving flavor (Dungeon_probs sheet): crates, ore
+            // heaps, pots and jars on open floor. Purely visual - which
+            // prop sits where is core::mineFloorPropAt's pure hash of
+            // (floor, x, y), so mine layouts never change.
             if (k == 0) {
-                uint32_t ph = visHash(tx * 3 + 1, ty * 5 + mineFloor_ * 17);
-                if (ph % 43 == 0) {
-                    // Tall props (crate/pot) skip spots directly north of
-                    // a wall - their art would dangle over the wall band.
-                    bool wallBelow = ty + 1 < kMineH &&
-                                     (mine_[ty + 1][tx] == 1 || mine_[ty + 1][tx] == 6);
-                    switch ((ph / 43) % 3) {
-                        case 0:
-                            if (!wallBelow) {
-                                renderer.drawSprite(atlas_prop_crate_idx, sx - 16.0f,
-                                                    sy - 32.0f, 0.06f, eye, kSpriteScale);
-                            }
-                            break;
-                        case 1:
-                            renderer.drawSprite(atlas_prop_sack_idx, sx, sy, 0.06f, eye,
-                                                kSpriteScale);
-                            break;
-                        default:
-                            if (!wallBelow) {
-                                renderer.drawSprite(atlas_prop_pot_idx, sx, sy - 32.0f, 0.06f,
-                                                    eye, kSpriteScale);
-                            }
-                            break;
-                    }
+                core::MineProp prop = core::mineFloorPropAt(mineFloor_, tx, ty);
+                // Tall props skip spots directly north of a wall - their
+                // art would dangle over the wall band.
+                bool wallBelow = ty + 1 < kMineH &&
+                                 (mine_[ty + 1][tx] == 1 || mine_[ty + 1][tx] == 6);
+                if (prop != core::MineProp::None && !(wallBelow && core::minePropIsTall(prop))) {
+                    // Sprite + its atlas-px size; drawn bottom-centered
+                    // on the cell.
+                    struct PropArt {
+                        int sprite;
+                        int w, h;
+                    };
+                    static const PropArt kMinePropArt[] = {
+                        {-1, 0, 0},
+                        {atlas_prop_crate_idx, 32, 32},
+                        {atlas_prop_sack_idx, 16, 16},
+                        {atlas_prop_pot_idx, 16, 32},
+                        {atlas_prop_orecrate_idx, 24, 26},
+                        {atlas_prop_orebox_idx, 16, 15},
+                        {atlas_prop_smallcrate_idx, 12, 14},
+                        {atlas_prop_jar_idx, 10, 13},
+                        {atlas_prop_jars_idx, 18, 22},
+                        {atlas_prop_bigpot_idx, 14, 16},
+                    };
+                    const PropArt& art = kMinePropArt[static_cast<int>(prop)];
+                    float px = sx + (16.0f - static_cast<float>(art.w)) * kSpriteScale / 2.0f;
+                    float py = sy + (16.0f - static_cast<float>(art.h)) * kSpriteScale;
+                    renderer.drawSprite(art.sprite, px, py, 0.06f, eye, kSpriteScale);
                 }
             }
             if (k == 4 || k == 5) {
@@ -877,7 +911,8 @@ void WorldScene::drawMine(const platform::Renderer& renderer, int eye) const {
 
     // It's dark down here - a heavy tint, pushed back by your torchlight
     // and the exit lantern.
-    renderer.fillRect(0.0f, 0.0f, platform::topW(), platform::topH(), platform::rgba(6, 4, 12, 120));
+    renderer.fillRect(0.0f, 0.0f, platform::topW(), platform::topH(),
+                      platform::rgba(6, 4, 12, tier >= 2 ? 150 : 120));
     float pcx = (minePos_.x - camX) * kScreenTilePx + platform::topW() / 2.0f;
     float pcy = (minePos_.y - camY) * kScreenTilePx + platform::topH() / 2.0f;
     renderer.fillCircle(pcx, pcy, 78.0f, platform::rgba(255, 200, 110, 26));
@@ -941,8 +976,13 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
     static const int kWaterFrames[4] = {atlas_tile_water_0_idx, atlas_tile_water_1_idx,
                                         atlas_tile_water_2_idx, atlas_tile_water_3_idx};
 
-    static const int kSnowVariants[4] = {atlas_tile_snow_1_idx, atlas_tile_snow_2_idx,
-                                         atlas_tile_snow_3_idx, atlas_tile_snow_4_idx};
+    // Snow flats: the original four, then the leftover-art set from
+    // "snow tiles 2" (tufts, frosted sprigs, blooms, berries, leaves).
+    static const int kSnowVariants[10] = {
+        atlas_tile_snow_1_idx, atlas_tile_snow_2_idx, atlas_tile_snow_3_idx,
+        atlas_tile_snow_4_idx, atlas_tile_snow_5_idx, atlas_tile_snow_6_idx,
+        atlas_tile_snow_7_idx, atlas_tile_snow_8_idx, atlas_tile_snow_9_idx,
+        atlas_tile_snow_10_idx};
     static const int kIceVariants[4] = {atlas_tile_ice_0_idx, atlas_tile_ice_1_idx,
                                         atlas_tile_ice_2_idx, atlas_tile_ice_3_idx};
 
@@ -1093,7 +1133,7 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                 return atlas_tile_hole_idx;
             };
             uint32_t h = visHash(tx, ty) % 100;
-            int flatBiome = snowHere ? (h < 72 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 72) % 4])
+            int flatBiome = snowHere ? (h < 74 ? atlas_tile_snow_0_idx : kSnowVariants[(h - 74) % 10])
                             : fallHere ? (h < 64 ? atlas_tile_fall_0_idx : kFallVariants[(h - 64) % 8])
                                      : (h < 72 ? atlas_tile_grass_0_idx : kGrassVariants[(h - 72) % 6]);
 
@@ -1986,16 +2026,74 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
                     }
                     break;
                 }
+                // ---- Village houses (step 7e) ----------------------------
+                // Drawn from parts (see prep_assets "Village houses"): a
+                // ground shadow, the door-less body (decoTier = Cottage
+                // style), a grass skirt on grass, and the wooden door -
+                // animated for the house the player is walking up to.
+                // Offsets are source px within the pack's house cell (64px
+                // small house/hut, 96x80 brick), placed at 2x so the house
+                // stands where the old single-sprite version did.
                 case core::Placed::Cottage:
-                    items[count++] = {baseY, sx - 48.0f, sy - 96.0f, atlas_place_cottage_idx, 0.7f};
-                    break;
                 case core::Placed::Hut:
-                    items[count++] = {baseY, sx - 48.0f, sy - 96.0f, atlas_place_hut_idx, 0.7f};
+                case core::Placed::Manor: {
+                    static const int kCottage[core::kCottageStyles] = {
+                        atlas_place_cottage_idx, atlas_place_cottage_v1_idx,
+                        atlas_place_cottage_v2_idx, atlas_place_cottage_v3_idx};
+                    static const int kDoor[core::kDoorFrames] = {
+                        atlas_house_door_0_idx, atlas_house_door_1_idx, atlas_house_door_2_idx,
+                        atlas_house_door_3_idx, atlas_house_door_4_idx, atlas_house_door_5_idx,
+                        atlas_house_door_6_idx, atlas_house_door_7_idx};
+                    struct Part {
+                        int sprite;
+                        float ox, oy;
+                    };
+                    bool manor = tile.placed == core::Placed::Manor;
+                    float cx = sx + (manor ? -78.0f : -48.0f); // cell origin
+                    float cy = sy + (manor ? -122.0f : -92.0f);
+                    int style = core::houseStyle(tile.placed, tile.decoTier);
+                    Part body, grass, shadow, door;
+                    if (tile.placed == core::Placed::Cottage) {
+                        body = {kCottage[style], 4, 0};
+                        grass = {style ? atlas_house_grass_cottage_light_idx
+                                       : atlas_house_grass_cottage_idx,
+                                 4, 53};
+                        shadow = {atlas_house_shadow_small_idx, 5, 51};
+                        door = {0, 30, 39};
+                    } else if (tile.placed == core::Placed::Hut) {
+                        body = {atlas_place_hut_idx, 4, 9};
+                        grass = {atlas_house_grass_hut_idx, 7, 53};
+                        shadow = {atlas_house_shadow_hut_idx, 6, 52};
+                        door = {0, 30, 39};
+                    } else {
+                        body = {atlas_place_manor_idx, 5, 5};
+                        grass = {atlas_house_grass_manor_idx, 8, 70};
+                        shadow = {atlas_house_shadow_manor_idx, 9, 61};
+                        door = {0, 38, 54};
+                    }
+                    int frame = 0;
+                    if (houseDoor_.valid && houseDoor_.tx == tx && houseDoor_.ty == ty) {
+                        frame = core::doorFrame(houseDoor_.anim);
+                    }
+                    door.sprite = kDoor[frame];
+                    items[count++] = {baseY, cx + body.ox * 2.0f, cy + body.oy * 2.0f, body.sprite,
+                                      0.7f};
+                    if (count < kQueueMax - 3) {
+                        // The shadow sorts just ahead of the house's row so
+                        // whatever stands on or south of it draws over it.
+                        items[count++] = {baseY - 0.5f, cx + shadow.ox * 2.0f,
+                                          cy + shadow.oy * 2.0f, shadow.sprite, 0.7f};
+                        if (core::houseGrassSkirt(tile.terrain,
+                                                  core::biomeAt(state_->worldSeed, tx, ty))) {
+                            items[count++] = {baseY + 0.002f, cx + grass.ox * 2.0f,
+                                              cy + grass.oy * 2.0f, grass.sprite, 0.7f};
+                        }
+                        items[count++] = {baseY + 0.004f, cx + door.ox * 2.0f, cy + door.oy * 2.0f,
+                                          door.sprite, 0.7f};
+                    }
                     break;
-                case core::Placed::Manor:
-                    // 96x80 source at 2x = 192x160, bottom-centered.
-                    items[count++] = {baseY, sx - 80.0f, sy - 128.0f, atlas_place_manor_idx, 0.7f};
-                    break;
+                }
+                // ---- end village houses (step 7e) ------------------------
                 case core::Placed::Snowman:
                     items[count++] = {baseY, sx, sy - 32.0f, atlas_place_snowman_idx, 0.6f};
                     break;
@@ -2225,7 +2323,18 @@ void WorldScene::drawWorld(const platform::Renderer& renderer, int eye) const {
             // The walk art faces right; mirror it when heading left so
             // nobody moonwalks (idle frames are symmetric enough that the
             // flip carries through harmlessly).
-            if (w.kind == 3) { // ambient fish, half-submerged in the pond
+            if (core::isBigFish(w)) {
+                // Leftover art: the rare big fish, a shadow circling under
+                // the surface (15-frame loop, drawn low in the stack).
+                static const int kBigFish[15] = {
+                    atlas_bigfish_0_idx,  atlas_bigfish_1_idx,  atlas_bigfish_2_idx,
+                    atlas_bigfish_3_idx,  atlas_bigfish_4_idx,  atlas_bigfish_5_idx,
+                    atlas_bigfish_6_idx,  atlas_bigfish_7_idx,  atlas_bigfish_8_idx,
+                    atlas_bigfish_9_idx,  atlas_bigfish_10_idx, atlas_bigfish_11_idx,
+                    atlas_bigfish_12_idx, atlas_bigfish_13_idx, atlas_bigfish_14_idx};
+                items[count++] = {w.y - 0.3f, cx - 16.0f, feetY - 16.0f,
+                                  kBigFish[(animFrame_ / 6) % 15], 0.5f, false};
+            } else if (w.kind == 3) { // ambient fish, half-submerged in the pond
                 int f = movingNow ? fastFrame : slowFrame;
                 int sprite = (w.variant % 2) ? (f ? atlas_fishamb_s1_idx : atlas_fishamb_s0_idx)
                                              : (f ? atlas_fishamb_1_idx : atlas_fishamb_0_idx);

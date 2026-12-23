@@ -10,6 +10,7 @@
 #include "core/chunk.h"
 #include "core/clock.h"
 #include "core/daylight.h"
+#include "core/fishing.h"
 #include "core/gear.h"
 #include "core/growth_timer.h"
 #include "core/magic.h"
@@ -357,7 +358,11 @@ void WorldScene::collectSap(int32_t tx, int32_t ty, int64_t now) {
 int WorldScene::craftRows(CraftRow* out) const {
     int n = 0;
     if (craftStation_ == core::rpg::Station::Workbench) {
-        for (int i = 0; i < kRecipeCount && n < kMaxCraftRows; i++) out[n++].legacy = i;
+        for (int i = 0; i < kRecipeCount && n < kMaxCraftRows; i++) {
+            // The Fine Rod shows up once Fishing reaches its level.
+            if (state_->skillLevel(core::Skill::Fishing) < core::rodUnlockLevel(kRecipes[i].item)) continue;
+            out[n++].legacy = i;
+        }
     }
     int count = 0;
     const core::rpg::Recipe* table = core::rpg::recipeTable(&count);
@@ -371,6 +376,12 @@ int WorldScene::craftRows(CraftRow* out) const {
         out[n++].rpg = &r;
     }
     return n;
+}
+
+bool WorldScene::toolOwned(core::ItemId item) const {
+    // The Fine Rod shares the rod's slot, so it's owned only when held exactly.
+    if (item == core::kItemFishingRod2) return state_->toolBelt.holdsExactly(item);
+    return state_->toolBelt.countOf(item) > 0;
 }
 
 void WorldScene::openStation(core::rpg::Station s) {
@@ -402,19 +413,21 @@ void WorldScene::handleCraftInput(const platform::InputState& input) {
     const CraftRow& row = rows[craftSel_];
     if (row.legacy >= 0) {
         const Recipe& r = kRecipes[row.legacy];
-        if (state_->toolBelt.countOf(r.item) > 0) {
+        if (toolOwned(r.item)) {
             setStatus("Already have a %s", core::kItemTable[r.item].name);
             platform::playSfx(platform::Sfx::Deny);
             return;
         }
         if (!canAffordCost(r.cost)) {
-            if (r.cost.stone > 0) setStatus("Need %d Wood %d Stone", r.cost.wood, r.cost.stone);
-            else setStatus("Need %d Wood", r.cost.wood);
+            char cost[48];
+            formatBuildCost(r.cost, false, cost, sizeof(cost));
+            setStatus("Need %s", cost);
             platform::playSfx(platform::Sfx::Deny);
             return;
         }
         if (r.cost.wood > 0) state_->inventory.remove(core::kItemWood, r.cost.wood);
         if (r.cost.stone > 0) state_->inventory.remove(core::kItemStone, r.cost.stone);
+        if (r.cost.extraCount > 0) state_->inventory.remove(r.cost.extra, r.cost.extraCount);
         state_->toolBelt.add(r.item); // its own fixed slot: never out of room
         setStatus("Crafted %s!", core::kItemTable[r.item].name);
         platform::playSfx(platform::Sfx::Harvest);
@@ -471,14 +484,13 @@ void WorldScene::drawCraftUi(const platform::Renderer& renderer) const {
         const CraftRow& row = rows[i];
         if (row.legacy >= 0) {
             const Recipe& r = kRecipes[row.legacy];
-            bool owned = state_->toolBelt.countOf(r.item) > 0;
+            bool owned = toolOwned(r.item);
             renderer.drawSpriteFlat(spriteForItem(r.item), 8.0f, y + 3.0f, 1.4f);
             renderer.drawTextFlat(core::kItemTable[r.item].name, 40.0f, y + 2.0f, 0.5f,
                                   owned ? dim : platform::rgba(0xFF, 0xF0, 0xB0, 0xFF));
-            char cost[32];
+            char cost[48];
             if (owned) snprintf(cost, sizeof(cost), "Owned");
-            else if (r.cost.stone > 0) snprintf(cost, sizeof(cost), "%d Wood  %d Stone", r.cost.wood, r.cost.stone);
-            else snprintf(cost, sizeof(cost), "%d Wood", r.cost.wood);
+            else formatBuildCost(r.cost, false, cost, sizeof(cost));
             renderer.drawTextFlat(cost, 40.0f, y + 17.0f, 0.36f, owned ? dim : canAffordCost(r.cost) ? ok : short_);
             continue;
         }

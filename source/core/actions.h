@@ -55,6 +55,8 @@ enum class ActionA : uint8_t {
     OpenStation, CollectSap, CalmSpirit, TalkSpirit, OfferShrine, SummonBoss,
     // A night foe or boss in reach: swing at it (outranks everything).
     Attack,
+    // Leftover art: Campfire winter treats (appended).
+    BakeGingerbread, BrewCocoa,
 };
 
 // Snapshot of everything the A-priority chain needs. Plain data only -

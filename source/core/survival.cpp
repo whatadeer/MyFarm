@@ -80,6 +80,12 @@ const Consumable kFoods[] = {
     food(kRpgSeaChowder, 70, 4, 300),
     // Raw: the new forage
     food(kRpgTruffle, 6, 1),
+    // Seasonal treats (heal values as in healValueOf)
+    food(kItemCandy, 4, 1),
+    food(kItemPumpkinPie, 35, 4),
+    food(kItemCandyCane, 4, kHealCandyCane),
+    food(kItemGingerbread, 30, kHealGingerbread),
+    food(kItemCocoa, 15, kHealCocoa),
 };
 
 Consumable makePotions(int which) {

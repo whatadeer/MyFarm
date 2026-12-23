@@ -9,6 +9,7 @@
 #include "core/clone_brain.h"
 #include "core/critters.h"
 #include "core/game_state.h"
+#include "core/house_art.h"
 #include "core/job_board.h"
 #include "core/mine_combat.h"
 #include "core/mine_gen.h"
@@ -64,6 +65,10 @@ public:
         }
     }
     void devStampShrines() { stampShrines(); }
+    // Mine playtest: stand on cell (x, y) of the current floor; find the
+    // first cell of kind k (writes x/y, false if none).
+    void devMineTeleport(int x, int y);
+    bool devMineFind(int kind, int* x, int* y) const;
 
 private:
     static WorldScene* sDev_;
@@ -336,6 +341,17 @@ private:
     bool trunkFallPlaying(int32_t tx, int32_t ty) const;
     std::vector<TreePoof> poofs_;
 
+    // Village-house front door (step 7e): the one door near the player
+    // swings open as they approach and shut as they leave. Only the
+    // nearest house animates; every other house draws its door shut.
+    struct HouseDoor {
+        bool valid = false;
+        int32_t tx = 0, ty = 0; // the house's anchor tile
+        core::DoorAnim anim;
+    };
+    HouseDoor houseDoor_;
+    void updateHouseDoor(float dt);
+
     // Clone work state (transient - rebuilt from scans after load).
     struct CloneWork {
         float cd = 0.0f;     // seconds until the next action
@@ -402,6 +418,7 @@ private:
     // Hearts and low meters, top-left; returns the y below them.
     float drawVitals(const platform::Renderer& renderer, int eye, bool always) const;
     bool buildableUnlocked(const Buildable& b) const;
+    bool toolOwned(core::ItemId item) const;
     void collectSap(int32_t tx, int32_t ty, int64_t now);
     // Station menus: Workbench (tools + bench recipes), Campfire, Forge,
     // Cauldron. Only recipes you know and have the level for are listed.

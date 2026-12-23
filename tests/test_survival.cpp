@@ -1,5 +1,6 @@
 // Host-native tests for core/survival: hunger, warmth, buffs, the soft
 // knockout, and night-threat spawning (rpg.md phase 3).
+#include "core/mine_combat.h"
 #include "core/survival.h"
 
 #include <cmath>
@@ -223,6 +224,15 @@ static void test_eating_and_potions() {
     for (int id = kRpgRoastMinnow; id <= kRpgPhilosophersSap; id++) {
         if (id == kRpgGlyphFertilizer) CHECK(consumableOf(static_cast<core::ItemId>(id)) == nullptr);
         else CHECK(consumableOf(static_cast<core::ItemId>(id)) != nullptr);
+    }
+    // Everything that heals in the mine can be eaten, for the same heal.
+    for (int id = 1; id < core::kItemCount; id++) {
+        int heal = core::healValueOf(static_cast<core::ItemId>(id));
+        if (heal == 0) continue;
+        const Consumable* c = consumableOf(static_cast<core::ItemId>(id));
+        CHECK(c != nullptr);
+        if (c) CHECK(c->heal == heal);
+        else printf("    not edible: %s\n", core::kItemTable[id].name);
     }
     // Fullness clamps.
     s.fullness = 90.0f;

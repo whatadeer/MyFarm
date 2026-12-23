@@ -150,6 +150,37 @@ static void test_taming_rulebook_covers_every_kind() {
     CHECK(core::tameRulesFor(99).species == core::AnimalSpecies::Cow);
 }
 
+static void test_big_fish() {
+    // Rare, and carved out of the existing roll: when it isn't big, the
+    // parity choice (medium/small) is exactly the old roll % 2.
+    int big = 0;
+    for (uint32_t r = 0; r < 120000; r++) {
+        uint8_t v = core::ambientFishVariant(r * 2654435761u);
+        CHECK(v <= 2);
+        if (v == 2) big++;
+        else CHECK(v == (r * 2654435761u) % 2);
+    }
+    double rate = big / 120000.0, want = 1.0 / core::kBigFishOneIn;
+    CHECK(rate > want * 0.8 && rate < want * 1.2);
+    // Deterministic per roll.
+    CHECK(core::ambientFishVariant(12345) == core::ambientFishVariant(12345));
+
+    // It circles on the spot: no movement, and no RNG consumed.
+    WildAnimal w = {};
+    w.kind = 3;
+    w.variant = 2;
+    w.x = w.tx = 4.5f;
+    w.y = w.ty = 6.5f;
+    w.moveTimer = 0.0f;
+    uint32_t rng = 99, before = rng;
+    for (int i = 0; i < 200; i++) core::wildAnimalTick(w, 0.016f, stepAlways, nullptr, rng);
+    CHECK(rng == before);
+    CHECK(w.x == 4.5f && w.y == 6.5f);
+    CHECK(core::isBigFish(w));
+    w.variant = 1;
+    CHECK(!core::isBigFish(w));
+}
+
 int main() {
     printf("test_critters:\n");
     RUN(test_register_respects_place);
@@ -157,6 +188,7 @@ int main() {
     RUN(test_wander_think_and_glide);
     RUN(test_fall_woods_crowd);
     RUN(test_taming_rulebook_covers_every_kind);
+    RUN(test_big_fish);
     printf("%d checks, %d failures\n", mt_checks, mt_failures);
     return mt_failures ? 1 : 0;
 }

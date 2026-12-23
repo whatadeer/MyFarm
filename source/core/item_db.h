@@ -167,9 +167,19 @@ enum ItemIdValue : ItemId {
     kItemGravestone,
     kItemCandy,
     kItemPumpkinPie,
+    // Leftover art - Snowlands winter treats (appended, save-safe): Candy
+    // Canes foraged from snowy bushes, Gingerbread and Hot Cocoa made at
+    // a Campfire.
+    kItemCandyCane,
+    kItemGingerbread,
+    kItemCocoa,
+    // Leftover art: the upgraded Fishing Rod (Ocean Pack fishing_rod_2) -
+    // shares the rod's tool-bar slot; crafting it replaces the old rod.
+    kItemFishingRod2,
     // The survival RPG (docs/design/rpg.md): 66 items and 16 glyph seeds,
     // named core::rpg::kRpg* in rpg_balance.h, which static_asserts that
-    // they fill exactly this range. Appended - save-safe.
+    // they fill exactly this range. Saves before v17 numbered it from
+    // kItemCandyCane; save.cpp moves those up on load.
     kItemRpgFirst,
     kItemCount = kItemRpgFirst + 82,
 };
