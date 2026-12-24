@@ -46,6 +46,10 @@ AudioStream gStream{};
 bool gMoodSent = false;
 core::Mood gMood = core::Mood::Meadow;
 
+// Likewise the last ambience state.
+bool gAmbienceSent = false;
+core::AmbienceState gAmbience;
+
 void loadClips() {
     int loaded = 0;
     for (int i = 0; i < core::kSfxCount; i++) {
@@ -174,7 +178,11 @@ void stopMusic() {
 void updateMusic() {} // the stream callback pulls; nothing to pump
 
 void setAmbience(const core::AmbienceState& state) {
-    if (gReady) gEngine->postAmbience(state);
+    // Only queue a command when something changes.
+    if (!gReady || (gAmbienceSent && state == gAmbience)) return;
+    gAmbienceSent = true;
+    gAmbience = state;
+    gEngine->postAmbience(state);
 }
 
 void setBusVolume(core::audio::Bus bus, float volume) {

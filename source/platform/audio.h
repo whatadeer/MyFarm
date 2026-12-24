@@ -48,7 +48,8 @@ void setMusicVolume(float v);
 void setSfxVolume(float v);
 
 // The ambience bed: describe where the player is and the engine picks and
-// crossfades the layers (birds, crickets, rain, wind, drips, fire).
+// crossfades the layers (birds, crickets, rain, wind, drips, fire). Silent
+// until the first call; cheap to call often, like setMusicMood().
 void setAmbience(const core::AmbienceState& state);
 
 // Raw mixer levels, 0..1. The player's settings above also set the bus

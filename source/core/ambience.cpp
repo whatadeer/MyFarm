@@ -23,9 +23,10 @@ constexpr float kWindRegion[] = {0.08f, 0.10f, 0.08f, 0.22f, 0.60f, 0.30f};
 
 AmbienceMix ambienceTargets(const AmbienceState& s) {
     AmbienceMix m{};
+    if (s.silent) return m;
     int region = static_cast<int>(s.region);
     if (region < 0 || region >= static_cast<int>(Region::Count)) region = 0;
-    const float fire = s.fireDistance >= 0.0f ? std::pow(clamp01(1.0f - s.fireDistance / 7.0f), 1.5f) : 0.0f;
+    const float fire = s.fireDistance >= 0.0f ? std::pow(clamp01(1.0f - s.fireDistance / kFireHearTiles), 1.5f) : 0.0f;
     m[static_cast<int>(AmbLayer::Fire)] = fire;
 
     if (s.inMine) {
